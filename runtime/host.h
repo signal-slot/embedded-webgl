@@ -1,0 +1,162 @@
+// One JavaScript realm with its Web APIs: the main thread of a map, or one
+// worker.  A Host belongs to the thread of its EventLoop.
+
+#pragma once
+
+#include "engine/engine.h"
+#include "platform/platform.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mbrt {
+
+enum class LogLevel { Debug, Log, Info, Warn, Error };
+
+// What the page would learn from the browser.  The embedder supplies real
+// values: Mapbox GL JS reports some of them to Mapbox, and they must not be
+// made up (docs/research/licenses.md, 3.3).
+struct Environment {
+    std::string url = "http://localhost/";     // the page's address; requests carry it as the referrer
+    std::string userAgent = "qt-mapbox-gl-js";
+    std::vector<std::string> languages = {"en-US"};
+    std::string platform = "Linux";
+    int hardwareConcurrency = 1;
+    double width = 800, height = 600;          // the surface, in CSS pixels
+    double devicePixelRatio = 1;
+    double screenWidth = 800, screenHeight = 600;
+    double frameInterval = 16;                 // milliseconds between animation frames, until a surface drives them
+
+    // For a worker: the name and the script URL it was created with.  `url`
+    // stays the address of the page that owns the worker.
+    std::string workerName, workerScriptUrl;
+};
+
+struct HostOptions {
+    // A window has a document; a worker does not.
+    enum class Kind { Window, Worker };
+    Kind kind = Kind::Window;
+    EngineOptions engine;
+    Environment environment;
+
+    // When set, every Host (the window and each of its workers) samples its
+    // thread from start to end and writes <directory>/<name>.cpuprofile when it
+    // is destroyed.  The directory must exist.
+    std::string profileDirectory;
+
+    // Counts the WebGL calls of the page and the time they take, binding and
+    // driver together (Host::webgl).  Reading the clock twice per call adds
+    // some tens of nanoseconds to each, so the time is an upper bound.
+    bool measureWebGL = false;
+};
+
+class Host {
+public:
+    Host(const Platform &platform, const HostOptions &options);
+    ~Host();
+
+    Engine &engine() { return *m_engine; }
+    EventLoop &loop() { return m_platform.loop; }
+    const Platform &platform() const { return m_platform; }
+
+    // Evaluates a classic script as one task: microtasks run before this returns.
+    std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name);
+
+    // Runs host code as one task and then the microtask queue.  Everything
+    // that calls into JavaScript from the event loop goes through here.
+    void runTask(const std::function<void()> &task);
+
+    // Calls a JavaScript function from a task; an exception is reported as uncaught.
+    void callback(const Value &function, const Value &thisValue = {}, std::span<const Value> args = {});
+
+    // Reports an exception that no JavaScript code caught.  When the error
+    // carries the exception, the global scope gets its `error` event first,
+    // and a listener may cancel the report.
+    void reportUncaught(const JsError &error);
+
+    // A line of the runtime's own log: what happened at which stage.
+    // Categories: "startup", "worker", "webgl", "net", "frame".  Null (the
+    // default) turns the log off.  Lines of a worker arrive on the thread of
+    // the window that owns it.
+    std::function<void(std::string_view category, const std::string &message)> onLog;
+    void log(std::string_view category, const std::string &message) const
+    {
+        if (onLog)
+            onLog(category, message);
+    }
+
+    // Called after every animation frame with the time it began (the clock of
+    // the event loop) and the milliseconds spent in the page's callbacks
+    // (script and WebGL calls) and in showing the frame.
+    std::function<void(double start, double scriptMs, double presentMs)> onFrame;
+
+    // With HostOptions::measureWebGL: the WebGL calls since the animation
+    // frame began, and the nanoseconds spent in them.  Reset at every frame.
+    struct WebGLCalls {
+        uint64_t count = 0, nanoseconds = 0;
+    } webgl;
+
+    // How long the construction took, in milliseconds: the engine, and the Web APIs.
+    // Writes the memory of the engine to the log, now and then every
+    // `intervalMs` milliseconds (not again when that is 0).
+    void logMemory(const char *when, double intervalMs = 0);
+
+    double engineStartMs = 0, webApiStartMs = 0;
+
+    // The logo and attribution the map asks to be shown changed (overlay.h).
+    std::function<void(const struct MapOverlay &)> onOverlayChanged;
+
+    // Where console output goes.  Defaults to stderr.
+    std::function<void(LogLevel, const std::string &)> onConsole;
+
+    // Called for uncaught exceptions and unhandled rejections.  Defaults to
+    // printing through onConsole at Error level.
+    std::function<void(const JsError &)> onUncaught;
+
+    // Runs `cleanup` when the Host is destroyed, before its engine goes away.
+    // Cleanups run in reverse order of registration.
+    void addCleanup(std::function<void()> cleanup) { m_cleanups.push_back(std::move(cleanup)); }
+
+    // Run after the animation frame callbacks of a frame and their
+    // microtasks: the moment at which what was drawn is shown.
+    std::vector<std::function<void()>> frameEndHooks;
+
+    // The object the runtime's own scripts share.  Not reachable from page scripts.
+    const Value &internal() const { return m_internal; }
+    const HostOptions &options() const { return m_options; }
+
+private:
+    Platform m_platform;
+    HostOptions m_options;
+    std::unique_ptr<Engine> m_engine;
+    Value m_internal;
+    std::vector<std::function<void()>> m_cleanups;
+};
+
+// Each function defines one group of globals on the host's global object.
+void installGlobalScope(Host &host);
+void installConsole(Host &host);
+void installTimers(Host &host);
+void installPerformance(Host &host);
+void installTextDecoder(Host &host);
+void installFetch(Host &host);
+void installMessaging(Host &host);
+void installWorkers(Host &host);
+// Animation frames driven by the surface; without a surface they come from a timer.
+void installFrames(Host &host);
+// WebGL 2; only with a surface.
+void installWebGL(Host &host);
+// The model of the logo and attribution for the embedder (overlay.h); windows only.
+void installOverlay(Host &host);
+// The Web APIs written in JavaScript: events, URL, and for a window the DOM.
+void installScripts(Host &host);
+
+// Evaluates JavaScript that is part of the runtime itself and calls the
+// function it yields with `native` and the host's internal object.  Aborts when the source is broken.
+void runInternal(Host &host, std::string_view name, std::string_view source, const Value &native);
+
+} // namespace mbrt

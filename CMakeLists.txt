@@ -1,0 +1,228 @@
+cmake_minimum_required(VERSION 3.21)
+project(qt-mapbox-gl-js LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network OpenGL Svg)
+
+# V8 built by tools/build-v8.sh.
+#   V8_VARIANT   a suffix of the build directories under out/ ("" for out/mono
+#                and out/shared, "-pc" for out/mono-pc and out/shared-pc)
+set(V8_ROOT "${CMAKE_CURRENT_LIST_DIR}/third_party/v8-build/v8" CACHE PATH "V8 source tree with out/mono built")
+set(V8_VARIANT "" CACHE STRING "Suffix of the V8 build directories under out/")
+set(v8_mono "${V8_ROOT}/out/mono${V8_VARIANT}")
+set(v8_shared "${V8_ROOT}/out/shared${V8_VARIANT}")
+if(NOT EXISTS "${v8_mono}/obj/libv8_monolith.a" AND NOT EXISTS "${v8_shared}/obj/libv8_monolith.a")
+    message(FATAL_ERROR "V8 is not built at ${V8_ROOT} (out/mono${V8_VARIANT}, out/shared${V8_VARIANT}). Run tools/build-v8.sh.")
+endif()
+# What includes V8's headers must be compiled as V8 itself was.
+foreach(dir IN ITEMS "${v8_mono}" "${v8_shared}")
+    if(EXISTS "${dir}/args.gn")
+        file(STRINGS "${dir}/args.gn" v8_compressed REGEX "^v8_enable_pointer_compression = true")
+        if(v8_compressed)
+            add_compile_definitions(V8_COMPRESS_POINTERS V8_31BIT_SMIS_ON_64BIT_ARCH)
+            break()
+        endif()
+    endif()
+endforeach()
+if(EXISTS "${v8_mono}/icudtl.dat")
+    set(v8_icu "${v8_mono}")
+else()
+    set(v8_icu "${v8_shared}")
+endif()
+add_library(v8 INTERFACE)
+target_include_directories(v8 SYSTEM INTERFACE "${V8_ROOT}/include")
+# The V8 objects need lld; GNU ld rejects them.
+target_link_options(v8 INTERFACE -fuse-ld=lld -Wl,--gc-sections)
+target_link_libraries(v8 INTERFACE "${v8_mono}/obj/libv8_monolith.a" pthread dl atomic)
+# The same V8 built for use inside a shared library (v8_monolithic_for_shared_library,
+# out/shared): what a plugin links.  The build for executables cannot be linked into one.
+if(EXISTS "${v8_shared}/obj/libv8_monolith.a")
+    add_library(v8-shared INTERFACE)
+    target_include_directories(v8-shared SYSTEM INTERFACE "${V8_ROOT}/include")
+    target_link_options(v8-shared INTERFACE -fuse-ld=lld -Wl,--gc-sections)
+    target_link_libraries(v8-shared INTERFACE "${v8_shared}/obj/libv8_monolith.a" pthread dl atomic)
+endif()
+# The libraries below go into executables and into plugins.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# The runtime core: engine, Web APIs and the platform interfaces.  No Qt here.
+# The JavaScript part of the Web API layer is compiled in as strings.
+file(GLOB webapi_scripts CONFIGURE_DEPENDS runtime/webapi/js/*.js)
+list(SORT webapi_scripts)
+set(embedded_scripts "${CMAKE_CURRENT_BINARY_DIR}/embedded_scripts.cpp")
+add_custom_command(
+    OUTPUT ${embedded_scripts}
+    COMMAND ${CMAKE_COMMAND} "-DSCRIPTS=${webapi_scripts}" -DOUTPUT=${embedded_scripts} -P ${CMAKE_CURRENT_LIST_DIR}/cmake/embed-scripts.cmake
+    DEPENDS ${webapi_scripts} cmake/embed-scripts.cmake
+    VERBATIM)
+
+add_library(mbrt STATIC
+    ${embedded_scripts}
+    runtime/host.cpp
+    runtime/platform/allocator.cpp
+    runtime/engine/v8/engine_v8.cpp
+    runtime/webapi/console.cpp
+    runtime/webapi/frames.cpp
+    runtime/webapi/fetch.cpp
+    runtime/webapi/messaging.cpp
+    runtime/webapi/globalscope.cpp
+    runtime/webapi/input.cpp
+    runtime/webapi/overlay.cpp
+    runtime/webapi/performance.cpp
+    runtime/webapi/scripts.cpp
+    runtime/webapi/textdecoder.cpp
+    runtime/webapi/timers.cpp
+    runtime/webapi/worker.cpp
+    runtime/webgl/glqueue.cpp
+    runtime/webgl/pixels.cpp
+    runtime/webgl/webgl_v8.cpp
+)
+# V8 is built without RTTI; these files use V8 classes directly.
+set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
+target_include_directories(mbrt PUBLIC runtime)
+target_compile_options(mbrt PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+# Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
+target_include_directories(mbrt SYSTEM PRIVATE "${V8_ROOT}/include")
+
+# The Qt implementation of the platform interfaces.
+add_library(mbrt-qt STATIC
+    runtime/platform/qt/qteventloop.cpp
+    runtime/platform/qt/qthttpclient.cpp
+    runtime/platform/qt/qtthreadfactory.cpp
+)
+target_compile_options(mbrt-qt PRIVATE -Wall -Wextra)
+target_link_libraries(mbrt-qt PUBLIC mbrt Qt6::Core Qt6::Network)
+
+# The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
+add_library(mbrt-qt-gui STATIC
+    runtime/platform/qt/qtglsurface.cpp
+    runtime/platform/qt/qtgraphics.cpp
+    runtime/platform/qt/qtinput.cpp
+    runtime/platform/qt/qtmapoverlay.cpp
+)
+target_compile_options(mbrt-qt-gui PRIVATE -Wall -Wextra)
+target_link_libraries(mbrt-qt-gui PUBLIC mbrt-qt Qt6::Gui PRIVATE Qt6::OpenGL Qt6::Svg)
+
+# Qt Quick: the item that shows a map in a scene (SoW 6).
+find_package(Qt6 QUIET COMPONENTS Quick)
+if(Qt6Quick_FOUND)
+    find_package(Qt6 REQUIRED COMPONENTS Positioning)
+    add_library(mbrt-quick STATIC
+        runtime/quick/mapboxglmap.cpp
+        runtime/quick/mapboxglmap.h
+        runtime/quick/qtquicksurface.cpp
+    )
+    # The page behind the item; the item calls Q_INIT_RESOURCE(mbrt_quick).
+    qt_add_resources(mbrt-quick "mbrt_quick" PREFIX "/mbrt/quick" BASE runtime/quick FILES runtime/quick/mapdriver.js)
+    target_compile_options(mbrt-quick PRIVATE -Wall -Wextra)
+    target_compile_definitions(mbrt-quick PRIVATE MBRT_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+    target_link_libraries(mbrt-quick PUBLIC mbrt-qt-gui Qt6::Quick Qt6::Positioning PRIVATE Qt6::OpenGL)
+endif()
+
+if(TARGET mbrt-quick)
+    # A plain Qt Quick window with the item and a driving demo.
+    # add_executable, not qt_add_executable: the latter scans the whole source
+    # tree for QML imports, third_party included.
+    add_executable(mbgl-quick examples/quick/main.cpp)
+    target_compile_definitions(mbgl-quick PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
+    qt_add_resources(mbgl-quick "quick" PREFIX "/quick" BASE examples/quick FILES examples/quick/main.qml)
+    qt_add_resources(mbgl-quick "quick-common" PREFIX "/mapcommon" BASE examples/quick
+        FILES examples/quick/NaviDemo.qml examples/quick/DemoStyle.js examples/quick/RoundDisplay.qml)
+    target_link_libraries(mbgl-quick PRIVATE mbrt-quick v8)
+endif()
+
+# What the item does in a scene, checked on the window.  It needs an access
+# token and loads two maps on its account, so it is not a ctest test.
+find_package(Qt6 QUIET COMPONENTS Test)
+if(TARGET mbrt-quick AND Qt6Test_FOUND)
+    add_executable(mbrt-quick-check tests/quick/main.cpp)
+    target_compile_options(mbrt-quick-check PRIVATE -Wall -Wextra)
+    target_compile_definitions(mbrt-quick-check PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
+    target_link_libraries(mbrt-quick-check PRIVATE mbrt-quick v8 Qt6::Test)
+endif()
+
+add_executable(mbgl-run examples/run/main.cpp)
+target_compile_definitions(mbgl-run PRIVATE MBRT_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+target_link_libraries(mbgl-run PRIVATE mbrt-qt-gui v8)
+
+# The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
+find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
+if(Qt6WebEngineWidgets_FOUND)
+    add_executable(webengine-ref tools/webengine-ref/main.cpp)
+    target_compile_definitions(webengine-ref PRIVATE WEBENGINE_REF_SHIM="${CMAKE_CURRENT_LIST_DIR}/tools/webengine-ref/shim.js")
+    target_link_libraries(webengine-ref PRIVATE Qt6::WebEngineWidgets)
+endif()
+
+enable_testing()
+file(GLOB runtime_tests CONFIGURE_DEPENDS tests/runtime/*.js)
+foreach(test ${runtime_tests})
+    get_filename_component(name ${test} NAME_WE)
+    # tests/runtime/data/<name>.js, when present, holds recorded reference data for the test.
+    set(data ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/data/${name}.js)
+    if(NOT EXISTS ${data})
+        set(data)
+    endif()
+    add_test(NAME runtime.${name} COMMAND mbgl-run --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
+endforeach()
+# Tests of the global scope of a worker.
+file(GLOB worker_tests CONFIGURE_DEPENDS tests/runtime/worker/*.js)
+foreach(test ${worker_tests})
+    get_filename_component(name ${test} NAME_WE)
+    add_test(NAME worker.${name} COMMAND mbgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
+endforeach()
+add_test(NAME worker.errors COMMAND mbgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
+# Tests of Canvas 2D and images, in a window and in a worker.
+file(GLOB canvas_tests CONFIGURE_DEPENDS tests/runtime/canvas/*.js)
+foreach(test ${canvas_tests})
+    get_filename_component(name ${test} NAME_WE)
+    set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+    add_test(NAME canvas.${name} COMMAND mbgl-run --wait ${files})
+    add_test(NAME canvas.worker.${name} COMMAND mbgl-run --worker --wait ${files})
+endforeach()
+# Tests of WebGL on a real OpenGL ES context.  They need a display; without one mbgl-run exits with 77.
+file(GLOB webgl_tests CONFIGURE_DEPENDS tests/runtime/webgl/*.js)
+foreach(test ${webgl_tests})
+    get_filename_component(name ${test} NAME_WE)
+    add_test(NAME webgl.${name} COMMAND mbgl-run --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/webgl-${name}.png
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+    set_tests_properties(webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+# Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then mbgl-run.
+find_program(NODE node)
+if(NODE)
+    add_test(NAME http.fetch COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/fetch.js)
+endif()
+set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
+if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
+    foreach(bundle mapbox-gl mapbox-gl-csp mapbox-gl-csp-worker mapbox-gl-dev)
+        add_test(NAME bundle.${bundle} COMMAND mbgl-run ${MAPBOX_GL_JS}/${bundle}.js)
+    endforeach()
+    # Tests that run the unmodified bundle.
+    set(lib ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib)
+    file(GLOB mapbox_tests CONFIGURE_DEPENDS tests/runtime/mapbox/*.js)
+    foreach(test ${mapbox_tests})
+        get_filename_component(name ${test} NAME_WE)
+        add_test(NAME mapbox.${name} COMMAND mbgl-run --wait --timeout 60000 ${lib}/harness.js ${lib}/null-gl.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
+    endforeach()
+    # The bundle drawing on a real OpenGL ES context.
+    file(GLOB render_tests CONFIGURE_DEPENDS tests/runtime/render/*.js)
+    foreach(test ${render_tests})
+        get_filename_component(name ${test} NAME_WE)
+        add_test(NAME render.${name} COMMAND mbgl-run --wait --timeout 60000 --gl 256x256 ${lib}/harness.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
+        set_tests_properties(render.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
+    add_test(NAME worker.bundle COMMAND mbgl-run --worker ${MAPBOX_GL_JS}/mapbox-gl-csp-worker.js)
+    if(NODE)
+        add_test(NAME http.style-url COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+            ${lib}/harness.js ${lib}/null-gl.js ${MAPBOX_GL_JS}/mapbox-gl.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/style-url.js)
+    endif()
+    add_test(NAME bundle.version COMMAND mbgl-run ${MAPBOX_GL_JS}/mapbox-gl.js -e "mapboxgl.version")
+    set_tests_properties(bundle.version PROPERTIES PASS_REGULAR_EXPRESSION "^3\\.35\\.0")
+endif()

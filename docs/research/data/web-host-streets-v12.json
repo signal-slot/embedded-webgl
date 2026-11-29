@@ -1,0 +1,304 @@
+{
+  "name": "streets-v12",
+  "style": "mapbox://styles/mapbox/streets-v12",
+  "bundle": "mapbox-gl.js",
+  "node": "v26.12.1",
+  "phases": {
+    "script": 0,
+    "init": 186,
+    "idle": 1844,
+    "input": 1900,
+    "resize": 4516,
+    "remove": 5201
+  },
+  "events": [
+    "load at 1844 ms",
+    "idle at 1888 ms",
+    "idle at 3130 ms",
+    "idle at 3885 ms",
+    "idle at 4516 ms",
+    "idle at 5201 ms"
+  ],
+  "console": [],
+  "errors": [],
+  "workers": [
+    {
+      "scheme": "blob",
+      "type": "module"
+    },
+    {
+      "scheme": "blob",
+      "type": "module"
+    }
+  ],
+  "absentGlobals": [
+    "caches",
+    "cancelIdleCallback",
+    "DeviceOrientationEvent",
+    "DOMPoint",
+    "history",
+    "Image",
+    "parent",
+    "requestIdleCallback",
+    "WebGLTexture",
+    "WorkerGlobalScope",
+    "XMLHttpRequest"
+  ],
+  "version": "3.35.0",
+  "contextAttributes": {
+    "antialias": false,
+    "alpha": true,
+    "stencil": true,
+    "depth": true,
+    "failIfMajorPerformanceCaveat": false,
+    "preserveDrawingBuffer": false
+  },
+  "supported": true,
+  "afterDrag": [
+    139.76209881563614,
+    35.68299053481458,
+    14
+  ],
+  "afterWheel": [
+    139.7620988156362,
+    35.68299053481451,
+    14.33401951912169
+  ],
+  "afterKey": [
+    139.76550338907123,
+    35.68299053481451,
+    14.33401951912169
+  ],
+  "before": [
+    139.767,
+    35.681,
+    14
+  ],
+  "canvasAfterResize": [
+    640,
+    480
+  ],
+  "fetchTimeline": [
+    [
+      248,
+      213,
+      233,
+      "main",
+      "/styles/v1/mapbox/streets-v12"
+    ],
+    [
+      566,
+      209,
+      209,
+      "main",
+      "/events/v2"
+    ],
+    [
+      574,
+      138,
+      149,
+      "main",
+      "/styles/v1/mapbox/streets-v12/iconset.pbf"
+    ],
+    [
+      595,
+      282,
+      282,
+      "main",
+      "/events/v2"
+    ],
+    [
+      716,
+      191,
+      205,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      719,
+      223,
+      458,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      745,
+      536,
+      549,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      755,
+      179,
+      206,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      1109,
+      98,
+      123,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Regular/0-255.pbf"
+    ],
+    [
+      1110,
+      104,
+      143,
+      "main",
+      "/fonts/v1/mapbox/Arial%20Unicode%20MS%20Regular/0-255.pbf"
+    ],
+    [
+      1111,
+      107,
+      176,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Bold/0-255.pbf"
+    ],
+    [
+      1112,
+      109,
+      176,
+      "main",
+      "/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/0-255.pbf"
+    ],
+    [
+      1113,
+      113,
+      186,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Italic/0-255.pbf"
+    ],
+    [
+      1114,
+      125,
+      188,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Medium/0-255.pbf"
+    ],
+    [
+      1115,
+      127,
+      174,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Medium/8192-8447.pbf"
+    ],
+    [
+      1116,
+      129,
+      179,
+      "main",
+      "/fonts/v1/mapbox/Arial%20Unicode%20MS%20Regular/8192-8447.pb"
+    ],
+    [
+      1197,
+      51,
+      103,
+      "main",
+      "/fonts/v1/mapbox/DIN%20Pro%20Regular/256-511.pbf"
+    ],
+    [
+      1200,
+      50,
+      141,
+      "main",
+      "/fonts/v1/mapbox/Arial%20Unicode%20MS%20Regular/256-511.pbf"
+    ],
+    [
+      1895,
+      75,
+      75,
+      "main",
+      "/events/v2"
+    ],
+    [
+      1899,
+      72,
+      72,
+      "main",
+      "/events/v2"
+    ],
+    [
+      1907,
+      60,
+      62,
+      "main",
+      "/map-sessions/v1"
+    ],
+    [
+      2154,
+      111,
+      139,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      2154,
+      43,
+      147,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      2156,
+      135,
+      255,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      2156,
+      26,
+      43,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ],
+    [
+      2157,
+      38,
+      42,
+      "worker",
+      "/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox"
+    ]
+  ],
+  "fetchMain": {
+    "GET https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/{range}.pbf [application/x-protobuf] 200": 1,
+    "GET https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Regular/{range}.pbf [application/x-protobuf] 200": 3,
+    "GET https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Bold/{range}.pbf [application/x-protobuf] 200": 1,
+    "GET https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Italic/{range}.pbf [application/x-protobuf] 200": 1,
+    "GET https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Medium/{range}.pbf [application/x-protobuf] 200": 2,
+    "GET https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Regular/{range}.pbf [application/x-protobuf] 200": 2,
+    "GET https://api.mapbox.com/map-sessions/v1 [] 200": 1,
+    "GET https://api.mapbox.com/styles/v1/mapbox/streets-v12 [application/json; charset=utf-8] 200": 1,
+    "GET https://api.mapbox.com/styles/v1/mapbox/streets-v12/iconset.pbf [application/x-protobuf] 200": 1,
+    "POST https://events.mapbox.com/events/v2 [] 204": 4
+  },
+  "fetchWorker": {
+    "GET https://api.mapbox.com/v4/mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox.mapbox-bathymetry-v2/{z}/{x}/{y}.vector.pbf [application/x-protobuf] 200": 9
+  },
+  "messages": {
+    "clone Array": 4763,
+    "clone Object": 6314,
+    "clone Uint8Array": 1486,
+    "clone boolean": 1716,
+    "clone null": 431,
+    "clone number": 15150,
+    "clone string": 13978,
+    "clone undefined": 1122,
+    "transfer ArrayBuffer": "1486 (787692 bytes)",
+    "worker clone Array": 5455,
+    "worker clone ArrayBuffer": 1314,
+    "worker clone Float32Array": 1014,
+    "worker clone Float64Array": 402,
+    "worker clone Object": 14924,
+    "worker clone Uint32Array": 1034,
+    "worker clone Uint8Array": 539,
+    "worker clone boolean": 5265,
+    "worker clone null": 9582,
+    "worker clone number": 33604,
+    "worker clone string": 18562,
+    "worker clone undefined": 7768,
+    "worker transfer ArrayBuffer": "3177 (15229455 bytes)"
+  }
+}

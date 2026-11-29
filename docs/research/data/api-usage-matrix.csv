@@ -1,0 +1,873 @@
+category,api,uses,bundle,guard,standard_stage,standard_threads,streets-v12_stage,streets-v12_threads,matched,files
+Canvas 2D,CanvasCompositing.globalAlpha,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.globalAlpha,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasCompositing.globalCompositeOperation,3,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasDrawImage.drawImage,6,main+worker,,初回描画,main+worker,初回描画,main,OffscreenCanvasRenderingContext2D.drawImage,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts
+Canvas 2D,CanvasDrawPath.beginPath,2,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.beginPath,src/data/usvg/usvg_pb_renderer.ts src/util/debug.ts
+Canvas 2D,CanvasDrawPath.clip,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasDrawPath.fill,2,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.fill,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasDrawPath.stroke,2,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.stroke,src/data/usvg/usvg_pb_renderer.ts src/util/debug.ts
+Canvas 2D,CanvasFillStrokeStyles.createLinearGradient,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasFillStrokeStyles.createRadialGradient,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasFillStrokeStyles.fillStyle,4,main+worker,,初回描画,main+worker,初回描画,main+worker,OffscreenCanvasRenderingContext2D.fillStyle,src/data/usvg/usvg_pb_renderer.ts src/util/browser.ts
+Canvas 2D,CanvasFillStrokeStyles.strokeStyle,5,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.strokeStyle,src/data/usvg/usvg_pb_renderer.ts src/render/draw_debug.ts src/util/debug.ts
+Canvas 2D,CanvasGradient.addColorStop,2,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasImageData.getImageData,5,main+worker,,初回描画,main+worker,初回描画,main+worker,OffscreenCanvasRenderingContext2D.getImageData,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts
+Canvas 2D,CanvasImageData.putImageData,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPath.bezierCurveTo,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.bezierCurveTo Path2D.bezierCurveTo,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPath.closePath,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.closePath Path2D.closePath,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPath.lineTo,3,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.lineTo Path2D.lineTo,src/data/usvg/usvg_pb_renderer.ts src/util/debug.ts
+Canvas 2D,CanvasPath.moveTo,4,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.moveTo Path2D.moveTo,src/data/usvg/usvg_pb_renderer.ts src/util/debug.ts
+Canvas 2D,CanvasPath.quadraticCurveTo,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPath.rect,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPathDrawingStyles.lineCap,3,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.lineCap,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPathDrawingStyles.lineDashOffset,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.lineDashOffset,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPathDrawingStyles.lineJoin,3,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.lineJoin,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPathDrawingStyles.lineWidth,3,main+worker,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.lineWidth,src/data/usvg/usvg_pb_renderer.ts src/render/draw_debug.ts src/util/debug.ts
+Canvas 2D,CanvasPathDrawingStyles.miterLimit,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.miterLimit,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasPathDrawingStyles.setLineDash,1,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.setLineDash,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasRect.clearRect,5,main+worker,,初回描画,worker,初回描画,worker,OffscreenCanvasRenderingContext2D.clearRect,src/render/draw_debug.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts src/util/debug.ts
+Canvas 2D,CanvasRect.fillRect,1,main+worker,,初回描画,main,未呼び出し,,OffscreenCanvasRenderingContext2D.fillRect,src/util/browser.ts
+Canvas 2D,CanvasRenderingContext2D.canvas,14,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.canvas,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasShadowStyles.shadowBlur,2,main+worker,,未呼び出し,,未呼び出し,,,src/render/draw_debug.ts src/util/debug.ts
+Canvas 2D,CanvasShadowStyles.shadowColor,2,main+worker,,未呼び出し,,未呼び出し,,,src/render/draw_debug.ts src/util/debug.ts
+Canvas 2D,CanvasState.restore,3,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.restore,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasState.save,3,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.save,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasText.fillText,1,main,,初回描画,worker,初回描画,worker,OffscreenCanvasRenderingContext2D.fillText,src/render/draw_debug.ts
+Canvas 2D,CanvasText.strokeText,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_debug.ts
+Canvas 2D,CanvasTextDrawingStyles.font,1,main,,初回描画,worker,初回描画,worker,OffscreenCanvasRenderingContext2D.font,src/render/draw_debug.ts
+Canvas 2D,CanvasTextDrawingStyles.textBaseline,1,main,,初回描画,worker,初回描画,worker,OffscreenCanvasRenderingContext2D.textBaseline,src/render/draw_debug.ts
+Canvas 2D,CanvasTransform.getTransform,2,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,CanvasTransform.setTransform,3,main,,初回描画,main,初回描画,main,OffscreenCanvasRenderingContext2D.setTransform,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,ImageData,4,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/custom_source.ts src/util/web_worker_transfer.ts
+Canvas 2D,ImageData.data,11,main+worker,if,未呼び出し,,未呼び出し,,,src/data/dem_data.ts src/data/usvg/usvg_pb_renderer.ts src/render/image_rasterizer.ts src/render/texture.ts (+3)
+Canvas 2D,ImageData.height,6,main+worker,,初回描画,main+worker,初回描画,main,ImageData.height,src/data/dem_data.ts src/ui/map.ts src/util/image.ts
+Canvas 2D,ImageData.width,5,main+worker,,初回描画,main+worker,初回描画,main+worker,ImageData.width TextMetrics.width,src/data/dem_data.ts src/ui/map.ts src/util/image.ts
+Canvas 2D,Path2D,5,main,,初回描画,main,初回描画,main,Path2D,src/data/usvg/usvg_pb_renderer.ts
+Canvas 2D,Path2D.addPath,2,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,CSSStyleDeclarationBase.getPropertyValue,1,main,,初回描画,main,初回描画,main,CSSStyleDeclaration.getPropertyValue,src/ui/map.ts
+DOM,CSSStyleProperties.display,7,main,,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts src/ui/control/logo_control.ts
+DOM,CSSStyleProperties.fontSize,2,main,,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts
+DOM,CSSStyleProperties.height,3,main,,初回描画,main+worker,初回描画,main,DOMRect.height HTMLCanvasElement.height OffscreenCanvas.height,src/ui/control/geolocate_control.ts src/ui/handler/box_zoom.ts src/ui/map.ts
+DOM,CSSStyleProperties.left,1,main+worker,,操作,main,操作,main,DOMRectReadOnly.left,src/util/debug.ts
+DOM,CSSStyleProperties.marginBottom,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,CSSStyleProperties.marginLeft,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,CSSStyleProperties.marginRight,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,CSSStyleProperties.marginTop,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,CSSStyleProperties.maxWidth,3,main,if,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,CSSStyleProperties.opacity,2,main,,未呼び出し,,未呼び出し,,,src/ui/marker.ts src/ui/popup.ts
+DOM,CSSStyleProperties.pointerEvents,6,main+worker,,未呼び出し,,未呼び出し,,,src/ui/marker.ts src/ui/popup.ts src/util/debug.ts
+DOM,CSSStyleProperties.position,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/debug.ts
+DOM,CSSStyleProperties.top,1,main+worker,,操作,main,操作,main,DOMRectReadOnly.top,src/util/debug.ts
+DOM,CSSStyleProperties.transform,5,main,,未呼び出し,,未呼び出し,,,src/ui/control/navigation_control.ts src/ui/handler/box_zoom.ts src/ui/map.ts src/ui/marker.ts (+1)
+DOM,CSSStyleProperties.visibility,7,main,if,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts src/ui/map.ts
+DOM,CSSStyleProperties.width,4,main,,初回描画,main+worker,初回描画,main,DOMRect.width HTMLCanvasElement.width OffscreenCanvas.width,src/ui/control/geolocate_control.ts src/ui/control/scale_control.ts src/ui/handler/box_zoom.ts src/ui/map.ts
+DOM,ChildNode.remove,19,main,,初回描画,main,初回描画,main,DOMTokenList.remove Element.remove,src/ui/control/attribution_control.ts src/ui/control/devtools.ts src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts (+10)
+DOM,ChildNode.replaceWith,3,main,,初回描画,main,初回描画,main,Element.replaceWith,src/util/sanitize.ts
+DOM,DOMException,3,main+worker,if,未呼び出し,,未呼び出し,,,src/util/actor.ts src/util/web_worker_transfer.ts
+DOM,DOMMatrix,3,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMMatrix.a,1,main,,初回描画,main,初回描画,main,WebKitCSSMatrix.a,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMMatrix.d,1,main,,初回描画,main,初回描画,main,WebKitCSSMatrix.d,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMMatrix.preMultiplySelf,4,main,,初回描画,main,初回描画,main,WebKitCSSMatrix.preMultiplySelf,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMMatrixReadOnly.transformPoint,4,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMParser,1,main,,初回描画,main,初回描画,main,DOMParser,src/util/sanitize.ts
+DOM,DOMParser.parseFromString,1,main,,初回描画,main,初回描画,main,DOMParser.parseFromString,src/util/sanitize.ts
+DOM,DOMPoint,4,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMPoint.x,4,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMPoint.y,4,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+DOM,DOMRect.height,1,main,,初回描画,main+worker,初回描画,main,DOMRect.height HTMLCanvasElement.height OffscreenCanvas.height,src/ui/map.ts
+DOM,DOMRect.width,3,main,if,初回描画,main+worker,初回描画,main,DOMRect.width HTMLCanvasElement.width OffscreenCanvas.width,src/ui/map.ts src/util/dom.ts
+DOM,DOMRectReadOnly.left,1,main,,操作,main,操作,main,DOMRectReadOnly.left,src/util/dom.ts
+DOM,DOMRectReadOnly.top,1,main,,操作,main,操作,main,DOMRectReadOnly.top,src/util/dom.ts
+DOM,DOMTokenList.add,24,main,,初回描画,main,初回描画,main,DOMTokenList.add,src/ui/control/attribution_control.ts src/ui/control/devtools.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts (+9)
+DOM,DOMTokenList.contains,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/attribution_control.ts
+DOM,DOMTokenList.remove,17,main,,初回描画,main,初回描画,main,DOMTokenList.remove Element.remove,src/ui/control/attribution_control.ts src/ui/control/geolocate_control.ts src/ui/control/logo_control.ts src/ui/handler/box_zoom.ts (+7)
+DOM,DOMTokenList.toggle,5,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts src/ui/control/fullscreen_control.ts src/ui/marker.ts
+DOM,Document.addEventListener,1,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/control/fullscreen_control.ts
+DOM,Document.body,4,main+worker,if,初回描画,main,初回描画,main,Document.body,src/util/debug.ts src/util/sanitize.ts
+DOM,Document.createDocumentFragment,1,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,Document.createElement,12,main+worker,,初回描画,main,初回描画,main,Document.createElement,src/data/usvg/usvg_pb_renderer.ts src/render/painter.ts src/ui/control/devtools.ts src/ui/popup.ts (+5)
+DOM,Document.createElementNS,1,main,,未呼び出し,,未呼び出し,,,src/util/dom.ts
+DOM,Document.createTextNode,2,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts src/util/sanitize.ts
+DOM,Document.currentScript,1,main,,初回描画,main,初回描画,main,Document.currentScript,src/index.ts
+DOM,Document.documentElement,2,main,,初回描画,main,初回描画,main,Document.documentElement,src/util/dom.ts
+DOM,Document.exitFullscreen,2,main,if,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts
+DOM,Document.fullscreenEnabled,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts
+DOM,Document.getElementById,2,main,,初回描画,main,初回描画,main,Document.getElementById,src/source/canvas_source.ts src/ui/map.ts
+DOM,Document.head,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts
+DOM,Document.removeEventListener,1,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.removeEventListener,src/ui/control/fullscreen_control.ts
+DOM,Document.visibilityState,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,DocumentOrShadowRoot.fullscreenElement,2,main+worker,,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts src/util/util.ts
+DOM,Element.classList,44,main,if,初回描画,main,初回描画,main,Element.classList,src/ui/control/attribution_control.ts src/ui/control/devtools.ts src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts (+10)
+DOM,Element.className,3,main,if,初回描画,main,初回描画,main,Element.className,src/ui/popup.ts src/util/dom.ts src/util/sanitize.ts
+DOM,Element.clientWidth,2,main,,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts
+DOM,Element.getAttribute,3,main,,初回描画,main,初回描画,main,Element.getAttribute,src/ui/marker.ts src/util/sanitize.ts
+DOM,Element.getBoundingClientRect,4,main,,初回描画,main,初回描画,main,Element.getBoundingClientRect,src/ui/map.ts src/util/dom.ts
+DOM,Element.hasAttribute,2,main,,未呼び出し,,未呼び出し,,,src/ui/marker.ts
+DOM,Element.innerHTML,7,main,,初回描画,main,初回描画,main,Element.innerHTML,src/ui/control/attribution_control.ts src/ui/control/indoor_control.ts src/ui/control/scale_control.ts src/ui/popup.ts (+1)
+DOM,Element.removeAttribute,4,main,,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts src/ui/marker.ts
+DOM,Element.requestFullscreen,2,main,if,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts
+DOM,Element.scrollLeft,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,Element.scrollTop,4,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts src/ui/map.ts
+DOM,Element.setAttribute,41,main,try,初回描画,main,初回描画,main,Element.setAttribute,src/source/video_source.ts src/ui/control/attribution_control.ts src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts (+8)
+DOM,Element.setAttributeNS,1,main,,未呼び出し,,未呼び出し,,,src/util/dom.ts
+DOM,Element.tagName,1,main,,初回描画,main,初回描画,main,Element.tagName,src/util/sanitize.ts
+DOM,Element.textContent,7,main,,初回描画,main,初回描画,main,Node.textContent,src/ui/control/devtools.ts src/ui/control/indoor_control.ts src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts (+1)
+DOM,ElementCSSInlineStyle.style,46,main+worker,if,初回描画,main,初回描画,main,HTMLElement.style,src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts src/ui/control/logo_control.ts (+10)
+DOM,Event.cancelable,1,main,,操作,main,操作,main,Event.cancelable,src/ui/handler/touch_pan.ts
+DOM,Event.preventDefault,23,main,,操作,main,操作,main,Event.preventDefault,src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/handler/click_zoom.ts src/ui/handler/keyboard.ts (+9)
+DOM,Event.stopPropagation,1,main,,操作,main,操作,main,Event.stopPropagation,src/util/dom.ts
+DOM,Event.target,2,main,,初回描画,main,初回描画,main,HTMLAnchorElement.target,src/ui/marker.ts
+DOM,Event.timeStamp,8,main,,未呼び出し,,未呼び出し,,,src/ui/handler/tap_drag_zoom.ts src/ui/handler/tap_recognizer.ts src/ui/handler/touch_zoom_rotate.ts src/ui/handler_manager.ts
+DOM,Event.type,22,main,if,初回描画,main,初回描画,main,Event.type HTMLButtonElement.type,src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/handler/map_event.ts src/ui/handler_manager.ts (+1)
+DOM,FontFace.family,1,main+worker,,未呼び出し,,未呼び出し,,,src/render/local_glyph_rasterizer.ts
+DOM,FontFaceSet.forEach,1,main+worker,,初回描画,main,初回描画,main,FontFaceSet.forEach,src/render/local_glyph_rasterizer.ts
+DOM,FontFaceSource.fonts,2,main+worker,,初回描画,main,初回描画,main,Document.fonts,src/render/local_glyph_rasterizer.ts
+DOM,GlobalEventHandlers.onerror,2,main+worker,,初回描画,worker,初回描画,worker,onerror,src/style/style.ts src/util/ajax.ts
+DOM,GlobalEventHandlers.onload,1,main,,未呼び出し,,未呼び出し,,,src/style/style.ts
+DOM,GlobalEventHandlers.onloadstart,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,HTMLAnchorElement.rel,3,main,,初回描画,main,初回描画,main,HTMLAnchorElement.rel,src/ui/control/attribution_control.ts src/ui/control/logo_control.ts src/util/sanitize.ts
+DOM,HTMLAnchorElement.target,1,main,,初回描画,main,初回描画,main,HTMLAnchorElement.target,src/ui/control/logo_control.ts
+DOM,HTMLButtonElement.addEventListener,5,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/control/attribution_control.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts src/ui/control/navigation_control.ts (+1)
+DOM,HTMLButtonElement.disabled,4,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts
+DOM,HTMLButtonElement.type,6,main,,初回描画,main,初回描画,main,Event.type HTMLButtonElement.type,src/ui/control/attribution_control.ts src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts (+2)
+DOM,HTMLCanvasElement,4,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/canvas_source.ts src/source/custom_source.ts
+DOM,HTMLCanvasElement.addEventListener,2,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/map.ts
+DOM,HTMLCanvasElement.getContext,6,main+worker,,初回描画,main+worker,初回描画,main+worker,HTMLCanvasElement.getContext OffscreenCanvas.getContext,src/data/usvg/usvg_pb_renderer.ts src/render/draw_debug.ts src/ui/map.ts src/util/browser.ts (+1)
+DOM,HTMLCanvasElement.height,16,main+worker,if,初回描画,main+worker,初回描画,main,DOMRect.height HTMLCanvasElement.height OffscreenCanvas.height,src/render/draw_debug.ts src/render/painter.ts src/render/texture.ts src/source/canvas_source.ts (+3)
+DOM,HTMLCanvasElement.removeEventListener,2,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.removeEventListener,src/ui/map.ts
+DOM,HTMLCanvasElement.width,17,main+worker,if,初回描画,main+worker,初回描画,main,DOMRect.width HTMLCanvasElement.width OffscreenCanvas.width,src/render/draw_debug.ts src/render/painter.ts src/render/texture.ts src/source/canvas_source.ts (+5)
+DOM,HTMLCollectionBase.length,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/logo_control.ts
+DOM,HTMLDivElement.addEventListener,1,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/control/devtools.ts
+DOM,HTMLElement,3,main,,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts src/ui/map.ts src/ui/marker.ts
+DOM,HTMLElement.addEventListener,12,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/map.ts (+1)
+DOM,HTMLElement.click,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/navigation_control.ts
+DOM,HTMLElement.dir,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/scale_control.ts
+DOM,HTMLElement.offsetHeight,1,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,HTMLElement.offsetWidth,5,main,if,初回描画,main,初回描画,main,HTMLElement.offsetWidth,src/ui/control/attribution_control.ts src/ui/control/logo_control.ts src/ui/popup.ts src/util/dom.ts
+DOM,HTMLElement.removeEventListener,8,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.removeEventListener,src/ui/control/devtools.ts src/ui/control/navigation_control.ts src/ui/map.ts src/ui/marker.ts
+DOM,HTMLHyperlinkElementUtils.host,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,HTMLHyperlinkElementUtils.href,6,main+worker,,初回描画,main,初回描画,main,HTMLAnchorElement.href,src/ui/control/attribution_control.ts src/ui/control/logo_control.ts src/util/ajax.ts src/util/browser.ts (+1)
+DOM,HTMLHyperlinkElementUtils.protocol,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,HTMLImageElement,5,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/custom_source.ts src/ui/map.ts
+DOM,HTMLImageElement.src,1,main,,初回描画,main,初回描画,main,HTMLScriptElement.src,src/style/style.ts
+DOM,HTMLMediaElement.crossOrigin,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,HTMLMediaElement.currentTime,1,main,,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.loop,1,main,try,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.muted,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,HTMLMediaElement.pause,1,main,,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.paused,2,main,,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.play,3,main,try,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.readyState,1,main,,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLMediaElement.seekable,1,main,,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,HTMLOrSVGElement.focus,1,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,HTMLScriptElement.src,2,main,,初回描画,main,初回描画,main,HTMLScriptElement.src,src/index.ts
+DOM,HTMLSourceElement.src,1,main+worker,,初回描画,main,初回描画,main,HTMLScriptElement.src,src/util/ajax.ts
+DOM,HTMLVideoElement,3,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts
+DOM,HTMLVideoElement.addEventListener,1,main,try,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/source/video_source.ts
+DOM,HTMLVideoElement.height,1,main+worker,,初回描画,main+worker,初回描画,main,DOMRect.height HTMLCanvasElement.height OffscreenCanvas.height,src/render/texture.ts
+DOM,HTMLVideoElement.videoHeight,2,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/video_source.ts
+DOM,HTMLVideoElement.videoWidth,2,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/video_source.ts
+DOM,HTMLVideoElement.width,1,main+worker,,初回描画,main+worker,初回描画,main,DOMRect.width HTMLCanvasElement.width OffscreenCanvas.width,src/render/texture.ts
+DOM,IdleDeadline.timeRemaining,2,main,,未呼び出し,,未呼び出し,,,src/render/program_precompiler.ts
+DOM,Image,1,main,,未呼び出し,,未呼び出し,,,src/style/style.ts
+DOM,KeyboardEvent.altKey,1,main,,操作,main,操作,main,KeyboardEvent.altKey MouseEvent.altKey,src/ui/handler/keyboard.ts
+DOM,KeyboardEvent.charCode,1,main,,未呼び出し,,未呼び出し,,,src/ui/marker.ts
+DOM,KeyboardEvent.code,1,main,,未呼び出し,,未呼び出し,,,src/ui/marker.ts
+DOM,KeyboardEvent.ctrlKey,1,main,,操作,main,操作,main,KeyboardEvent.ctrlKey MouseEvent.ctrlKey,src/ui/handler/keyboard.ts
+DOM,KeyboardEvent.keyCode,3,main,,操作,main,操作,main,KeyboardEvent.keyCode,src/ui/handler/box_zoom.ts src/ui/handler/keyboard.ts src/ui/marker.ts
+DOM,KeyboardEvent.metaKey,1,main,,操作,main,操作,main,KeyboardEvent.metaKey MouseEvent.metaKey,src/ui/handler/keyboard.ts
+DOM,KeyboardEvent.shiftKey,5,main,,操作,main,操作,main,KeyboardEvent.shiftKey MouseEvent.shiftKey,src/ui/handler/keyboard.ts
+DOM,MouseEvent,1,main,,操作,main,操作,main,MouseEvent,src/ui/handler/map_event.ts
+DOM,MouseEvent.button,5,main,,操作,main,操作,main,MouseEvent.button,src/ui/control/navigation_control.ts src/ui/handler/box_zoom.ts src/util/dom.ts
+DOM,MouseEvent.buttons,3,main,,操作,main,操作,main,MouseEvent.buttons,src/ui/handler/mouse.ts src/ui/handler_manager.ts
+DOM,MouseEvent.ctrlKey,5,main,,操作,main,操作,main,KeyboardEvent.ctrlKey MouseEvent.ctrlKey,src/ui/handler/mouse.ts src/ui/handler/scroll_zoom.ts src/util/dom.ts
+DOM,MouseEvent.metaKey,1,main,,操作,main,操作,main,KeyboardEvent.metaKey MouseEvent.metaKey,src/ui/handler/scroll_zoom.ts
+DOM,MouseEvent.shiftKey,3,main,,操作,main,操作,main,KeyboardEvent.shiftKey MouseEvent.shiftKey,src/ui/handler/box_zoom.ts src/ui/handler/click_zoom.ts src/ui/handler/scroll_zoom.ts
+DOM,Node.appendChild,17,main+worker,,初回描画,main,初回描画,main,Node.appendChild,src/ui/control/devtools.ts src/ui/control/geolocate_control.ts src/ui/control/indoor_control.ts src/ui/control/logo_control.ts (+6)
+DOM,Node.baseURI,1,main+worker,,操作,main,未呼び出し,,Node.baseURI,3d-style/util/loaders.ts
+DOM,Node.childNodes,2,main,,初回描画,main,初回描画,main,Node.childNodes,src/ui/map.ts src/util/sanitize.ts
+DOM,Node.contains,3,main,,未呼び出し,,未呼び出し,,,src/ui/handler_manager.ts src/ui/marker.ts
+DOM,Node.firstChild,6,main,if,初回描画,main,初回描画,main,Node.firstChild,src/ui/map.ts src/ui/marker.ts src/ui/popup.ts
+DOM,Node.hasChildNodes,1,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,Node.insertBefore,3,main,,初回描画,main,初回描画,main,Node.insertBefore,src/ui/map.ts src/ui/marker.ts
+DOM,Node.parentElement,1,main,,初回描画,main,初回描画,main,Node.parentElement,src/ui/map.ts
+DOM,Node.removeChild,1,main,,未呼び出し,,未呼び出し,,,src/ui/popup.ts
+DOM,NodeList.length,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+DOM,OffscreenCanvas,6,main+worker,,初回描画,main+worker,初回描画,main+worker,OffscreenCanvas,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts src/util/offscreen_canvas_supported.ts
+DOM,OffscreenCanvas.getContext,4,main+worker,,初回描画,main+worker,初回描画,main+worker,HTMLCanvasElement.getContext OffscreenCanvas.getContext,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts src/util/offscreen_canvas_supported.ts
+DOM,OffscreenCanvas.height,8,main+worker,,初回描画,main+worker,初回描画,main,DOMRect.height HTMLCanvasElement.height OffscreenCanvas.height,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts
+DOM,OffscreenCanvas.width,9,main+worker,,初回描画,main+worker,初回描画,main,DOMRect.width HTMLCanvasElement.width OffscreenCanvas.width,src/data/usvg/usvg_pb_renderer.ts src/source/raster_dem_tile_worker_source.ts src/util/browser.ts
+DOM,ParentNode.children,1,main,,初回描画,main,初回描画,main,Element.children,src/ui/control/logo_control.ts
+DOM,ParentNode.firstElementChild,6,main,if,未呼び出し,,未呼び出し,,,src/ui/control/fullscreen_control.ts src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts
+DOM,ParentNode.querySelector,2,main,,初回描画,main,初回描画,main,Element.querySelector,src/ui/control/attribution_control.ts src/ui/popup.ts
+DOM,ParentNode.querySelectorAll,1,main,,初回描画,main,初回描画,main,Element.querySelectorAll,src/util/sanitize.ts
+DOM,PermissionStatus.state,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+DOM,PositionOptions.timeout,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+DOM,TimeRanges.end,2,main,if,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,TimeRanges.start,2,main,if,未呼び出し,,未呼び出し,,,src/source/video_source.ts
+DOM,Touch.clientX,1,main,,操作,main,操作,main,MouseEvent.clientX,src/util/dom.ts
+DOM,Touch.clientY,1,main,,操作,main,操作,main,MouseEvent.clientY,src/util/dom.ts
+DOM,Touch.identifier,6,main,,未呼び出し,,未呼び出し,,,src/ui/handler/handler_util.ts src/ui/handler/tap_drag_zoom.ts src/ui/handler/touch_zoom_rotate.ts
+DOM,Touch.target,1,main,,初回描画,main,初回描画,main,HTMLAnchorElement.target,src/ui/handler_manager.ts
+DOM,TouchEvent.changedTouches,1,main,,未呼び出し,,未呼び出し,,,src/ui/events.ts
+DOM,TouchEvent.targetTouches,5,main,if,未呼び出し,,未呼び出し,,,src/ui/control/navigation_control.ts
+DOM,TouchEvent.touches,6,main,if,未呼び出し,,未呼び出し,,,src/ui/events.ts src/ui/handler/touch_zoom_rotate.ts src/ui/handler_manager.ts
+DOM,TouchList.length,6,main,,未呼び出し,,未呼び出し,,,src/ui/control/navigation_control.ts src/ui/handler/touch_zoom_rotate.ts src/ui/handler_manager.ts src/util/dom.ts
+DOM,WheelEvent,1,main,,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts
+DOM,WheelEvent.DOM_DELTA_LINE,1,main,,未呼び出し,,未呼び出し,,,src/ui/handler/scroll_zoom.ts
+DOM,WheelEvent.deltaMode,1,main,,操作,main,操作,main,WheelEvent.deltaMode,src/ui/handler/scroll_zoom.ts
+DOM,WheelEvent.deltaY,2,main,,操作,main,操作,main,WheelEvent.deltaY,src/ui/handler/scroll_zoom.ts
+DOM,Window.addEventListener,12,main+worker,,初回描画,main+worker,初回描画,main+worker,EventTarget.addEventListener,src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/handler_manager.ts src/ui/hash.ts (+3)
+DOM,Window.devicePixelRatio,2,main+worker,,初回描画,main,初回描画,main,devicePixelRatio,src/util/browser.ts src/util/live_performance.ts
+DOM,Window.getComputedStyle,2,main,,初回描画,main,初回描画,main,getComputedStyle,src/ui/map.ts
+DOM,Window.innerHeight,1,main+worker,,初回描画,main,初回描画,main,innerHeight,src/util/live_performance.ts
+DOM,Window.innerWidth,1,main+worker,,初回描画,main,初回描画,main,innerWidth,src/util/live_performance.ts
+DOM,Window.name,2,main+worker,if,未呼び出し,,未呼び出し,,,src/util/performance.ts
+DOM,Window.removeEventListener,13,main,,初回描画,main+worker,初回描画,main+worker,EventTarget.removeEventListener,src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/handler_manager.ts src/ui/hash.ts (+2)
+DOM,document,48,main+worker,if in typeof,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts src/data/usvg/usvg_pb_renderer.ts src/index.ts src/render/local_glyph_rasterizer.ts (+12)
+DOM,global.DeviceOrientationEvent,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+DOM,global.Worker,1,main,,未呼び出し,,未呼び出し,,,src/util/web_worker.ts
+DOM,parent,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+DOM,self,19,main+worker,if try typeof,初回描画,worker,初回描画,worker,self,3d-style/data/bucket/building_bucket.ts src/source/worker.ts src/util/actor.ts src/util/ajax.ts (+6)
+DOM,window,47,main+worker,in,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts src/ui/control/geolocate_control.ts src/ui/control/navigation_control.ts src/ui/handler/scroll_zoom.ts (+9)
+I/O,AbortController,26,main+worker,,初回描画,main+worker,初回描画,main+worker,AbortController,3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/source/tiled_3d_model_worker_source.ts src/source/custom_source.ts (+15)
+I/O,AbortController.abort,26,main+worker,,操作,main,操作,main+worker,AbortController.abort,3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/source/tiled_3d_model_worker_source.ts src/source/custom_source.ts (+14)
+I/O,AbortController.signal,83,main+worker,try,初回描画,main+worker,初回描画,main+worker,AbortController.signal,3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/source/tiled_3d_model_worker_source.ts src/source/custom_source.ts (+15)
+I/O,AbortSignal.aborted,52,main+worker,try,初回描画,main+worker,初回描画,main+worker,AbortSignal.aborted,3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/source/tiled_3d_model_worker_source.ts src/source/custom_source.ts (+18)
+I/O,AbortSignal.addEventListener,4,main+worker,,未呼び出し,,未呼び出し,,,src/source/vector_tile_source.ts src/util/actor.ts src/util/ajax.ts
+I/O,AbortSignal.reason,5,main+worker,,操作,main,操作,main,AbortSignal.reason,src/util/actor.ts src/util/ajax.ts
+I/O,AbortSignal.removeEventListener,5,main+worker,,未呼び出し,,未呼び出し,,,src/util/actor.ts src/util/ajax.ts
+I/O,AbortSignal.throwIfAborted,6,main+worker,try,初回描画,main+worker,初回描画,main+worker,AbortSignal.throwIfAborted,3d-style/util/loaders.ts src/util/ajax.ts
+I/O,Blob,5,main+worker,try,初回描画,main+worker,初回描画,main,Blob,3d-style/util/loaders.ts src/source/raster_dem_tile_worker_source.ts src/source/raster_tile_source.ts src/util/ajax.ts
+I/O,Blob.text,1,main,,初回描画,main,初回描画,main,Response.text,src/ui/control/devtools.ts
+I/O,Body.arrayBuffer,2,main+worker,if,初回描画,main+worker,初回描画,main+worker,Response.arrayBuffer,3d-style/util/building_gen.ts src/util/ajax.ts
+I/O,Body.body,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.body,src/util/tile_request_cache.ts
+I/O,Body.json,1,main+worker,if,初回描画,main,初回描画,main,Response.json,src/util/ajax.ts
+I/O,Body.text,1,main+worker,,初回描画,main,初回描画,main,Response.text,src/util/ajax.ts
+I/O,Cache.delete,2,main+worker,,操作,worker,操作,worker,Cache.delete,src/util/tile_request_cache.ts
+I/O,Cache.keys,1,main+worker,,初回描画,worker,初回描画,worker,Cache.keys,src/util/tile_request_cache.ts
+I/O,Cache.match,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Cache.match,src/util/tile_request_cache.ts
+I/O,Cache.put,2,main+worker,try,初回描画,main+worker,初回描画,main+worker,Cache.put,src/util/tile_request_cache.ts
+I/O,CacheStorage.delete,1,main+worker,,操作,worker,操作,worker,Cache.delete,src/util/tile_request_cache.ts
+I/O,CacheStorage.open,1,main+worker,,初回描画,main+worker,初回描画,main+worker,CacheStorage.open,src/util/tile_request_cache.ts
+I/O,Headers,8,main+worker,if try,初回描画,main+worker,初回描画,main+worker,Headers,src/source/geojson_worker_source.ts src/source/raster_dem_tile_worker_source.ts src/source/source_cache.ts src/source/vector_tile_worker_source.ts (+3)
+I/O,Headers.get,8,main+worker,,初回描画,main+worker,初回描画,main+worker,Headers.get URLSearchParams.get,src/util/tile_request_cache.ts src/util/util.ts
+I/O,Headers.set,7,main+worker,try,初回描画,main+worker,初回描画,main+worker,Headers.set,src/source/raster_dem_tile_worker_source.ts src/source/vector_tile_worker_source.ts src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,ImageBitmap,14,main+worker,try,未呼び出し,,未呼び出し,,,src/render/texture.ts src/source/custom_source.ts src/source/raster_dem_tile_worker_source.ts src/source/raster_tile_source.ts (+3)
+I/O,ImageBitmap.close,1,worker,,操作,worker,未呼び出し,,ImageBitmap.close,src/source/raster_dem_tile_worker_source.ts
+I/O,ImageBitmap.height,5,main+worker,try,初回描画,main+worker,未呼び出し,,ImageBitmap.height,src/source/image_source.ts src/source/raster_dem_tile_worker_source.ts
+I/O,ImageBitmap.width,7,main+worker,try,初回描画,main+worker,未呼び出し,,ImageBitmap.width,src/source/image_source.ts src/source/raster_dem_tile_worker_source.ts
+I/O,Request,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Request,src/util/ajax.ts
+I/O,Request.headers,3,main+worker,,初回描画,main+worker,初回描画,main+worker,Request.headers Response.headers,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,Request.url,3,main+worker,,初回描画,main+worker,初回描画,main+worker,Request.url,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,Response,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Response,src/util/tile_request_cache.ts
+I/O,Response.clone,2,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.clone,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,Response.headers,5,main+worker,,初回描画,main+worker,初回描画,main+worker,Request.headers Response.headers,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,Response.ok,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.ok,src/util/ajax.ts
+I/O,Response.status,4,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.status,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,Response.statusText,2,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.statusText,src/util/ajax.ts src/util/tile_request_cache.ts
+I/O,TextDecoder,1,main+worker,,初回描画,main+worker,初回描画,main+worker,TextDecoder,3d-style/util/loaders.ts
+I/O,TextDecoder.decode,2,main+worker,,初回描画,main+worker,初回描画,main+worker,TextDecoder.decode,3d-style/util/loaders.ts
+I/O,URL,10,main+worker,try,初回描画,main+worker,初回描画,main+worker,URL,3d-style/util/loaders.ts src/source/tile_provider.ts src/style-spec/validate/validate_model.ts src/style/style.ts (+3)
+I/O,URL.hostname,2,main+worker,if try,初回描画,main,初回描画,main,URL.hostname,src/util/config.ts
+I/O,URL.href,5,main+worker,try,初回描画,main+worker,未呼び出し,,URL.href,3d-style/util/loaders.ts src/source/tile_provider.ts src/util/config.ts
+I/O,URL.pathname,1,main+worker,try,初回描画,main+worker,初回描画,main+worker,URL.pathname,src/util/url.ts
+I/O,URL.toString,1,main,try,初回描画,main+worker,初回描画,main+worker,URLSearchParams.toString,src/style/style.ts
+I/O,URLSearchParams,3,main+worker,,初回描画,main+worker,初回描画,main+worker,URLSearchParams,src/util/url.ts
+I/O,URLSearchParams.get,1,main+worker,,初回描画,main+worker,初回描画,main+worker,Headers.get URLSearchParams.get,src/util/url.ts
+I/O,URLSearchParams.set,2,main+worker,,初回描画,main+worker,初回描画,main+worker,Headers.set,src/util/url.ts
+I/O,URLSearchParams.toString,1,main+worker,,初回描画,main+worker,初回描画,main+worker,URLSearchParams.toString,src/util/url.ts
+I/O,WindowOrWorkerGlobalScope.createImageBitmap,1,main+worker,,初回描画,worker,未呼び出し,,createImageBitmap,src/util/offscreen_canvas_supported.ts
+I/O,XMLHttpRequest,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.abort,1,main+worker,,操作,main,操作,main+worker,AbortController.abort,src/util/ajax.ts
+I/O,XMLHttpRequest.getAllResponseHeaders,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.open,1,main+worker,,初回描画,main+worker,初回描画,main+worker,CacheStorage.open,src/util/ajax.ts
+I/O,XMLHttpRequest.response,3,main+worker,if try,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.responseType,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.send,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.setRequestHeader,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequest.status,4,main+worker,if,初回描画,main+worker,初回描画,main+worker,Response.status,src/util/ajax.ts
+I/O,XMLHttpRequest.statusText,2,main+worker,,初回描画,main+worker,初回描画,main+worker,Response.statusText,src/util/ajax.ts
+I/O,XMLHttpRequest.withCredentials,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequestEventTarget.onerror,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,XMLHttpRequestEventTarget.onload,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+I/O,atob,2,main+worker,,初回描画,main+worker,初回描画,main,atob,src/util/util.ts
+I/O,btoa,1,main+worker,,初回描画,main,初回描画,main,btoa,src/util/util.ts
+I/O,caches,1,main+worker,try,初回描画,main+worker,初回描画,main+worker,caches,src/util/tile_request_cache.ts
+I/O,createImageBitmap,5,main+worker,try,初回描画,worker,未呼び出し,,createImageBitmap,3d-style/util/loaders.ts src/source/raster_dem_tile_worker_source.ts src/source/raster_tile_source.ts src/util/ajax.ts
+I/O,fetch,5,main+worker,try,初回描画,main+worker,初回描画,main+worker,fetch,3d-style/data/bucket/building_bucket.ts 3d-style/util/loaders.ts src/symbol/rtl_text.ts src/util/ajax.ts
+JavaScript組み込み,AggregateError,3,main+worker,if,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,AggregateError.errors,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,Array,157,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/elevation/elevation_feature.ts 3d-style/render/building_tile_border_manager.ts (+68)
+JavaScript組み込み,Array.at,54,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/line_hd_extension.ts 3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/render/shadow_renderer.ts (+27)
+JavaScript組み込み,Array.concat,92,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/elevation/elevation_graph.ts 3d-style/render/draw_building.ts 3d-style/render/draw_ground_effect.ts src/data/program_configuration.ts (+34)
+JavaScript組み込み,Array.every,28,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/elevation/elevation_graph.ts 3d-style/source/indoor_parser.ts (+15)
+JavaScript組み込み,Array.fill,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/frc_coverage_renderer.ts src/data/bucket/symbol_bucket.ts src/util/primitives.ts
+JavaScript組み込み,Array.filter,58,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/model_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/elevation/elevation_feature.ts (+32)
+JavaScript組み込み,Array.find,12,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/get_elevation_feature.ts src/data/bucket/fill_extrusion_bucket.ts src/render/draw_raster.ts src/source/raster_array_tile_source.ts (+6)
+JavaScript組み込み,Array.findIndex,9,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts src/data/bucket/symbol_bucket.ts src/style/style.ts (+2)
+JavaScript組み込み,Array.flat,1,main+worker,,未呼び出し,,未呼び出し,,,src/style/style_layer/fill_extrusion_style_layer.ts
+JavaScript組み込み,Array.flatMap,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Array.forEach,44,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/render/shadow_renderer.ts 3d-style/source/model_source.ts src/data/bucket/line_bucket.ts (+28)
+JavaScript組み込み,Array.includes,39,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/draw_model.ts 3d-style/source/model_loader.ts (+27)
+JavaScript組み込み,Array.indexOf,23,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_building.ts 3d-style/render/draw_model.ts src/render/draw_fill_extrusion.ts src/source/query_features.ts (+9)
+JavaScript組み込み,Array.join,45,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/source/tiled_3d_model_source.ts 3d-style/style/elevation_coverage_style.ts src/data/bucket/symbol_bucket.ts src/data/feature_index.ts (+25)
+JavaScript組み込み,Array.keys,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Array.lastIndexOf,3,main,,未呼び出し,,未呼び出し,,,src/style-spec/diff.ts
+JavaScript組み込み,Array.length,1114,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+188)
+JavaScript組み込み,Array.map,181,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/model_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/elevation/elevation_feature.ts (+80)
+JavaScript組み込み,Array.pop,20,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts src/data/bucket/fill_extrusion_bucket.ts src/data/dem_tree.ts (+10)
+JavaScript組み込み,Array.push,933,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+182)
+JavaScript組み込み,Array.reduce,22,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/replacement_source.ts src/data/bucket/fill_extrusion_bucket.ts src/data/dem_tree.ts src/geo/transform.ts (+9)
+JavaScript組み込み,Array.reverse,9,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/geo/line_geometry.ts src/render/painter.ts src/ui/interactions.ts (+1)
+JavaScript組み込み,Array.shift,14,main+worker,,未呼び出し,,未呼び出し,,,src/render/program_precompiler.ts src/source/tile_cache.ts src/symbol/check_max_angle.ts src/symbol/mergelines.ts (+4)
+JavaScript組み込み,Array.slice,53,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/render/draw_building.ts 3d-style/render/lights.ts (+23)
+JavaScript組み込み,Array.some,45,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/source/frc_coverage_parser.ts src/data/bucket/feature_appearances.ts src/data/bucket/symbol_bucket.ts (+23)
+JavaScript組み込み,Array.sort,73,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/frc_segment_builder.ts 3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/elevation/elevation_graph.ts (+38)
+JavaScript組み込み,Array.splice,42,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/elevation/elevation_graph.ts 3d-style/source/model_loader.ts (+14)
+JavaScript組み込み,Array.unshift,2,main,,未呼び出し,,未呼び出し,,,src/symbol/placement.ts src/ui/control/attribution_control.ts
+JavaScript組み込み,ArrayBuffer,8,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/paint_property_binder_ubo.ts src/render/wireframe_cache.ts src/symbol/grid_index.ts src/util/struct_array.ts (+1)
+JavaScript組み込み,ArrayBuffer.byteLength,8,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/source/tiled_3d_model_worker_source.ts 3d-style/util/loaders.ts src/render/draw_debug.ts src/source/raster_array_tile.ts (+1)
+JavaScript組み込み,ArrayBuffer.slice,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts src/source/raster_array_tile.ts src/source/raster_array_tile_worker_source.ts src/source/vector_tile_source.ts (+2)
+JavaScript組み込み,ArrayBufferConstructor.isView,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,ArrayBufferView.buffer,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,ArrayConstructor.from,23,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts 3d-style/source/model_loader.ts 3d-style/style/indoor_manager.ts src/data/bucket/line_bucket.ts (+11)
+JavaScript組み込み,ArrayConstructor.isArray,109,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts 3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/style/frc_coverage_eager.ts (+48)
+JavaScript組み込み,ArrayLike.length,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts src/util/triangle_grid_index.ts
+JavaScript組み込み,Boolean,16,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket.ts src/data/bucket/pattern_bucket_features.ts src/gl/index_buffer.ts src/render/image_manager.ts (+6)
+JavaScript組み込み,CallableFunction.apply,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/function/index.ts
+JavaScript組み込み,CallableFunction.bind,28,main+worker,try,未呼び出し,,未呼び出し,,,src/source/custom_source.ts src/source/raster_dem_tile_source.ts src/source/source_cache.ts src/source/vector_tile_source.ts (+8)
+JavaScript組み込み,CallableFunction.call,23,main+worker,,未呼び出し,,未呼び出し,,,src/render/draw_custom.ts src/source/geojson_wrapper.ts src/source/vector_tile_source.ts src/style/style.ts (+5)
+JavaScript組み込み,DataView,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts
+JavaScript組み込み,DataView.getUint16,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts
+JavaScript組み込み,DataView.getUint32,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts
+JavaScript組み込み,Date,27,main+worker,try,未呼び出し,,未呼び出し,,,src/precipitation/common.ts src/source/tile.ts src/ui/map.ts src/util/ajax.ts (+4)
+JavaScript組み込み,Date.getDate,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/mapbox.ts
+JavaScript組み込み,Date.getTime,2,main+worker,,未呼び出し,,未呼び出し,,,src/source/tile.ts src/util/tile_request_cache.ts
+JavaScript組み込み,Date.toISOString,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/mapbox.ts
+JavaScript組み込み,Date.toUTCString,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/tile_request_cache.ts
+JavaScript組み込み,DateConstructor.now,18,main+worker,try,未呼び出し,,未呼び出し,,,src/precipitation/common.ts src/source/tile.ts src/ui/map.ts src/util/ajax.ts (+3)
+JavaScript組み込み,Error,221,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/model_part_style_ubo.ts 3d-style/render/model_manager.ts 3d-style/source/model_source.ts (+54)
+JavaScript組み込み,Error.cause,3,main+worker,if,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,Error.message,18,main+worker,if try,未呼び出し,,未呼び出し,,,src/source/tile_provider.ts src/source/worker_tile.ts src/style-spec/expression/index.ts src/style-spec/expression/parsing_context.ts (+5)
+JavaScript組み込み,Error.name,7,main+worker,if,未呼び出し,,未呼び出し,,,src/data/mrt/overzoom_util.ts src/source/worker_tile.ts src/util/actor.ts src/util/ajax.ts (+1)
+JavaScript組み込み,Error.stack,3,main+worker,if,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,EvalError,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,FinalizationRegistry,1,main+worker,,初回描画,main,初回描画,main,FinalizationRegistry,src/render/image_atlas.ts
+JavaScript組み込み,FinalizationRegistry.register,1,main+worker,,初回描画,main,初回描画,main,FinalizationRegistry.register,src/render/image_atlas.ts
+JavaScript組み込み,Float32Array,125,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/draw_building.ts 3d-style/render/draw_ground_effect.ts (+42)
+JavaScript組み込み,Float32Array.buffer,9,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/util/building_gen.ts src/data/bucket/paint_property_ubo.ts src/data/mrt/mrt.query.ts
+JavaScript組み込み,Float32Array.fill,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/data/bucket/symbol_bucket.ts src/symbol/projection.ts
+JavaScript組み込み,Float32Array.length,10,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/source/model_loader.ts src/data/bucket/paint_property_ubo.ts
+JavaScript組み込み,Float32Array.set,9,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts 3d-style/source/model_loader.ts 3d-style/util/building_gen.ts src/data/bucket/line_properties_ubo.ts (+2)
+JavaScript組み込み,Float32Array.slice,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts src/data/bucket/paint_property_ubo.ts
+JavaScript組み込み,Float32Array.subarray,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts src/data/bucket/line_properties_ubo.ts src/data/bucket/symbol_properties_ubo.ts src/data/dem_tree.ts
+JavaScript組み込み,Float32ArrayConstructor.BYTES_PER_ELEMENT,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts
+JavaScript組み込み,Float32ArrayConstructor.from,27,main+worker,,未呼び出し,,未呼び出し,,,src/geo/projection/globe.ts src/geo/projection/globe_util.ts src/precipitation/rain_program.ts src/precipitation/snow_program.ts (+8)
+JavaScript組み込み,Float64Array,75,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/model.ts 3d-style/render/draw_building.ts 3d-style/render/draw_model.ts (+21)
+JavaScript組み込み,Float64Array.buffer,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/fill_extrusion_bucket.ts src/data/feature_position_map.ts
+JavaScript組み込み,Float64Array.fill,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_bucket.ts src/symbol/symbol_layout.ts
+JavaScript組み込み,Float64Array.length,11,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/draw_model.ts 3d-style/source/replacement_source.ts src/data/bucket/fill_extrusion_bucket.ts (+2)
+JavaScript組み込み,Float64Array.set,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts
+JavaScript組み込み,Float64ArrayConstructor.from,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Float64ArrayConstructor.of,3,main+worker,,未呼び出し,,未呼び出し,,,src/util/util.ts
+JavaScript組み込み,Function.name,3,main+worker,if,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,Function.prototype,2,main+worker,,未呼び出し,,未呼び出し,,,src/source/tile_provider.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,Infinity,193,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/data/model.ts 3d-style/render/draw_model.ts (+35)
+JavaScript組み込み,Int16Array,25,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts 3d-style/util/building_gen.ts 3d-style/util/loaders.ts src/data/array_types.ts (+2)
+JavaScript組み込み,Int16Array.buffer,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts
+JavaScript組み込み,Int16Array.fill,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts
+JavaScript組み込み,Int16Array.length,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts
+JavaScript組み込み,Int16Array.subarray,1,main,,未呼び出し,,未呼び出し,,,src/source/tile.ts
+JavaScript組み込み,Int32Array,12,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/util/building_gen.ts src/data/array_types.ts src/source/geojson_rt.ts (+3)
+JavaScript組み込み,Int32Array.buffer,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts src/symbol/grid_index.ts
+JavaScript組み込み,Int32Array.length,8,main+worker,,未呼び出し,,未呼び出し,,,src/source/geojson_wrapper.ts src/source/vector_tile_to_pbf.ts src/symbol/grid_index.ts
+JavaScript組み込み,Int32Array.set,7,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts src/symbol/grid_index.ts
+JavaScript組み込み,Int32Array.subarray,4,main+worker,,未呼び出し,,未呼び出し,,,src/symbol/grid_index.ts
+JavaScript組み込み,Int32ArrayConstructor.BYTES_PER_ELEMENT,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts
+JavaScript組み込み,Int8Array,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts 3d-style/util/loaders.ts src/data/array_types.ts src/util/struct_array.ts
+JavaScript組み込み,Int8Array.length,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Intl,4,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/number_format.ts src/style-spec/expression/types/collator.ts src/ui/control/scale_control.ts
+JavaScript組み込み,Intl.Collator,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/types/collator.ts
+JavaScript組み込み,Intl.Collator.compare,1,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/types/collator.ts
+JavaScript組み込み,Intl.Collator.resolvedOptions,1,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/types/collator.ts
+JavaScript組み込み,Intl.NumberFormat,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/number_format.ts src/ui/control/scale_control.ts
+JavaScript組み込み,Intl.NumberFormat.format,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/number_format.ts src/ui/control/scale_control.ts
+JavaScript組み込み,Intl.ResolvedCollatorOptions.locale,1,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/types/collator.ts
+JavaScript組み込み,Iterator.next,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/lru.ts
+JavaScript組み込み,IteratorYieldResult.value,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/lru.ts
+JavaScript組み込み,JSON,39,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts 3d-style/util/loaders.ts src/source/geojson_source.ts src/source/geojson_worker_source.ts (+16)
+JavaScript組み込み,JSON.parse,12,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts 3d-style/util/loaders.ts src/source/geojson_worker_source.ts src/source/vector_tile_worker_source.ts (+4)
+JavaScript組み込み,JSON.stringify,27,main+worker,try,未呼び出し,,未呼び出し,,,src/source/geojson_source.ts src/source/geojson_worker_source.ts src/source/load_vector_tile.ts src/source/vector_tile_to_pbf.ts (+13)
+JavaScript組み込み,Map,174,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/symbol_hd_extension.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts (+56)
+JavaScript組み込み,Map.clear,35,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/symbol_hd_extension.ts 3d-style/elevation/elevated_structures.ts 3d-style/render/frc_coverage_renderer.ts 3d-style/source/model_source.ts (+16)
+JavaScript組み込み,Map.delete,51,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/render/frc_coverage_renderer.ts 3d-style/source/model_source.ts src/render/image_atlas.ts src/render/image_manager.ts (+17)
+JavaScript組み込み,Map.entries,15,main+worker,,未呼び出し,,未呼び出し,,,src/render/atlas_content_descriptor.ts src/render/image_atlas.ts src/render/image_manager.ts src/source/worker_tile.ts (+2)
+JavaScript組み込み,Map.forEach,6,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts
+JavaScript組み込み,Map.get,272,main+worker,?. try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/symbol_hd_extension.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts (+58)
+JavaScript組み込み,Map.has,53,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/frc_segment_builder.ts 3d-style/elevation/elevated_structures.ts 3d-style/render/draw_model.ts (+19)
+JavaScript組み込み,Map.keys,24,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_frc_coverage.ts 3d-style/render/draw_model.ts 3d-style/render/frc_coverage_renderer.ts src/data/bucket/line_bucket.ts (+10)
+JavaScript組み込み,Map.set,178,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/symbol_hd_extension.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts (+50)
+JavaScript組み込み,Map.size,32,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/render/draw_frc_coverage.ts 3d-style/render/draw_model.ts 3d-style/source/model_source.ts src/placement/tile_placement_relations_index.ts (+10)
+JavaScript組み込み,Map.values,42,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/frc_coverage_renderer.ts 3d-style/source/model_source.ts 3d-style/style/elevation_coverage_style.ts 3d-style/style/frc_coverage_style.ts (+16)
+JavaScript組み込み,Math,1628,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+175)
+JavaScript組み込み,Math.E,1,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/index.ts
+JavaScript組み込み,Math.LN10,3,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/index.ts src/ui/control/scale_control.ts src/ui/hash.ts
+JavaScript組み込み,Math.LN2,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/index.ts src/ui/hash.ts
+JavaScript組み込み,Math.PI,110,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/lights.ts src/data/bucket/fill_extrusion_bucket.ts src/data/bucket/line_bucket.ts src/data/bucket/symbol_bucket.ts (+33)
+JavaScript組み込み,Math.SQRT2,1,worker,,未呼び出し,,未呼び出し,,,src/util/find_pole_of_inaccessibility.ts
+JavaScript組み込み,Math.abs,148,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/render/draw_model.ts (+49)
+JavaScript組み込み,Math.acos,14,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/shadow_renderer.ts src/data/bucket/fill_extrusion_bucket.ts src/geo/lng_lat.ts src/geo/projection/far_z.ts (+5)
+JavaScript組み込み,Math.asin,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/lights.ts src/geo/projection/albers.ts src/geo/projection/cylindrical_equal_area.ts src/geo/projection/equal_earth.ts (+2)
+JavaScript組み込み,Math.asinh,1,main,,未呼び出し,,未呼び出し,,,src/ui/camera.ts
+JavaScript組み込み,Math.atan,6,main+worker,,未呼び出し,,未呼び出し,,,src/geo/projection/globe_util.ts src/geo/projection/lambert.ts src/geo/transform.ts src/style-spec/expression/definitions/index.ts (+1)
+JavaScript組み込み,Math.atan2,16,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/shadow_renderer.ts src/geo/lng_lat.ts src/geo/projection/adjustments.ts src/geo/projection/albers.ts (+8)
+JavaScript組み込み,Math.ceil,59,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts src/data/bucket/fill_extrusion_bucket.ts src/data/dem_tree.ts (+27)
+JavaScript組み込み,Math.cos,61,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/line_bucket.ts src/data/bucket/symbol_bucket.ts src/geo/lng_lat.ts src/geo/mercator_coordinate.ts (+25)
+JavaScript組み込み,Math.exp,9,main+worker,,未呼び出し,,未呼び出し,,,src/geo/mercator_coordinate.ts src/style-spec/util/mercator.ts src/style/fog_helpers.ts src/ui/camera.ts (+1)
+JavaScript組み込み,Math.floor,161,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/model_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/elevation/elevated_structures.ts (+53)
+JavaScript組み込み,Math.fround,1,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/line_bucket.ts
+JavaScript組み込み,Math.hypot,13,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/source/model_loader.ts 3d-style/util/polygon_clipping_hd.ts src/geo/lng_lat.ts (+5)
+JavaScript組み込み,Math.imul,12,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/util/random.ts src/util/murmur3.ts src/util/util.ts
+JavaScript組み込み,Math.log,9,main+worker,,未呼び出し,,未呼び出し,,,src/geo/projection/lambert.ts src/precipitation/common.ts src/style-spec/expression/definitions/index.ts src/style-spec/util/mercator.ts (+3)
+JavaScript組み込み,Math.log2,16,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts src/data/dem_tree.ts src/data/mrt/overzoom_util.ts src/geo/projection/adjustments.ts (+8)
+JavaScript組み込み,Math.max,319,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+82)
+JavaScript組み込み,Math.min,286,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+69)
+JavaScript組み込み,Math.pow,117,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/elevation/elevation_feature.ts 3d-style/source/replacement_source.ts (+59)
+JavaScript組み込み,Math.random,4,main+worker,,未呼び出し,,未呼び出し,,,src/render/program/raster_particle_program.ts src/util/actor.ts src/util/sku_token.ts src/util/util.ts
+JavaScript組み込み,Math.round,107,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/model_bucket.ts 3d-style/render/draw_model.ts 3d-style/source/model_loader.ts (+35)
+JavaScript組み込み,Math.sign,11,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/fill_extrusion_bucket.ts src/geo/projection/albers.ts src/geo/projection/lambert.ts src/util/intersection_tests.ts
+JavaScript組み込み,Math.sin,52,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_bucket.ts src/geo/lng_lat.ts src/geo/projection/adjustments.ts src/geo/projection/albers.ts (+17)
+JavaScript組み込み,Math.sqrt,43,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts 3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts src/data/bucket/fill_extrusion_bucket.ts (+27)
+JavaScript組み込み,Math.tan,24,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts src/data/bucket/fill_extrusion_bucket.ts src/geo/projection/far_z.ts (+9)
+JavaScript組み込み,Math.trunc,14,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts 3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts 3d-style/util/polygon_clipping_hd.ts (+2)
+JavaScript組み込み,NaN,15,main+worker,,未呼び出し,,未呼び出し,,,src/geo/transform.ts src/style-spec/expression/definitions/distance.ts src/style/style_layer/raster_style_layer.ts src/symbol/symbol_layout.ts
+JavaScript組み込み,Number,151,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts (+45)
+JavaScript組み込み,Number.toFixed,1,main,,未呼び出し,,未呼び出し,,,src/style/style.ts
+JavaScript組み込み,Number.toString,7,main+worker,try,未呼び出し,,未呼び出し,,,src/source/tile_id.ts src/ui/control/indoor_control.ts src/util/actor.ts src/util/mapbox.ts (+1)
+JavaScript組み込み,NumberConstructor.EPSILON,3,main+worker,,未呼び出し,,未呼び出し,,,src/geo/transform.ts src/ui/camera.ts
+JavaScript組み込み,NumberConstructor.MAX_SAFE_INTEGER,12,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/source/replacement_source.ts src/data/bucket/line_bucket.ts src/data/bucket/paint_property_binder_ubo.ts src/render/painter.ts (+3)
+JavaScript組み込み,NumberConstructor.MAX_VALUE,56,main+worker,,未呼び出し,,未呼び出し,,,3d-style/style/indoor_building_detection.ts 3d-style/style/style_layer/model_layer_query.ts 3d-style/util/model_util.ts src/data/bucket/fill_extrusion_bucket.ts (+7)
+JavaScript組み込み,NumberConstructor.MIN_VALUE,1,main+worker,,未呼び出し,,未呼び出し,,,src/terrain/elevation.ts
+JavaScript組み込み,NumberConstructor.NEGATIVE_INFINITY,17,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/elevation/elevation_feature.ts src/data/bucket/fill_bucket.ts src/data/bucket/fill_extrusion_bucket.ts (+3)
+JavaScript組み込み,NumberConstructor.POSITIVE_INFINITY,13,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts 3d-style/elevation/elevation_feature.ts src/data/bucket/fill_bucket.ts src/style-spec/util/geometry_util.ts (+2)
+JavaScript組み込み,NumberConstructor.isFinite,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevated_structures.ts src/data/bucket/line_bucket.ts
+JavaScript組み込み,NumberConstructor.isInteger,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,NumberConstructor.isNaN,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/line_hd_extension.ts 3d-style/elevation/elevation_feature_parser.ts 3d-style/elevation/get_elevation_feature.ts src/data/bucket/line_bucket.ts (+2)
+JavaScript組み込み,NumberConstructor.isSafeInteger,5,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/line_bucket.ts src/data/bucket/symbol_bucket.ts src/data/feature_position_map.ts src/source/vector_tile_to_pbf.ts (+1)
+JavaScript組み込み,Object,341,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+101)
+JavaScript組み込み,Object.constructor,10,main+worker,,未呼び出し,,未呼び出し,,,src/data/mrt/mrt.query.ts src/source/load_tilejson.ts src/style-spec/expression/definitions/image.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,Object.toString,3,main+worker,,未呼び出し,,未呼び出し,,,src/ui/control/navigation_control.ts src/util/ajax.ts
+JavaScript組み込み,ObjectConstructor.assign,48,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts 3d-style/source/tiled_3d_model_source.ts modules/lite_main_imports.ts src/render/image_manager.ts (+23)
+JavaScript組み込み,ObjectConstructor.create,96,main+worker,,未呼び出し,,未呼び出し,,,3d-style/elevation/elevation_feature.ts 3d-style/render/model_manager.ts src/source/source_state.ts src/style-spec/deref.ts (+13)
+JavaScript組み込み,ObjectConstructor.defineProperty,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/validate/validate_import.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,ObjectConstructor.entries,11,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_source.ts 3d-style/style/indoor_active_floor_strategy.ts 3d-style/style/indoor_building_detection.ts 3d-style/style/indoor_manager.ts (+6)
+JavaScript組み込み,ObjectConstructor.freeze,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+JavaScript組み込み,ObjectConstructor.fromEntries,2,main+worker,,未呼び出し,,未呼び出し,,,src/source/tile.ts src/source/worker_tile.ts
+JavaScript組み込み,ObjectConstructor.hasOwn,70,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/data/bucket/model_bucket.ts (+24)
+JavaScript組み込み,ObjectConstructor.keys,79,main+worker,if try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/draw_model.ts 3d-style/render/model_manager.ts (+41)
+JavaScript組み込み,ObjectConstructor.values,26,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/elevation/evaluate_portal_graphs.ts 3d-style/source/tiled_3d_model_source.ts 3d-style/style/indoor_active_floor_strategy.ts src/render/draw_background.ts (+10)
+JavaScript組み込み,Promise,50,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/render/model_manager.ts 3d-style/source/model_source.ts 3d-style/source/tiled_3d_model_worker_source.ts 3d-style/util/loaders.ts (+25)
+JavaScript組み込み,Promise.catch,44,main+worker,?.,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/render/model_manager.ts 3d-style/source/tiled_3d_model_worker_source.ts src/source/geojson_source.ts (+19)
+JavaScript組み込み,Promise.finally,1,main+worker,,未呼び出し,,未呼び出し,,,src/source/tile_provider.ts
+JavaScript組み込み,Promise.then,63,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/render/model_manager.ts 3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts (+22)
+JavaScript組み込み,PromiseConstructor.all,7,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts src/source/vector_tile_source.ts src/source/video_source.ts src/source/worker_tile.ts (+2)
+JavaScript組み込み,PromiseConstructor.allSettled,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/model_manager.ts 3d-style/source/model_source.ts src/source/raster_array_tile_worker_source.ts src/source/worker_tile.ts (+1)
+JavaScript組み込み,PromiseConstructor.reject,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/actor.ts
+JavaScript組み込み,PromiseConstructor.resolve,21,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts modules/debug.ts modules/hd_main.ts modules/lite_main.ts (+12)
+JavaScript組み込み,RangeError,6,main+worker,,未呼び出し,,未呼び出し,,,src/data/dem_data.ts src/util/image.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,ReadonlyArray.at,3,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/case.ts src/style-spec/expression/definitions/let.ts src/style-spec/expression/definitions/match.ts
+JavaScript組み込み,ReadonlyArray.filter,3,main+worker,,未呼び出し,,未呼び出し,,,src/source/geojson_worker_source.ts src/style/style.ts
+JavaScript組み込み,ReadonlyArray.forEach,1,main,,未呼び出し,,未呼び出し,,,src/ui/camera.ts
+JavaScript組み込み,ReadonlyArray.includes,10,main+worker,,未呼び出し,,未呼び出し,,,src/render/draw_fill_extrusion.ts src/render/program.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,ReadonlyArray.indexOf,4,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/line_property_binder_ubo.ts
+JavaScript組み込み,ReadonlyArray.join,1,main,,未呼び出し,,未呼び出し,,,src/render/program.ts
+JavaScript組み込み,ReadonlyArray.length,103,main+worker,if,未呼び出し,,未呼び出し,,,src/data/bucket/line_property_binder_ubo.ts src/data/bucket/paint_property_binder_ubo.ts src/gl/vertex_buffer.ts src/placement/global_placement.ts (+30)
+JavaScript組み込み,ReadonlyArray.map,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_placement_debug.ts
+JavaScript組み込み,ReadonlyArray.slice,2,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/definitions/coalesce.ts src/style-spec/validate_style.min.ts
+JavaScript組み込み,ReadonlySet.has,5,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/expression/is_constant.ts src/style-spec/feature_filter/index.ts src/style-spec/validate/validate_expression.ts src/style/style.ts
+JavaScript組み込み,ReferenceError,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,RegExp,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,RegExp.exec,1,main,,未呼び出し,,未呼び出し,,,src/style-spec/validate/validate_property.ts
+JavaScript組み込み,RegExp.test,19,main+worker,,未呼び出し,,未呼び出し,,,src/render/local_glyph_rasterizer.ts src/style-spec/expression/definitions/let.ts src/ui/handler/scroll_zoom.ts src/util/ajax.ts (+5)
+JavaScript組み込み,Set,120,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/data/frc_segment_builder.ts 3d-style/render/building_tile_border_manager.ts (+48)
+JavaScript組み込み,Set.add,91,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/fill_hd_extension.ts 3d-style/data/bucket/line_hd_extension.ts 3d-style/render/building_tile_border_manager.ts (+40)
+JavaScript組み込み,Set.clear,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/style/elevation_coverage_style.ts src/render/image_atlas.ts src/render/image_manager.ts src/render/image_provider.ts (+1)
+JavaScript組み込み,Set.delete,14,main+worker,,未呼び出し,,未呼び出し,,,3d-style/style/elevation_coverage_style.ts src/render/image_manager.ts src/render/image_provider.ts src/render/program.ts (+6)
+JavaScript組み込み,Set.difference,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/indoor_parser.ts
+JavaScript組み込み,Set.forEach,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts src/source/raster_array_tile.ts
+JavaScript組み込み,Set.has,82,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/building_tile_border_manager.ts 3d-style/render/frc_coverage_renderer.ts (+33)
+JavaScript組み込み,Set.intersection,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/indoor_parser.ts
+JavaScript組み込み,Set.size,23,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/frc_segment_builder.ts 3d-style/source/indoor_parser.ts 3d-style/source/model_loader.ts 3d-style/style/elevation_coverage_style.ts (+11)
+JavaScript組み込み,Set.values,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/style/style.ts src/style/style_changes.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,String,38,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/util/building_gen.ts src/data/bucket/line_bucket.ts src/data/bucket/symbol_bucket.ts (+24)
+JavaScript組み込み,String.charCodeAt,21,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts src/data/bucket/symbol_bucket.ts src/render/atlas_content_descriptor.ts src/style-spec/expression/definitions/index.ts (+5)
+JavaScript組み込み,String.codePointAt,3,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_bucket.ts src/symbol/shaping.ts src/util/util.ts
+JavaScript組み込み,String.endsWith,9,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_property_binder_ubo.ts src/data/program_configuration.ts src/style/appearance.ts src/style/properties.ts (+1)
+JavaScript組み込み,String.includes,25,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts src/gl/context.ts src/render/program.ts src/shaders/shaders.ts (+10)
+JavaScript組み込み,String.indexOf,13,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/frc_road_classes.ts src/style-spec/diff.ts src/style-spec/expression/definitions/config.ts src/style-spec/expression/definitions/index.ts (+4)
+JavaScript組み込み,String.lastIndexOf,2,main+worker,try,未呼び出し,,未呼び出し,,,src/util/fqid.ts src/util/url.ts
+JavaScript組み込み,String.length,33,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/render/draw_model.ts 3d-style/source/model_loader.ts 3d-style/source/tiled_3d_model_source.ts (+18)
+JavaScript組み込み,String.localeCompare,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/replacement_source.ts src/render/image_atlas.ts
+JavaScript組み込み,String.match,17,main+worker,,未呼び出し,,未呼び出し,,,src/shaders/shaders.ts src/style-spec/validate/validate_fog.ts src/style-spec/validate/validate_light.ts src/style-spec/validate/validate_lights.ts (+6)
+JavaScript組み込み,String.normalize,2,main+worker,if,未呼び出し,,未呼び出し,,,src/style-spec/expression/types/formatted.ts
+JavaScript組み込み,String.replace,27,main+worker,try,未呼び出し,,未呼び出し,,,src/data/program_configuration.ts src/render/local_glyph_rasterizer.ts src/shaders/shaders.ts src/source/tile_id.ts (+6)
+JavaScript組み込み,String.replaceAll,1,main,,未呼び出し,,未呼び出し,,,src/render/program.ts
+JavaScript組み込み,String.slice,18,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/frc_road_classes.ts src/style-spec/diff.ts src/style-spec/expression/definitions/config.ts src/style/properties.ts (+5)
+JavaScript組み込み,String.split,31,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/source/indoor_parser.ts src/render/local_glyph_rasterizer.ts src/shaders/shaders.ts src/source/raster_array_tile_source.ts (+16)
+JavaScript組み込み,String.startsWith,16,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/frc_road_classes.ts src/data/bucket/symbol_bucket.ts src/shaders/shaders.ts src/style-spec/expression/is_constant.ts (+4)
+JavaScript組み込み,String.substring,3,main+worker,,未呼び出し,,未呼び出し,,,src/symbol/shaping.ts src/util/actor.ts
+JavaScript組み込み,String.toLocaleLowerCase,1,main+worker,,未呼び出し,,未呼び出し,,,src/symbol/transform_text.ts
+JavaScript組み込み,String.toLocaleUpperCase,1,main+worker,,未呼び出し,,未呼び出し,,,src/symbol/transform_text.ts
+JavaScript組み込み,String.toLowerCase,2,main+worker,,未呼び出し,,未呼び出し,,,src/render/local_glyph_rasterizer.ts src/style-spec/expression/definitions/interpolate.ts
+JavaScript組み込み,String.toString,13,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/indoor_parser.ts src/data/program_configuration.ts src/render/painter.ts src/ui/control/devtools.ts (+3)
+JavaScript組み込み,String.trim,6,main+worker,,未呼び出し,,未呼び出し,,,src/render/local_glyph_rasterizer.ts src/style/glyph_loader.ts src/ui/control/indoor_control.ts src/ui/marker.ts (+2)
+JavaScript組み込み,String.trimStart,1,main+worker,,未呼び出し,,未呼び出し,,,src/shaders/shaders.ts
+JavaScript組み込み,String.valueOf,1,main+worker,,未呼び出し,,未呼び出し,,,src/style-spec/util/unbundle_jsonlint.ts
+JavaScript組み込み,StringConstructor.fromCharCode,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts src/util/util.ts
+JavaScript組み込み,StringConstructor.fromCodePoint,3,main+worker,,未呼び出し,,未呼び出し,,,src/render/local_glyph_rasterizer.ts src/symbol/quads.ts src/symbol/shaping.ts
+JavaScript組み込み,Symbol,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/fill_extrusion_bucket.ts
+JavaScript組み込み,SymbolConstructor.iterator,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/fill_extrusion_bucket.ts
+JavaScript組み込み,SyntaxError,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,TypeError,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,URIError,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/web_worker_transfer.ts
+JavaScript組み込み,Uint16Array,23,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts 3d-style/util/loaders.ts src/data/array_types.ts (+3)
+JavaScript組み込み,Uint16Array.fill,1,main,,未呼び出し,,未呼び出し,,,src/source/tile_mesh.ts
+JavaScript組み込み,Uint16Array.length,6,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/data/bucket/symbol_bucket.ts src/geo/projection/globe_util.ts
+JavaScript組み込み,Uint16Array.set,7,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/source/model_loader.ts src/data/bucket/fill_extrusion_bucket.ts src/data/bucket/symbol_bucket.ts
+JavaScript組み込み,Uint16Array.slice,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_bucket.ts
+JavaScript組み込み,Uint16Array.subarray,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts src/data/bucket/fill_extrusion_bucket.ts
+JavaScript組み込み,Uint32Array,36,main+worker,if,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts 3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts 3d-style/util/loaders.ts (+13)
+JavaScript組み込み,Uint32Array.buffer,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/data/bucket/fill_extrusion_bucket.ts src/data/feature_position_map.ts
+JavaScript組み込み,Uint32Array.byteLength,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts
+JavaScript組み込み,Uint32Array.byteOffset,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Uint32Array.fill,2,main+worker,,未呼び出し,,未呼び出し,,,src/symbol/grid_index.ts
+JavaScript組み込み,Uint32Array.length,11,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/building_bucket.ts src/data/bucket/clip_bucket.ts src/data/bucket/fill_extrusion_bucket.ts src/data/bucket/paint_property_ubo.ts (+3)
+JavaScript組み込み,Uint32Array.slice,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts src/util/triangle_grid_index.ts
+JavaScript組み込み,Uint32Array.sort,1,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/fill_extrusion_bucket.ts
+JavaScript組み込み,Uint32Array.subarray,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/util/loaders.ts src/data/bucket/fill_extrusion_bucket.ts src/data/dem_tree.ts (+1)
+JavaScript組み込み,Uint32ArrayConstructor.BYTES_PER_ELEMENT,2,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts
+JavaScript組み込み,Uint8Array,83,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_bucket.ts 3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/source/model_loader.ts 3d-style/util/building_gen.ts (+23)
+JavaScript組み込み,Uint8Array.buffer,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts 3d-style/util/building_gen.ts 3d-style/util/loaders.ts (+3)
+JavaScript組み込み,Uint8Array.byteLength,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/loaders.ts
+JavaScript組み込み,Uint8Array.byteOffset,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts
+JavaScript組み込み,Uint8Array.fill,3,main+worker,,未呼び出し,,未呼び出し,,,src/data/bucket/symbol_bucket.ts src/source/tile_mesh.ts src/util/triangle_grid_index.ts
+JavaScript組み込み,Uint8Array.includes,1,main,,未呼び出し,,未呼び出し,,,src/placement/tile_placement_relations_index.ts
+JavaScript組み込み,Uint8Array.length,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_bvh.ts 3d-style/source/model_loader.ts 3d-style/util/building_gen.ts src/placement/tile_placement_relations_index.ts (+2)
+JavaScript組み込み,Uint8Array.set,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/meshopt_decoder.ts src/data/mrt/overzoom_util.ts src/util/image.ts src/util/struct_array.ts
+JavaScript組み込み,Uint8Array.subarray,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/meshopt_decoder.ts src/data/dem_tree.ts src/data/mrt/overzoom_util.ts
+JavaScript組み込み,Uint8ArrayConstructor.BYTES_PER_ELEMENT,5,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts 3d-style/util/loaders.ts src/util/struct_array.ts
+JavaScript組み込み,Uint8ArrayConstructor.of,2,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts
+JavaScript組み込み,Uint8ClampedArray,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/image.ts
+JavaScript組み込み,Uint8ClampedArray.buffer,6,main+worker,,未呼び出し,,未呼び出し,,,src/data/dem_data.ts src/util/image.ts src/util/web_worker_transfer.ts
+JavaScript組み込み,Uint8ClampedArray.length,2,main+worker,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts src/util/browser.ts
+JavaScript組み込み,WeakMap,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_binder_ubo.ts src/data/bucket/paint_property_ubo.ts src/util/mapbox.ts
+JavaScript組み込み,WeakMap.get,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_binder_ubo.ts src/data/bucket/paint_property_ubo.ts src/util/mapbox.ts
+JavaScript組み込み,WeakMap.set,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_binder_ubo.ts src/data/bucket/paint_property_ubo.ts src/util/mapbox.ts
+JavaScript組み込み,WeakRef,1,main+worker,,初回描画,main,初回描画,main,WeakRef,src/render/image_atlas.ts
+JavaScript組み込み,WeakRef.deref,7,main+worker,?.,初回描画,main,操作,main,WeakRef.deref,src/render/image_atlas.ts
+JavaScript組み込み,decodeURIComponent,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/util.ts
+JavaScript組み込み,encodeURIComponent,2,main+worker,,未呼び出し,,未呼び出し,,,src/ui/hash.ts src/util/util.ts
+JavaScript組み込み,isFinite,8,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts src/data/mrt/mrt.query.ts src/style-spec/validate/validate_function.ts src/style/style_layer/fill_extrusion_style_layer.ts (+1)
+JavaScript組み込み,isNaN,32,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts src/data/bucket/fill_extrusion_bucket.ts src/data/bucket/line_bucket.ts src/data/bucket/symbol_bucket.ts (+13)
+JavaScript組み込み,parseFloat,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts
+JavaScript組み込み,parseInt,3,main+worker,,未呼び出し,,未呼び出し,,,3d-style/render/draw_model.ts src/source/geojson_wrapper.ts src/util/util.ts
+Scheduling,Performance.clearMarks,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/performance.ts
+Scheduling,Performance.getEntriesByName,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/performance.ts
+Scheduling,Performance.getEntriesByType,2,main+worker,,初回描画,main,初回描画,main,Performance.getEntriesByType,src/util/live_performance.ts
+Scheduling,Performance.mark,5,main+worker,,初回描画,main,初回描画,main,Performance.mark,src/util/live_performance.ts src/util/performance.ts
+Scheduling,Performance.measure,4,main+worker,,未呼び出し,,未呼び出し,,,src/util/live_performance.ts src/util/performance.ts
+Scheduling,Performance.now,9,main+worker,,初回描画,main+worker,初回描画,main,Performance.now,src/render/image_atlas.ts src/render/painter.ts src/ui/map.ts src/util/browser.ts (+1)
+Scheduling,PerformanceEntry.name,3,main+worker,,未呼び出し,,未呼び出し,,,src/util/live_performance.ts
+Scheduling,PerformanceEntry.startTime,2,main+worker,,初回描画,main,初回描画,main,PerformanceEntry.startTime,src/util/live_performance.ts
+Scheduling,PerformanceResourceTiming.responseEnd,1,main+worker,,初回描画,main,初回描画,main,PerformanceResourceTiming.responseEnd,src/util/live_performance.ts
+Scheduling,PerformanceResourceTiming.transferSize,2,main+worker,,初回描画,main,初回描画,main,PerformanceResourceTiming.transferSize,src/util/live_performance.ts
+Scheduling,WindowOrWorkerGlobalScope.setTimeout,8,main,,初回描画,main+worker,初回描画,main+worker,setTimeout,src/ui/control/geolocate_control.ts src/ui/handler/scroll_zoom.ts src/ui/handler/touch_pan.ts src/ui/marker.ts (+1)
+Scheduling,cancelAnimationFrame,2,main+worker,,未呼び出し,,破棄,main,cancelAnimationFrame,src/ui/marker.ts src/util/browser.ts
+Scheduling,cancelIdleCallback,6,main,if typeof,未呼び出し,,未呼び出し,,,src/render/program_precompiler.ts
+Scheduling,clearTimeout,18,main,,初回描画,main,初回描画,main,clearTimeout,src/source/source_cache.ts src/source/tile_cache.ts src/ui/control/geolocate_control.ts src/ui/handler/scroll_zoom.ts (+3)
+Scheduling,performance,23,main+worker,,初回描画,main+worker,初回描画,main,performance,src/render/image_atlas.ts src/render/painter.ts src/ui/map.ts src/util/browser.ts (+2)
+Scheduling,queueMicrotask,1,main,,初回描画,main,未呼び出し,,queueMicrotask,src/style/style.ts
+Scheduling,requestAnimationFrame,2,main+worker,,初回描画,main,初回描画,main,requestAnimationFrame,src/ui/marker.ts src/util/browser.ts
+Scheduling,requestIdleCallback,2,main+worker,if typeof,初回描画,main,初回描画,main,requestIdleCallback,src/util/browser.ts
+Scheduling,setTimeout,12,main+worker,,初回描画,main+worker,初回描画,main+worker,setTimeout,src/source/geojson_worker_source.ts src/source/load_vector_tile.ts src/source/source_cache.ts src/source/tile_cache.ts (+5)
+WebGL 2,EXT_texture_filter_anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT,1,main,,定数,,定数,,,src/gl/context.ts
+WebGL 2,EXT_texture_filter_anisotropic.TEXTURE_MAX_ANISOTROPY_EXT,4,main+worker,,定数,,定数,,,src/render/draw_raster.ts src/render/texture.ts src/terrain/terrain.ts
+WebGL 2,KHR_parallel_shader_compile.COMPLETION_STATUS_KHR,1,main,,定数,,定数,,,src/render/program.ts
+WebGL 2,WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL,1,main,,定数,,定数,,,src/gl/context.ts
+WebGL 2,WEBGL_debug_renderer_info.UNMASKED_VENDOR_WEBGL,1,main,,定数,,定数,,,src/gl/context.ts
+WebGL 2,WEBGL_lose_context.loseContext,1,main,,未呼び出し,,未呼び出し,,,src/ui/map.ts
+WebGL 2,WebGL2RenderingContext,25,main+worker,,未呼び出し,,未呼び出し,,,3d-style/source/model_loader.ts src/render/texture.ts
+WebGL 2,WebGL2RenderingContext.LINEAR,1,main+worker,,定数,,定数,,,3d-style/source/model_loader.ts
+WebGL 2,WebGL2RenderingContext.NEAREST,1,main+worker,,定数,,定数,,,3d-style/source/model_loader.ts
+WebGL 2,WebGL2RenderingContext.REPEAT,2,main+worker,,定数,,定数,,,3d-style/source/model_loader.ts
+WebGL 2,WebGL2RenderingContextBase.COLOR_ATTACHMENT1,4,main,,定数,,定数,,,src/render/draw_custom.ts src/render/draw_fill_extrusion.ts src/render/draw_line.ts src/terrain/terrain.ts
+WebGL 2,WebGL2RenderingContextBase.COMPARE_REF_TO_TEXTURE,1,main+worker,,定数,,定数,,,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.DEPTH24_STENCIL8,2,main,,定数,,定数,,,src/gl/framebuffer.ts src/render/painter.ts
+WebGL 2,WebGL2RenderingContextBase.DRAW_FRAMEBUFFER,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGL2RenderingContextBase.INVALID_INDEX,2,main+worker,,定数,,定数,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts
+WebGL 2,WebGL2RenderingContextBase.MAX,2,main,,定数,,定数,,,src/render/draw_fill_extrusion.ts
+WebGL 2,WebGL2RenderingContextBase.MAX_UNIFORM_BLOCK_SIZE,1,main,,定数,,定数,,,src/gl/context.ts
+WebGL 2,WebGL2RenderingContextBase.MIN,3,main,,定数,,定数,,,3d-style/render/draw_building.ts src/render/draw_fill_extrusion.ts
+WebGL 2,WebGL2RenderingContextBase.PIXEL_PACK_BUFFER,6,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.QUERY_RESULT,3,main,,定数,,定数,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.R32F,3,main+worker,,定数,,定数,,,src/render/draw_hillshade.ts src/render/texture.ts src/terrain/terrain.ts
+WebGL 2,WebGL2RenderingContextBase.R8,5,main+worker,,定数,,定数,,,3d-style/data/model.ts src/render/texture.ts src/source/tile.ts src/terrain/terrain.ts
+WebGL 2,WebGL2RenderingContextBase.READ_FRAMEBUFFER,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGL2RenderingContextBase.RGBA16F,1,main,,定数,,定数,,,src/gl/framebuffer.ts
+WebGL 2,WebGL2RenderingContextBase.SIGNALED,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.STREAM_READ,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.SYNC_GPU_COMMANDS_COMPLETE,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.SYNC_STATUS,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.TEXTURE_3D,7,main+worker,,定数,,定数,,,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.TEXTURE_COMPARE_FUNC,1,main+worker,,定数,,定数,,,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.TEXTURE_COMPARE_MODE,2,main+worker,,定数,,定数,,,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.UNIFORM_BUFFER,24,main+worker,,定数,,定数,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts
+WebGL 2,WebGL2RenderingContextBase.beginQuery,3,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.bindBufferBase,4,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.bindBufferBase,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts
+WebGL 2,WebGL2RenderingContextBase.bindVertexArray,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.bindVertexArray,src/gl/value.ts
+WebGL 2,WebGL2RenderingContextBase.blitFramebuffer,1,main,,操作,main,未呼び出し,,WebGL2RenderingContext.blitFramebuffer,src/render/painter.ts
+WebGL 2,WebGL2RenderingContextBase.createQuery,3,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.createVertexArray,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.createVertexArray,src/render/vertex_array_object.ts
+WebGL 2,WebGL2RenderingContextBase.deleteQuery,2,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.deleteSync,3,main,,未呼び出し,,未呼び出し,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.deleteVertexArray,1,main,,破棄,main,破棄,main,WebGL2RenderingContext.deleteVertexArray,src/render/vertex_array_object.ts
+WebGL 2,WebGL2RenderingContextBase.drawBuffers,9,main,,操作,main,未呼び出し,,WebGL2RenderingContext.drawBuffers,src/render/draw_custom.ts src/render/draw_fill_extrusion.ts src/render/draw_line.ts src/terrain/terrain.ts
+WebGL 2,WebGL2RenderingContextBase.drawElementsInstanced,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.drawElementsInstanced,src/render/program.ts
+WebGL 2,WebGL2RenderingContextBase.endQuery,3,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.fenceSync,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.getBufferSubData,2,main,,未呼び出し,,未呼び出し,,,src/render/draw_line.ts src/render/wireframe_cache.ts
+WebGL 2,WebGL2RenderingContextBase.getQueryParameter,2,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextBase.getSyncParameter,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_line.ts
+WebGL 2,WebGL2RenderingContextBase.getUniformBlockIndex,2,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.getUniformBlockIndex,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts
+WebGL 2,WebGL2RenderingContextBase.texImage3D,1,main+worker,,未呼び出し,,未呼び出し,,,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.texStorage2D,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.texStorage2D,src/render/texture.ts
+WebGL 2,WebGL2RenderingContextBase.uniform4ui,1,main+worker,,未呼び出し,,未呼び出し,,,src/render/uniform_binding.ts
+WebGL 2,WebGL2RenderingContextBase.uniformBlockBinding,2,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniformBlockBinding,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts
+WebGL 2,WebGL2RenderingContextBase.vertexAttribDivisor,1,main,,未呼び出し,,未呼び出し,,,src/gl/vertex_buffer.ts
+WebGL 2,WebGL2RenderingContextBase.vertexAttribI4ui,2,main,,未呼び出し,,未呼び出し,,,src/render/draw_fill_extrusion.ts src/render/draw_raster.ts
+WebGL 2,WebGL2RenderingContextBase.vertexAttribIPointer,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.vertexAttribIPointer,src/gl/vertex_buffer.ts
+WebGL 2,WebGL2RenderingContextOverloads.bufferData,7,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.bufferData,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/index_buffer.ts src/gl/vertex_buffer.ts (+1)
+WebGL 2,WebGL2RenderingContextOverloads.bufferSubData,6,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.bufferSubData,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/index_buffer.ts src/gl/vertex_buffer.ts
+WebGL 2,WebGL2RenderingContextOverloads.readPixels,2,main,,未呼び出し,,未呼び出し,,,src/render/draw_line.ts src/ui/map.ts
+WebGL 2,WebGL2RenderingContextOverloads.texImage2D,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_sky.ts
+WebGL 2,WebGL2RenderingContextOverloads.texSubImage2D,3,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.texSubImage2D,src/render/texture.ts src/source/video_source.ts
+WebGL 2,WebGL2RenderingContextOverloads.uniformMatrix2fv,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniformMatrix2fv,src/render/uniform_binding.ts
+WebGL 2,WebGL2RenderingContextOverloads.uniformMatrix3fv,1,main+worker,,未呼び出し,,未呼び出し,,,src/render/uniform_binding.ts
+WebGL 2,WebGL2RenderingContextOverloads.uniformMatrix4fv,2,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniformMatrix4fv,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.ALWAYS,13,main,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/draw_elevated_fill.ts src/gl/context.ts src/gl/value.ts (+4)
+WebGL 2,WebGLRenderingContextBase.ARRAY_BUFFER,3,main,,定数,,定数,,,src/gl/value.ts src/gl/vertex_buffer.ts
+WebGL 2,WebGLRenderingContextBase.BACK,1,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.BLEND,2,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.BUFFER_SIZE,1,main,,定数,,定数,,,src/render/wireframe_cache.ts
+WebGL 2,WebGLRenderingContextBase.CCW,1,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.CLAMP_TO_EDGE,62,main+worker,,定数,,定数,,,3d-style/render/draw_ground_effect.ts 3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts src/gl/framebuffer.ts (+19)
+WebGL 2,WebGLRenderingContextBase.COLOR_ATTACHMENT0,11,main,,定数,,定数,,,src/gl/value.ts src/render/draw_custom.ts src/render/draw_fill_extrusion.ts src/render/draw_line.ts (+3)
+WebGL 2,WebGLRenderingContextBase.COLOR_BUFFER_BIT,2,main,,定数,,定数,,,src/gl/context.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.CONSTANT_ALPHA,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.CONSTANT_COLOR,2,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.CULL_FACE,2,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.DECR,8,main,,定数,,定数,,,3d-style/render/draw_building.ts src/render/draw_fill_extrusion.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_ATTACHMENT,2,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_BUFFER_BIT,3,main,,定数,,定数,,,src/gl/context.ts src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_COMPONENT16,1,main+worker,,定数,,定数,,,3d-style/render/shadow_renderer.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_STENCIL,1,main,,定数,,定数,,,src/terrain/terrain.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_STENCIL_ATTACHMENT,2,main,,定数,,定数,,,src/gl/framebuffer.ts src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.DEPTH_TEST,2,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.DST_ALPHA,3,main,,定数,,定数,,,3d-style/render/draw_building.ts src/render/draw_fill_extrusion.ts
+WebGL 2,WebGLRenderingContextBase.DYNAMIC_DRAW,6,main+worker,,定数,,定数,,,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/index_buffer.ts src/gl/vertex_buffer.ts
+WebGL 2,WebGLRenderingContextBase.ELEMENT_ARRAY_BUFFER,5,main,,定数,,定数,,,src/gl/index_buffer.ts src/gl/value.ts src/render/wireframe_cache.ts
+WebGL 2,WebGLRenderingContextBase.EQUAL,13,main+worker,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/frc_coverage_second_pass.ts 3d-style/render/shadow_renderer.ts src/render/draw_fill_extrusion.ts (+4)
+WebGL 2,WebGLRenderingContextBase.FLOAT,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGLRenderingContextBase.FRAGMENT_SHADER,1,main,,定数,,定数,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.FRAMEBUFFER,9,main,,定数,,定数,,,src/gl/framebuffer.ts src/gl/value.ts src/render/draw_sky.ts src/render/painter.ts (+1)
+WebGL 2,WebGLRenderingContextBase.FUNC_ADD,3,main,,定数,,定数,,,src/gl/value.ts src/render/draw_fill_extrusion.ts src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.GEQUAL,2,main,,定数,,定数,,,src/render/painter.ts src/terrain/terrain.ts
+WebGL 2,WebGLRenderingContextBase.GREATER,6,main+worker,,定数,,定数,,,3d-style/render/draw_elevated_fill.ts 3d-style/render/shadow_renderer.ts src/render/draw_line.ts src/render/painter.ts (+1)
+WebGL 2,WebGLRenderingContextBase.INVERT,3,main,,定数,,定数,,,3d-style/render/frc_coverage_second_pass.ts src/render/draw_line.ts
+WebGL 2,WebGLRenderingContextBase.KEEP,54,main+worker,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/draw_elevated_fill.ts 3d-style/render/frc_coverage_second_pass.ts 3d-style/render/shadow_renderer.ts (+6)
+WebGL 2,WebGLRenderingContextBase.LEQUAL,32,main+worker,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/draw_elevated_fill.ts 3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts (+13)
+WebGL 2,WebGLRenderingContextBase.LESS,3,main,,定数,,定数,,,src/gl/value.ts src/render/draw_raster.ts src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.LINEAR,54,main+worker,,定数,,定数,,,3d-style/render/draw_ground_effect.ts 3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts src/gl/framebuffer.ts (+18)
+WebGL 2,WebGLRenderingContextBase.LINEAR_MIPMAP_LINEAR,2,main+worker,,定数,,定数,,,src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.LINES,6,main,,定数,,定数,,,src/render/draw_collision_debug.ts src/render/draw_fill.ts src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.LINE_STRIP,3,main,,定数,,定数,,,src/render/draw_debug.ts
+WebGL 2,WebGLRenderingContextBase.LINK_STATUS,1,main,,定数,,定数,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.MAX_TEXTURE_SIZE,1,main,,定数,,定数,,,src/gl/context.ts
+WebGL 2,WebGLRenderingContextBase.NEAREST,18,main+worker,,定数,,定数,,,src/render/draw_hillshade.ts src/render/draw_line.ts src/render/draw_raster.ts src/render/draw_raster_particle.ts (+4)
+WebGL 2,WebGLRenderingContextBase.NEAREST_MIPMAP_NEAREST,3,main+worker,,定数,,定数,,,3d-style/data/model.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.NONE,2,main+worker,,定数,,定数,,,src/render/draw_fill_extrusion.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.NOTEQUAL,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.ONE,40,main,,定数,,定数,,,3d-style/render/draw_building.ts src/gl/value.ts src/render/draw_fill_extrusion.ts src/render/draw_heatmap.ts (+2)
+WebGL 2,WebGLRenderingContextBase.ONE_MINUS_DST_ALPHA,4,main,,定数,,定数,,,3d-style/render/draw_building.ts src/render/draw_fill_extrusion.ts
+WebGL 2,WebGLRenderingContextBase.ONE_MINUS_SRC_ALPHA,5,main,,定数,,定数,,,src/render/painter.ts src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.POINTS,1,main,,定数,,定数,,,src/render/draw_raster_particle.ts
+WebGL 2,WebGLRenderingContextBase.RENDERBUFFER,4,main,,定数,,定数,,,src/gl/context.ts src/gl/framebuffer.ts src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.REPEAT,1,main,,定数,,定数,,,src/render/draw_line.ts
+WebGL 2,WebGLRenderingContextBase.REPLACE,13,main,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/draw_elevated_fill.ts src/render/draw_fill_extrusion.ts src/render/painter.ts (+2)
+WebGL 2,WebGLRenderingContextBase.RGBA,6,main,,定数,,定数,,,src/render/draw_line.ts src/render/draw_sky.ts src/render/painter.ts src/source/video_source.ts (+1)
+WebGL 2,WebGLRenderingContextBase.RGBA8,30,main+worker,,定数,,定数,,,3d-style/data/model.ts 3d-style/render/draw_model.ts src/gl/framebuffer.ts src/precipitation/draw_rain.ts (+18)
+WebGL 2,WebGLRenderingContextBase.SCISSOR_TEST,2,main,,定数,,定数,,,src/render/draw_debug.ts
+WebGL 2,WebGLRenderingContextBase.STATIC_DRAW,2,main,,定数,,定数,,,src/gl/index_buffer.ts src/gl/vertex_buffer.ts
+WebGL 2,WebGLRenderingContextBase.STENCIL_BUFFER_BIT,2,main,,定数,,定数,,,src/gl/context.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.STENCIL_TEST,2,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE0,42,main+worker,,定数,,定数,,,3d-style/render/draw_ground_effect.ts 3d-style/render/draw_model.ts 3d-style/render/shadow_renderer.ts src/gl/value.ts (+15)
+WebGL 2,WebGLRenderingContextBase.TEXTURE1,10,main,,定数,,定数,,,src/gl/framebuffer.ts src/render/draw_heatmap.ts src/render/draw_hillshade.ts src/render/draw_line.ts (+5)
+WebGL 2,WebGLRenderingContextBase.TEXTURE2,4,main,,定数,,定数,,,src/render/draw_line.ts src/render/draw_raster.ts src/terrain/terrain.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE3,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE4,1,main,,定数,,定数,,,src/terrain/terrain.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_2D,45,main+worker,,定数,,定数,,,src/gl/framebuffer.ts src/gl/value.ts src/precipitation/draw_rain.ts src/render/draw_fill_extrusion.ts (+9)
+WebGL 2,WebGLRenderingContextBase.TEXTURE_BINDING_2D,1,main,,定数,,定数,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_CUBE_MAP,6,main,,定数,,定数,,,src/render/draw_sky.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_CUBE_MAP_POSITIVE_X,2,main,,定数,,定数,,,src/render/draw_sky.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_MAG_FILTER,5,main+worker,,定数,,定数,,,src/render/draw_sky.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_MIN_FILTER,5,main+worker,,定数,,定数,,,src/render/draw_sky.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_WRAP_S,5,main+worker,,定数,,定数,,,src/render/draw_sky.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.TEXTURE_WRAP_T,5,main+worker,,定数,,定数,,,src/render/draw_sky.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.TRIANGLES,64,main+worker,,定数,,定数,,,3d-style/render/draw_building.ts 3d-style/render/draw_elevated_fill.ts 3d-style/render/draw_ground_effect.ts 3d-style/render/draw_model.ts (+25)
+WebGL 2,WebGLRenderingContextBase.UNPACK_ALIGNMENT,1,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.UNPACK_FLIP_Y_WEBGL,1,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.UNPACK_PREMULTIPLY_ALPHA_WEBGL,1,main,,定数,,定数,,,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.UNSIGNED_BYTE,4,main,,定数,,定数,,,src/render/draw_line.ts src/render/draw_sky.ts src/source/video_source.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.UNSIGNED_SHORT,6,main,,定数,,定数,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.VERTEX_SHADER,1,main,,定数,,定数,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.ZERO,9,main,,定数,,定数,,,src/gl/value.ts src/render/draw_fill_extrusion.ts src/render/painter.ts src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.activeTexture,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.activeTexture,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.attachShader,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.attachShader,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.bindBuffer,18,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.bindBuffer,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/value.ts src/render/draw_line.ts
+WebGL 2,WebGLRenderingContextBase.bindFramebuffer,5,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.bindFramebuffer,src/gl/value.ts src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.bindRenderbuffer,1,main,,操作,main,未呼び出し,,WebGL2RenderingContext.bindRenderbuffer,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.bindTexture,18,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.bindTexture,src/gl/framebuffer.ts src/gl/value.ts src/render/draw_heatmap.ts src/render/draw_hillshade.ts (+4)
+WebGL 2,WebGLRenderingContextBase.blendColor,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.blendColor,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.blendEquationSeparate,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.blendEquationSeparate,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.blendFuncSeparate,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.blendFuncSeparate,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.clear,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.clear,src/gl/context.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.clearColor,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.clearColor,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.clearDepth,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.clearDepth,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.clearStencil,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.clearStencil,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.colorMask,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.colorMask,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.compileShader,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.compileShader,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.copyTexImage2D,1,main,,未呼び出し,,未呼び出し,,,src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.copyTexSubImage2D,2,main,,未呼び出し,,未呼び出し,,,src/precipitation/draw_rain.ts src/render/draw_fill_extrusion.ts
+WebGL 2,WebGLRenderingContextBase.createBuffer,7,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.createBuffer,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/index_buffer.ts src/gl/vertex_buffer.ts (+1)
+WebGL 2,WebGLRenderingContextBase.createFramebuffer,2,main,,初回描画,main,未呼び出し,,WebGL2RenderingContext.createFramebuffer,src/gl/framebuffer.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.createProgram,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.createProgram,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.createRenderbuffer,1,main,,操作,main,未呼び出し,,WebGL2RenderingContext.createRenderbuffer,src/gl/context.ts
+WebGL 2,WebGLRenderingContextBase.createShader,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.createShader,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.createTexture,5,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.createTexture,src/render/draw_sky.ts src/render/painter.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.cullFace,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.cullFace,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.deleteBuffer,7,main+worker,,破棄,main,破棄,main,WebGL2RenderingContext.deleteBuffer,3d-style/data/bucket/model_part_style_ubo.ts src/data/bucket/paint_property_ubo.ts src/gl/index_buffer.ts src/gl/vertex_buffer.ts (+1)
+WebGL 2,WebGLRenderingContextBase.deleteFramebuffer,1,main,,操作,main,未呼び出し,,WebGL2RenderingContext.deleteFramebuffer,src/gl/framebuffer.ts
+WebGL 2,WebGLRenderingContextBase.deleteRenderbuffer,2,main,,未呼び出し,,未呼び出し,,,src/gl/framebuffer.ts
+WebGL 2,WebGLRenderingContextBase.deleteShader,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.deleteShader,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.deleteTexture,7,main+worker,,操作,main,破棄,main,WebGL2RenderingContext.deleteTexture,src/gl/framebuffer.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.depthFunc,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.depthFunc,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.depthMask,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.depthMask,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.depthRange,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.depthRange,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.disable,5,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.disable,src/gl/value.ts src/render/draw_debug.ts
+WebGL 2,WebGLRenderingContextBase.drawArrays,2,main,,未呼び出し,,未呼び出し,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.drawElements,4,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.drawElements,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.drawingBufferHeight,5,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.drawingBufferHeight,src/gl/value.ts src/render/draw_fill.ts src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.drawingBufferWidth,5,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.drawingBufferWidth,src/gl/value.ts src/render/draw_fill.ts src/render/painter.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.enable,5,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.enable,src/gl/value.ts src/render/draw_debug.ts
+WebGL 2,WebGLRenderingContextBase.enableVertexAttribArray,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.enableVertexAttribArray,src/gl/vertex_buffer.ts
+WebGL 2,WebGLRenderingContextBase.flush,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.flush,src/render/program_precompiler.ts
+WebGL 2,WebGLRenderingContextBase.framebufferRenderbuffer,2,main,,操作,main,未呼び出し,,WebGL2RenderingContext.framebufferRenderbuffer,src/gl/framebuffer.ts src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.framebufferTexture2D,4,main,,初回描画,main,未呼び出し,,WebGL2RenderingContext.framebufferTexture2D,src/gl/value.ts src/render/draw_sky.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.frontFace,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.frontFace,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.generateMipmap,2,main+worker,if,初回描画,main,操作,main,WebGL2RenderingContext.generateMipmap,src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.getAttribLocation,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.getAttribLocation,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.getBufferParameter,1,main,,未呼び出し,,未呼び出し,,,src/render/wireframe_cache.ts
+WebGL 2,WebGLRenderingContextBase.getExtension,11,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.getExtension,src/gl/context.ts src/ui/map.ts
+WebGL 2,WebGLRenderingContextBase.getParameter,6,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.getParameter,src/gl/context.ts src/render/painter.ts
+WebGL 2,WebGLRenderingContextBase.getProgramInfoLog,1,main,,未呼び出し,,未呼び出し,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.getProgramParameter,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.getProgramParameter,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.getShaderInfoLog,2,main,,未呼び出し,,未呼び出し,,,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.getUniformLocation,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.getUniformLocation,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.isContextLost,3,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.isContextLost,src/data/bucket/paint_property_ubo.ts src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.linkProgram,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.linkProgram,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.pixelStorei,3,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.pixelStorei,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.renderbufferStorage,1,main,,操作,main,未呼び出し,,WebGL2RenderingContext.renderbufferStorage,src/gl/context.ts
+WebGL 2,WebGLRenderingContextBase.scissor,1,main,,未呼び出し,,未呼び出し,,,src/render/draw_debug.ts
+WebGL 2,WebGLRenderingContextBase.shaderSource,2,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.shaderSource,src/render/program.ts
+WebGL 2,WebGLRenderingContextBase.stencilFunc,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.stencilFunc,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.stencilMask,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.stencilMask,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.stencilOp,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.stencilOp,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.texParameterf,4,main+worker,,操作,main,操作,main,WebGL2RenderingContext.texParameterf,src/render/draw_raster.ts src/render/texture.ts src/terrain/terrain.ts
+WebGL 2,WebGLRenderingContextBase.texParameteri,23,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.texParameteri,src/render/draw_sky.ts src/render/texture.ts
+WebGL 2,WebGLRenderingContextBase.uniform1f,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniform1f,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.uniform1i,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniform1i,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.uniform2f,1,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniform2f,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.uniform3f,1,main+worker,,初回描画,main,未呼び出し,,WebGL2RenderingContext.uniform3f,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.uniform4f,2,main+worker,,初回描画,main,初回描画,main,WebGL2RenderingContext.uniform4f,src/render/uniform_binding.ts
+WebGL 2,WebGLRenderingContextBase.useProgram,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.useProgram,src/gl/value.ts
+WebGL 2,WebGLRenderingContextBase.vertexAttribPointer,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.vertexAttribPointer,src/gl/vertex_buffer.ts
+WebGL 2,WebGLRenderingContextBase.viewport,1,main,,初回描画,main,初回描画,main,WebGL2RenderingContext.viewport,src/gl/value.ts
+WebGL 2,WebGLTexture,1,main,,未呼び出し,,未呼び出し,,,src/source/image_source.ts
+Worker,MessageChannel,2,main+worker,if typeof,初回描画,main+worker,初回描画,main+worker,MessageChannel,src/util/throttled_invoker.ts
+Worker,MessageChannel.port1,2,main+worker,,初回描画,main+worker,初回描画,main+worker,MessageChannel.port1,src/util/throttled_invoker.ts
+Worker,MessageChannel.port2,2,main+worker,,初回描画,main+worker,初回描画,main+worker,MessageChannel.port2,src/util/throttled_invoker.ts
+Worker,MessageEvent.data,1,main+worker,,初回描画,main+worker,初回描画,main+worker,MessageEvent.data,src/util/actor.ts
+Worker,MessageEventTarget.onmessage,1,main+worker,,初回描画,main+worker,初回描画,main+worker,MessagePort.onmessage,src/util/throttled_invoker.ts
+Worker,MessagePort.close,2,main+worker,,破棄,main,破棄,main,MessagePort.close,src/util/throttled_invoker.ts
+Worker,MessagePort.postMessage,1,main+worker,,初回描画,main+worker,初回描画,main+worker,MessagePort.postMessage Worker.postMessage postMessage,src/util/throttled_invoker.ts
+Worker,Worker.addEventListener,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/actor.ts
+Worker,Worker.postMessage,4,main+worker,try,初回描画,main+worker,初回描画,main+worker,MessagePort.postMessage Worker.postMessage postMessage,src/util/actor.ts
+Worker,Worker.removeEventListener,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/actor.ts
+Worker,Worker.terminate,1,main,,破棄,main,破棄,main,Worker.terminate,src/util/worker_pool.ts
+Worker,structuredClone,26,main+worker,,初回描画,worker,未呼び出し,,structuredClone,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/style/style_layer/model_layer_query.ts src/precipitation/draw_rain.ts src/precipitation/draw_snow.ts (+1)
+その他,Console.assert,1,main,,未呼び出し,,未呼び出し,,,src/data/usvg/usvg_pb_renderer.ts
+その他,Console.error,3,main+worker,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts src/util/evented.ts
+その他,Console.log,6,main+worker,,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts src/ui/map.ts src/util/find_pole_of_inaccessibility.ts
+その他,Console.timeStamp,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/performance.ts
+その他,Console.warn,17,main+worker,,操作,worker,未呼び出し,,console.warn,3d-style/source/tiled_3d_model_source.ts src/data/usvg/usvg_pb_renderer.ts src/render/painter.ts src/source/image_source.ts (+7)
+その他,DeviceOrientationEvent.absolute,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,DeviceOrientationEvent.alpha,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,Geolocation.clearWatch,2,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,Geolocation.getCurrentPosition,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,Geolocation.watchPosition,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationCoordinates.accuracy,2,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationCoordinates.latitude,4,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationCoordinates.longitude,4,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPosition.coords,9,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPosition.timestamp,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPosition.toJSON,2,main,if,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPositionError.PERMISSION_DENIED,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPositionError.POSITION_UNAVAILABLE,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPositionError.TIMEOUT,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPositionError.code,3,main,if,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,GeolocationPositionError.message,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,History.replaceState,1,main,,未呼び出し,,未呼び出し,,,src/ui/hash.ts
+その他,History.state,1,main,,未呼び出し,,未呼び出し,,,src/ui/hash.ts
+その他,Location.hash,2,main,,未呼び出し,,未呼び出し,,,src/ui/hash.ts
+その他,Location.host,1,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+その他,Location.href,3,main+worker,try,初回描画,worker,操作,worker,WorkerLocation.href,src/style/style.ts src/ui/hash.ts src/util/ajax.ts
+その他,Location.pathname,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/devtools.ts
+その他,Location.protocol,2,main+worker,,未呼び出し,,未呼び出し,,,src/util/ajax.ts
+その他,MediaQueryList.matches,1,main+worker,,操作,main,操作,main,MediaQueryList.matches,src/util/browser.ts
+その他,Navigator.geolocation,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,Navigator.permissions,2,main,if,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,NavigatorID.userAgent,4,main+worker,,初回描画,main,初回描画,main,Navigator.userAgent,src/ui/handler/scroll_zoom.ts src/util/dom.ts src/util/live_performance.ts
+その他,NavigatorLanguage.language,2,main,if,未呼び出し,,未呼び出し,,,src/ui/map.ts
+その他,Permissions.query,1,main,,未呼び出し,,未呼び出し,,,src/ui/control/geolocate_control.ts
+その他,Screen.height,1,main+worker,,初回描画,main,初回描画,main,Screen.height,src/util/live_performance.ts
+その他,Screen.width,1,main+worker,,初回描画,main,初回描画,main,Screen.width,src/util/live_performance.ts
+その他,Storage.getItem,6,main+worker,try,初回描画,main,初回描画,main,Storage.getItem,src/ui/control/devtools.ts src/util/mapbox.ts
+その他,Storage.removeItem,1,main+worker,try,初回描画,main,初回描画,main,Storage.removeItem,src/util/util.ts
+その他,Storage.setItem,6,main+worker,try,初回描画,main,初回描画,main,Storage.setItem,src/ui/control/devtools.ts src/util/mapbox.ts src/util/util.ts
+その他,WebAssembly,8,main+worker,if typeof,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts 3d-style/util/meshopt_decoder.ts src/util/config.ts (+1)
+その他,WebAssembly.Instance.exports,4,main+worker,,初回描画,worker,未呼び出し,,WebAssembly.Instance.exports,3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts 3d-style/util/meshopt_decoder.ts
+その他,WebAssembly.Memory.buffer,4,main+worker,,初回描画,worker,未呼び出し,,WebAssembly.Memory.buffer,3d-style/util/building_gen.ts
+その他,WebAssembly.Memory.grow,1,main+worker,try,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts
+その他,WebAssembly.WebAssemblyInstantiatedSource.instance,4,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts 3d-style/util/meshopt_decoder.ts
+その他,WebAssembly.instantiate,1,main+worker,,未呼び出し,,未呼び出し,,,3d-style/util/building_gen.ts
+その他,WebAssembly.instantiateStreaming,4,main+worker,if,初回描画,worker,未呼び出し,,WebAssembly.instantiateStreaming,3d-style/util/building_gen.ts 3d-style/util/draco_decoder_gltf.ts 3d-style/util/meshopt_decoder.ts
+その他,WebAssembly.validate,1,main+worker,,初回描画,worker,未呼び出し,,WebAssembly.validate,src/util/is_wasm_simd_supported.ts
+その他,Window.location,1,main+worker,,初回描画,worker,操作,worker,location,src/util/ajax.ts
+その他,Window.matchMedia,2,main+worker,,操作,main,操作,main,matchMedia,src/util/browser.ts
+その他,Window.screen,2,main+worker,,初回描画,main,初回描画,main,screen,src/util/live_performance.ts
+その他,console,30,main+worker,if typeof,未呼び出し,,未呼び出し,,,3d-style/data/bucket/tiled_3d_model_bucket.ts 3d-style/source/tiled_3d_model_source.ts src/data/usvg/usvg_pb_renderer.ts src/render/painter.ts (+13)
+その他,history,2,main,,未呼び出し,,未呼び出し,,,src/ui/hash.ts
+その他,localStorage,11,main+worker,try,初回描画,main,初回描画,main,localStorage,src/ui/control/devtools.ts src/util/mapbox.ts
+その他,location,8,main+worker,try,初回描画,worker,操作,worker,location,src/style/style.ts src/ui/control/devtools.ts src/ui/hash.ts src/util/ajax.ts
+その他,navigator,12,main+worker,if,初回描画,main,初回描画,main,navigator,src/ui/control/geolocate_control.ts src/ui/handler/scroll_zoom.ts src/ui/map.ts src/util/dom.ts (+1)

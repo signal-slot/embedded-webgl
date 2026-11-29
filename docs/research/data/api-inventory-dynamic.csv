@@ -1,0 +1,5 @@
+kind,type,bundle,file,line,caller,text
+computed key on platform object,WebGL2RenderingContext,main,src/gl/vertex_buffer.ts,103,VertexBuffer.setVertexAttribPointers,gl[AttributeType[member.type]]
+computed key on platform object,WebGL2RenderingContext,main,src/gl/vertex_buffer.ts,113,VertexBuffer.setVertexAttribPointers,gl[AttributeType[member.type]]
+computed key on platform object,MouseEvent,main,src/ui/handler/mouse.ts,153,MouseRotateHandler._correctButton,e[this._pitchRotateKey]
+computed key on platform object,MouseEvent,main,src/ui/handler/mouse.ts,188,MousePitchHandler._correctButton,e[this._pitchRotateKey]

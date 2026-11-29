@@ -1,0 +1,96 @@
+#!/bin/sh
+# Builds V8 as a static monolith that links against the system C++ library,
+# under third_party/v8-build (not committed). Takes several GB of downloads
+# and a long compile (87 minutes of wall time on a busy 22-thread machine,
+# for each of the two builds).
+#
+# Usage: tools/build-v8.sh [V8_TAG [BUILD...]]
+#
+# The builds, both by default:
+#   mono     for executables (out/mono)
+#   shared   for shared libraries, such as a Qt plugin (out/shared): the same,
+#            with thread-local storage that works inside one
+#
+# Also, not by default:
+#   mono-arm64  mono for 64-bit Arm Linux (out/mono-arm64), cross-compiled
+#            against the sysroot named by V8_SYSROOT: a copy of the target's
+#            /usr/include, /usr/lib/<triple> and /usr/lib/gcc/<triple>, so
+#            that V8 uses the target's own libstdc++ and glibc
+set -eu
+tag="${1:-15.2.124.45}"
+[ $# -gt 0 ] && shift
+[ $# -gt 0 ] || set -- mono shared
+for build; do
+    case "$build" in
+    mono | shared) ;;
+    mono-arm64)
+        [ -n "${V8_SYSROOT:-}" ] && [ -d "$V8_SYSROOT/usr/include" ] || {
+            echo "build-v8.sh: mono-arm64 needs V8_SYSROOT (a copy of the target's /usr)" >&2; exit 2; }
+        V8_SYSROOT="$(cd "$V8_SYSROOT" && pwd)" ;;
+    *) echo "build-v8.sh: unknown build '$build' (mono, shared, mono-arm64)" >&2; exit 2 ;;
+    esac
+done
+root="$(cd "$(dirname "$0")/.." && pwd)/third_party/v8-build"
+mkdir -p "$root" && cd "$root"
+[ -d depot_tools ] || git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
+export PATH="$root/depot_tools:$PATH" DEPOT_TOOLS_UPDATE=0
+cat > .gclient <<GCLIENT
+solutions = [
+  {
+    "name": "v8",
+    "url": "https://chromium.googlesource.com/v8/v8.git@refs/tags/$tag",
+    "deps_file": "DEPS",
+    "managed": False,
+    "custom_deps": {},
+  },
+]
+GCLIENT
+gclient sync --no-history --shallow -j 8
+cd v8
+for build; do
+    mkdir -p "out/$build"
+    cat > "out/$build/args.gn" <<'ARGS'
+is_debug = false
+is_component_build = false
+symbol_level = 0
+v8_monolithic = true
+v8_use_external_startup_data = false
+treat_warnings_as_errors = false
+# Link against the system C++ library so that Qt code can call the V8 API.
+use_custom_libcxx = false
+# Same heap layout as the V8 measured in Node.
+v8_enable_pointer_compression = false
+v8_enable_sandbox = false
+v8_enable_i18n_support = true
+v8_enable_webassembly = true
+# Temporal pulls in a Rust toolchain.
+v8_enable_temporal_support = false
+use_siso = false
+use_remoteexec = false
+ARGS
+    case "$build" in
+    mono-arm64)
+        cat >> "out/$build/args.gn" <<ARGS
+target_cpu = "arm64"
+v8_target_cpu = "arm64"
+# The target toolchain uses target_sysroot; the host tools (the snapshot
+# generator) are built against this machine's own libraries, as in mono.
+use_sysroot = false
+target_sysroot = "$V8_SYSROOT"
+# The sysroot has no GLib, and V8 does not need it.
+use_glib = false
+ARGS
+        ;;
+    shared)
+        cat >> "out/$build/args.gn" <<'ARGS'
+use_sysroot = false
+# Thread-local storage that works inside a shared library (a Qt plugin).
+v8_monolithic_for_shared_library = true
+ARGS
+        ;;
+    *) echo 'use_sysroot = false' >> "out/$build/args.gn" ;;
+    esac
+    buildtools/linux64/gn gen "out/$build"
+    third_party/ninja/ninja -C "out/$build" v8_monolith
+    ls -la "out/$build/obj/libv8_monolith.a" "out/$build/icudtl.dat"
+done

@@ -1,0 +1,4 @@
+{"type": "FeatureCollection", "features": [
+  {"type": "Feature", "properties": {"name": "line"}, "geometry": {"type": "LineString", "coordinates": [[139.76, 35.675], [139.767, 35.681], [139.775, 35.684]]}},
+  {"type": "Feature", "properties": {"name": "area"}, "geometry": {"type": "Polygon", "coordinates": [[[139.762, 35.683], [139.766, 35.683], [139.766, 35.686], [139.762, 35.686], [139.762, 35.683]]]}}
+]}

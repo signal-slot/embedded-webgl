@@ -1,0 +1,5 @@
+/third_party/
+/build/
+build-*/
+node_modules/
+isolate-*-v8.log

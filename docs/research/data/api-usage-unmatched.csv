@@ -1,0 +1,45 @@
+category,api,styles,threads
+Canvas 2D,OffscreenCanvasRenderingContext2D.measureText,standard+streets-v12,worker
+Canvas 2D,OffscreenCanvasRenderingContext2D.textAlign,standard+streets-v12,worker
+Canvas 2D,TextMetrics.actualBoundingBoxAscent,standard+streets-v12,worker
+Canvas 2D,TextMetrics.actualBoundingBoxDescent,standard+streets-v12,worker
+Canvas 2D,TextMetrics.actualBoundingBoxLeft,standard+streets-v12,worker
+Canvas 2D,TextMetrics.actualBoundingBoxRight,standard+streets-v12,worker
+DOM,DOMMatrixReadOnly.is2D,standard+streets-v12,main
+DOM,Event.bubbles,standard+streets-v12,main
+DOM,Event.composed,standard+streets-v12,main
+DOM,MouseEvent.movementX,standard+streets-v12,main
+DOM,MouseEvent.movementY,standard+streets-v12,main
+DOM,MouseEvent.relatedTarget,standard+streets-v12,main
+DOM,MouseEvent.screenX,standard+streets-v12,main
+DOM,MouseEvent.screenY,standard+streets-v12,main
+DOM,UIEvent.detail,standard+streets-v12,main
+DOM,UIEvent.sourceCapabilities,standard+streets-v12,main
+DOM,UIEvent.view,standard+streets-v12,main
+DOM,WebKitCSSMatrix.b,standard+streets-v12,main
+DOM,WebKitCSSMatrix.c,standard+streets-v12,main
+DOM,WebKitCSSMatrix.e,standard+streets-v12,main
+DOM,WebKitCSSMatrix.f,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m11,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m12,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m13,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m14,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m21,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m22,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m23,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m24,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m31,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m32,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m33,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m34,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m41,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m42,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m43,standard+streets-v12,main
+DOM,WebKitCSSMatrix.m44,standard+streets-v12,main
+I/O,URL.createObjectURL,standard+streets-v12,main
+I/O,URL.host,standard+streets-v12,main+worker
+I/O,URL.protocol,standard+streets-v12,main+worker
+Scheduling,IdleDeadline.timeRemaining,standard+streets-v12,main
+Worker,Worker,standard+streets-v12,main
+その他,Navigator.connection,standard+streets-v12,main
+その他,NetworkInformation.effectiveType,standard+streets-v12,main

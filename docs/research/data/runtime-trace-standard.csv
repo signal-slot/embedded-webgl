@@ -1,0 +1,512 @@
+thread,api,script,init,idle,pan,zoom,rotate,keyboard,resize,methods,remove,total
+main,AbortController.abort,0,0,0,0,6,0,6,0,0,0,12
+main,AbortController.signal [get],0,111,0,12,126,18,45,0,69,0,381
+main,AbortSignal.aborted [get],0,64,0,8,84,12,30,0,46,0,244
+main,AbortSignal.reason [get],0,0,0,0,6,0,6,0,0,0,12
+main,AbortSignal.throwIfAborted,0,12,0,0,0,0,0,0,0,0,12
+main,CSSStyleDeclaration.getPropertyValue,0,1,0,0,0,0,0,0,0,0,1
+main,Cache.match,0,4,1,0,0,0,0,0,0,0,5
+main,Cache.put,0,4,0,0,0,0,0,0,0,0,4
+main,CacheStorage.open,0,1,0,0,0,0,0,0,0,0,1
+main,DOMMatrixReadOnly.is2D [get],0,217,0,20,129,13,3,0,96,0,478
+main,DOMParser.parseFromString,0,12,0,0,5,0,0,0,3,0,20
+main,DOMRect.height [get],0,2,0,0,0,0,0,1,0,0,3
+main,DOMRect.width [get],0,2,0,50,33,39,8,1,0,0,133
+main,DOMRectReadOnly.left [get],0,0,0,50,33,39,8,0,0,0,130
+main,DOMRectReadOnly.top [get],0,0,0,50,33,39,8,0,0,0,130
+main,DOMTokenList.add,0,5,0,0,0,0,0,1,0,0,6
+main,DOMTokenList.remove,0,4,0,0,2,0,6,1,1,1,15
+main,Document.body [get],0,24,0,0,10,0,0,0,6,0,40
+main,Document.createElement(a),0,37,0,0,15,0,0,0,9,0,61
+main,Document.createElement(button),0,1,0,0,0,0,0,0,0,0,1
+main,Document.createElement(canvas),0,1,0,0,0,0,0,0,0,0,1
+main,Document.createElement(div),0,14,0,0,0,0,0,0,0,0,14
+main,Document.createElement(span),0,1,0,0,0,0,0,0,0,0,1
+main,Document.currentScript [get],3,0,0,0,0,0,0,0,0,0,3
+main,Document.documentElement [get],2,0,0,0,0,0,0,0,0,0,2
+main,Document.fonts [get],0,2,0,0,0,0,0,0,0,0,2
+main,Document.getElementById,0,1,0,0,0,0,0,2,0,0,3
+main,Element.children [get],0,1,0,0,0,0,0,1,0,0,2
+main,Element.classList [get],0,9,0,0,2,0,6,2,1,1,21
+main,Element.className [set],0,30,0,0,5,0,0,0,3,0,38
+main,Element.getAttribute(class),0,36,0,0,15,0,0,0,9,0,60
+main,Element.getAttribute(href),0,36,0,0,15,0,0,0,9,0,60
+main,Element.getBoundingClientRect,0,4,0,50,33,39,8,2,0,0,136
+main,Element.innerHTML [get],0,12,0,0,5,0,0,0,3,0,20
+main,Element.innerHTML [set],0,1,0,0,0,0,0,0,0,0,1
+main,Element.querySelector(.mapbox-improve-map),0,27,0,0,0,0,0,0,0,0,27
+main,Element.querySelectorAll,0,12,0,0,5,0,0,0,3,0,20
+main,Element.remove,0,0,0,0,0,0,0,0,0,5,5
+main,Element.replaceWith,0,36,0,0,15,0,0,0,9,0,60
+main,Element.setAttribute(aria-hidden),0,1,0,0,0,0,0,0,0,0,1
+main,Element.setAttribute(aria-label),0,3,0,0,0,0,0,0,0,0,3
+main,Element.setAttribute(rel),0,1,0,0,0,0,0,0,0,0,1
+main,Element.setAttribute(role),0,1,0,0,0,0,0,0,0,0,1
+main,Element.setAttribute(tabindex),0,1,0,0,0,0,0,0,0,0,1
+main,Element.setAttribute(title),0,1,0,0,0,0,0,0,0,0,1
+main,Element.tagName [get],0,36,0,0,15,0,0,0,9,0,60
+main,Event.bubbles [get],0,0,0,0,2,0,0,0,0,0,2
+main,Event.cancelable [get],0,0,0,0,2,0,0,0,0,0,2
+main,Event.composed [get],0,0,0,0,2,0,0,0,0,0,2
+main,Event.preventDefault,0,0,0,21,7,32,2,0,0,0,62
+main,Event.stopPropagation,0,0,0,1,0,0,0,0,0,0,1
+main,Event.type [get],0,0,0,376,251,276,144,0,0,0,1047
+main,EventTarget.addEventListener(abort),0,40,0,4,42,6,15,0,23,0,130
+main,EventTarget.addEventListener(blur),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(click),0,2,0,1,0,2,0,0,0,0,5
+main,EventTarget.addEventListener(contextmenu),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(dblclick),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(fullscreenchange),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(keydown),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(keyup),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(message),0,2,0,0,0,0,0,0,0,0,2
+main,EventTarget.addEventListener(mousedown),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(mousemove),0,2,0,0,0,0,0,0,0,0,2
+main,EventTarget.addEventListener(mouseout),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(mouseover),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(mouseup),0,2,0,0,0,0,0,0,0,0,2
+main,EventTarget.addEventListener(online),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(orientationchange),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(resize),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(scroll),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(touchcancel),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(touchend),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(touchmove),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(touchstart),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(visibilitychange),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(webglcontextlost),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(webglcontextrestored),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.addEventListener(wheel),0,1,0,0,0,0,0,0,0,0,1
+main,EventTarget.removeEventListener(abort),0,32,0,4,36,6,9,0,23,0,110
+main,EventTarget.removeEventListener(blur),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(click),0,0,0,2,0,2,0,0,0,1,5
+main,EventTarget.removeEventListener(contextmenu),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(dblclick),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(fullscreenchange),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(keydown),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(keyup),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(message),0,0,0,0,0,0,0,0,0,2,2
+main,EventTarget.removeEventListener(mousedown),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(mousemove),0,0,0,0,0,0,0,0,0,2,2
+main,EventTarget.removeEventListener(mouseout),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(mouseover),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(mouseup),0,0,0,0,0,0,0,0,0,2,2
+main,EventTarget.removeEventListener(online),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(orientationchange),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(resize),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(scroll),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(touchcancel),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(touchend),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(touchmove),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(touchstart),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(visibilitychange),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(webglcontextlost),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(webglcontextrestored),0,0,0,0,0,0,0,0,0,1,1
+main,EventTarget.removeEventListener(wheel),0,0,0,0,0,0,0,0,0,1,1
+main,FinalizationRegistry.register,0,4,0,2,8,2,3,0,11,0,30
+main,FontFaceSet.forEach,0,1,0,0,0,0,0,0,0,0,1
+main,HTMLAnchorElement.href [set],0,49,0,1,23,1,4,1,13,0,92
+main,HTMLAnchorElement.rel [set],0,49,0,1,23,1,4,1,13,0,92
+main,HTMLAnchorElement.target [set],0,1,0,0,0,0,0,0,0,0,1
+main,HTMLButtonElement.type [set],0,1,0,0,0,0,0,0,0,0,1
+main,HTMLCanvasElement.getContext(webgl2),0,1,0,0,0,0,0,0,0,0,1
+main,HTMLCanvasElement.height [set],0,2,0,0,0,0,0,1,0,0,3
+main,HTMLCanvasElement.width [set],0,2,0,0,0,0,0,1,0,0,3
+main,HTMLElement.offsetWidth [get],0,2,0,50,33,39,8,2,0,0,134
+main,HTMLElement.style [get],1,23,0,0,0,0,0,4,0,0,28
+main,HTMLScriptElement.src [get],3,0,0,0,0,0,0,0,0,0,3
+main,Headers.get,0,28,3,8,72,12,18,0,46,0,187
+main,Headers.set,0,5,1,0,0,0,0,0,0,0,6
+main,IdleDeadline.timeRemaining,0,0,184,0,0,0,0,0,0,0,184
+main,ImageBitmap.height [get],0,297,0,0,0,0,0,0,0,0,297
+main,ImageBitmap.width [get],0,297,0,0,0,0,0,0,0,0,297
+main,ImageData.height [get],0,51,0,4,126,12,1,0,23,0,217
+main,ImageData.width [get],0,51,0,4,126,12,1,0,23,0,217
+main,KeyboardEvent.altKey [get],0,0,0,0,0,0,4,0,0,0,4
+main,KeyboardEvent.ctrlKey [get],0,0,0,0,0,0,4,0,0,0,4
+main,KeyboardEvent.keyCode [get],0,0,0,0,0,0,4,0,0,0,4
+main,KeyboardEvent.metaKey [get],0,0,0,0,0,0,4,0,0,0,4
+main,KeyboardEvent.shiftKey [get],0,0,0,0,0,0,4,0,0,0,4
+main,MediaQueryList.matches [get],0,0,0,1,3,1,4,0,0,0,9
+main,MessageChannel.port1 [get],0,0,0,0,0,0,0,0,0,2,2
+main,MessageChannel.port2 [get],0,2,0,0,0,0,0,0,0,2,4
+main,MessageEvent.data [get],0,50,0,12,98,14,31,0,69,0,274
+main,MessagePort.close,0,0,0,0,0,0,0,0,0,4,4
+main,MessagePort.onmessage [set],0,2,0,0,0,0,0,0,0,0,2
+main,MouseEvent.altKey [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.button [get],0,0,0,4,10,5,0,0,0,0,19
+main,MouseEvent.buttons [get],0,0,0,82,4,92,0,0,0,0,178
+main,MouseEvent.clientX [get],0,0,0,50,35,39,0,0,0,0,124
+main,MouseEvent.clientY [get],0,0,0,50,35,39,0,0,0,0,124
+main,MouseEvent.ctrlKey [get],0,0,0,3,8,0,0,0,0,0,11
+main,MouseEvent.metaKey [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.movementX [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.movementY [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.relatedTarget [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.screenX [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.screenY [get],0,0,0,0,2,0,0,0,0,0,2
+main,MouseEvent.shiftKey [get],0,0,0,1,11,1,0,0,0,0,13
+main,Navigator.connection [get],0,0,1,0,0,0,0,0,0,0,1
+main,Navigator.userAgent [get],0,0,1,4,8,5,0,0,1,0,19
+main,NetworkInformation.effectiveType [get],0,0,1,0,0,0,0,0,0,0,1
+main,Node.appendChild,0,16,0,0,0,0,0,0,0,0,16
+main,Node.baseURI [get],0,0,0,0,16,0,0,0,0,0,16
+main,Node.childNodes [get],0,1,0,0,0,0,0,0,0,0,1
+main,Node.firstChild [get],0,2,0,0,0,0,0,0,0,0,2
+main,Node.insertBefore,0,2,0,0,0,0,0,0,0,0,2
+main,Node.parentElement [get],0,6,0,0,0,0,0,3,0,0,9
+main,Node.textContent [get],0,36,0,0,15,0,0,0,9,0,60
+main,Node.textContent [set],0,36,0,0,15,0,0,0,9,0,60
+main,OffscreenCanvas.getContext(2d),0,4,0,0,0,0,0,0,0,0,4
+main,OffscreenCanvas.height [get],0,2,0,0,0,0,0,0,0,0,2
+main,OffscreenCanvas.height [set],0,52,0,4,126,12,1,0,23,0,218
+main,OffscreenCanvas.width [get],0,88,0,0,0,0,0,0,0,0,88
+main,OffscreenCanvas.width [set],0,52,0,4,126,12,1,0,23,0,218
+main,OffscreenCanvasRenderingContext2D.beginPath,0,135,0,12,127,13,2,0,57,0,346
+main,OffscreenCanvasRenderingContext2D.bezierCurveTo,0,1517,0,194,42,70,36,0,588,0,2447
+main,OffscreenCanvasRenderingContext2D.canvas [get],0,107,0,8,252,24,2,0,46,0,439
+main,OffscreenCanvasRenderingContext2D.closePath,0,178,0,14,1,6,1,0,70,0,270
+main,OffscreenCanvasRenderingContext2D.drawImage(OffscreenCanvas)/3,0,1,0,0,0,0,0,0,0,0,1
+main,OffscreenCanvasRenderingContext2D.fill,0,135,0,12,127,13,2,0,57,0,346
+main,OffscreenCanvasRenderingContext2D.fillRect,0,85,0,0,0,0,0,0,0,0,85
+main,OffscreenCanvasRenderingContext2D.fillStyle [set],0,220,0,12,127,13,2,0,57,0,431
+main,OffscreenCanvasRenderingContext2D.getImageData,0,52,0,4,126,12,1,0,23,0,218
+main,OffscreenCanvasRenderingContext2D.globalAlpha [set],0,1,0,0,0,0,0,0,0,0,1
+main,OffscreenCanvasRenderingContext2D.lineCap [set],0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.lineDashOffset [set],0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.lineJoin [set],0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.lineTo,0,1124,0,110,397,87,15,0,513,0,2246
+main,OffscreenCanvasRenderingContext2D.lineWidth [set],0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.miterLimit [set],0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.moveTo,0,347,0,24,131,23,3,0,129,0,657
+main,OffscreenCanvasRenderingContext2D.restore,0,364,0,32,256,27,5,0,159,0,843
+main,OffscreenCanvasRenderingContext2D.save,0,364,0,32,256,27,5,0,159,0,843
+main,OffscreenCanvasRenderingContext2D.setLineDash,0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.setTransform,0,145,0,12,127,13,2,0,62,0,361
+main,OffscreenCanvasRenderingContext2D.stroke,0,88,0,8,1,1,1,0,39,0,138
+main,OffscreenCanvasRenderingContext2D.strokeStyle [set],0,88,0,8,1,1,1,0,39,0,138
+main,Path2D.bezierCurveTo,0,811,0,105,4,35,4,0,342,0,1301
+main,Path2D.closePath,0,187,0,14,1,6,1,0,74,0,283
+main,Path2D.lineTo,0,556,0,55,4,27,4,0,262,0,908
+main,Path2D.moveTo,0,188,0,14,1,6,1,0,75,0,285
+main,Performance.getEntriesByType(mark),0,0,1,0,0,0,0,0,0,0,1
+main,Performance.getEntriesByType(resource),0,0,1,0,0,0,0,0,0,0,1
+main,Performance.mark,0,2,1,0,0,0,0,0,0,0,3
+main,Performance.now,0,152,53,1976,1708,1006,918,313,917,0,7043
+main,PerformanceEntry.startTime [get],0,0,14,0,0,0,0,0,0,0,14
+main,PerformanceResourceTiming.responseEnd [get],0,0,11,0,0,0,0,0,0,0,11
+main,PerformanceResourceTiming.transferSize [get],0,0,22,0,0,0,0,0,0,0,22
+main,Request.headers [get],0,5,1,0,0,0,0,0,0,0,6
+main,Request.url [get],0,42,7,0,32,4,0,0,2,0,87
+main,Response.arrayBuffer,0,14,0,0,16,2,0,0,1,0,33
+main,Response.body [get],0,4,0,0,0,0,0,0,0,0,4
+main,Response.clone,0,4,1,0,0,0,0,0,0,0,5
+main,Response.headers [get],0,25,5,0,16,2,0,0,1,0,49
+main,Response.json,0,1,0,0,0,0,0,0,0,0,1
+main,Response.ok [get],0,17,3,0,16,2,0,0,1,0,39
+main,Response.status [get],0,12,1,0,0,0,0,0,0,0,13
+main,Response.statusText [get],0,4,1,0,0,0,0,0,0,0,5
+main,Response.text,0,2,3,0,0,0,0,0,0,0,5
+main,Screen.height [get],0,0,1,0,0,0,0,0,0,0,1
+main,Screen.width [get],0,0,1,0,0,0,0,0,0,0,1
+main,Storage.getItem,0,3,3,0,0,0,0,0,0,0,6
+main,Storage.removeItem,0,3,4,0,0,0,0,0,0,0,7
+main,Storage.setItem,0,6,7,0,0,0,0,0,0,0,13
+main,TextDecoder.decode,1,3093,0,895,4590,1636,2152,0,3381,0,15748
+main,UIEvent.detail [get],0,0,0,0,2,0,0,0,0,0,2
+main,UIEvent.sourceCapabilities [get],0,0,0,0,2,0,0,0,0,0,2
+main,UIEvent.view [get],0,0,0,0,2,0,0,0,0,0,2
+main,URL.createObjectURL,1,0,0,0,0,0,0,0,0,0,1
+main,URL.host [get],0,17,3,0,16,2,0,0,1,0,39
+main,URL.hostname [get],0,26,14,0,0,0,0,0,0,0,40
+main,URL.href [get],0,0,0,0,16,0,0,0,0,0,16
+main,URL.pathname [get],0,23,3,0,16,2,0,0,1,0,45
+main,URL.protocol [get],0,51,9,0,48,6,0,0,3,0,117
+main,URLSearchParams.get,0,24,3,0,0,0,0,0,0,0,27
+main,URLSearchParams.toString,0,8,1,0,0,0,0,0,0,0,9
+main,WeakRef.deref,0,2,0,8,116,28,50,0,209,0,413
+main,WebGL2RenderingContext.activeTexture,0,152,85,6842,4411,2627,2101,876,2413,0,19507
+main,WebGL2RenderingContext.attachShader,0,18,42,0,22,22,0,0,18,0,122
+main,WebGL2RenderingContext.bindBuffer,0,3446,21,956,4155,1283,1445,162,2335,0,13803
+main,WebGL2RenderingContext.bindBufferBase,0,647,190,15520,6223,3987,2744,1149,1254,0,31714
+main,WebGL2RenderingContext.bindFramebuffer,0,18,2,140,106,218,156,68,175,0,883
+main,WebGL2RenderingContext.bindRenderbuffer,0,0,0,0,0,0,0,0,2,0,2
+main,WebGL2RenderingContext.bindTexture,0,697,122,9994,5698,3801,2866,1207,2373,0,26758
+main,WebGL2RenderingContext.bindVertexArray,0,466,100,8204,5421,4376,2787,1175,611,0,23140
+main,WebGL2RenderingContext.blendColor,0,13,1,70,53,38,26,11,31,0,243
+main,WebGL2RenderingContext.blendEquationSeparate,0,13,1,70,137,114,78,33,31,0,477
+main,WebGL2RenderingContext.blendFuncSeparate,0,25,4,280,296,228,156,66,62,0,1117
+main,WebGL2RenderingContext.blitFramebuffer,0,0,0,0,0,35,26,11,31,0,103
+main,WebGL2RenderingContext.bufferData/3,0,202,0,98,493,120,180,0,398,0,1491
+main,WebGL2RenderingContext.bufferData/3:ArrayBuffer,0,2265,0,174,1029,237,355,0,752,0,4812
+main,WebGL2RenderingContext.bufferData/3:Float32Array,0,149,0,0,0,0,0,0,0,0,149
+main,WebGL2RenderingContext.bufferSubData/3:ArrayBuffer,0,0,0,0,0,12,0,0,0,0,12
+main,WebGL2RenderingContext.bufferSubData/3:Uint32Array,0,122,0,60,294,73,110,0,246,0,905
+main,WebGL2RenderingContext.bufferSubData/5:Float32Array,0,48,0,21,80,20,29,0,115,0,313
+main,WebGL2RenderingContext.bufferSubData/5:Uint8Array,0,19,21,365,336,246,212,85,92,0,1376
+main,WebGL2RenderingContext.clear,0,16,2,140,106,111,78,33,151,0,637
+main,WebGL2RenderingContext.clearColor,0,28,3,210,159,114,78,33,62,0,687
+main,WebGL2RenderingContext.clearDepth,0,13,1,70,53,38,26,11,31,0,243
+main,WebGL2RenderingContext.clearStencil,0,13,1,70,53,38,26,11,31,0,243
+main,WebGL2RenderingContext.colorMask,0,67,7,490,907,488,338,143,93,0,2533
+main,WebGL2RenderingContext.compileShader,0,18,42,0,22,22,0,0,18,0,122
+main,WebGL2RenderingContext.createBuffer,0,2616,0,272,1522,357,535,0,1150,0,6452
+main,WebGL2RenderingContext.createFramebuffer,0,2,0,0,0,1,0,1,14,0,18
+main,WebGL2RenderingContext.createProgram,0,9,21,0,11,11,0,0,9,0,61
+main,WebGL2RenderingContext.createRenderbuffer,0,0,0,0,0,0,0,0,1,0,1
+main,WebGL2RenderingContext.createShader,0,18,42,0,22,22,0,0,18,0,122
+main,WebGL2RenderingContext.createTexture,0,321,0,10,61,15,21,1,84,0,513
+main,WebGL2RenderingContext.createVertexArray,0,96,0,45,409,68,67,0,124,0,809
+main,WebGL2RenderingContext.cullFace,0,13,1,70,53,38,26,11,31,0,243
+main,WebGL2RenderingContext.deleteBuffer,0,0,0,0,0,0,0,0,0,4376,4376
+main,WebGL2RenderingContext.deleteFramebuffer,0,0,0,0,0,0,0,1,0,15,16
+main,WebGL2RenderingContext.deleteShader,0,18,42,0,22,22,0,0,18,0,122
+main,WebGL2RenderingContext.deleteTexture,0,0,0,0,0,0,0,1,0,213,214
+main,WebGL2RenderingContext.deleteVertexArray,0,0,0,0,0,0,0,0,0,611,611
+main,WebGL2RenderingContext.depthFunc,0,25,2,140,106,76,52,22,62,0,485
+main,WebGL2RenderingContext.depthMask,0,27,3,210,347,266,182,77,31,0,1143
+main,WebGL2RenderingContext.depthRange,0,138,18,1295,1229,1004,738,319,93,0,4834
+main,WebGL2RenderingContext.disable,0,98,11,770,1096,733,520,220,239,0,3687
+main,WebGL2RenderingContext.drawBuffers/1:Array,0,0,0,0,0,0,0,0,54,0,54
+main,WebGL2RenderingContext.drawElements,0,576,109,9161,7677,8839,5616,2386,666,0,35030
+main,WebGL2RenderingContext.drawElementsInstanced,0,20,13,1072,343,139,129,43,185,0,1944
+main,WebGL2RenderingContext.drawingBufferHeight [get],0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.drawingBufferWidth [get],0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.enable,0,59,8,560,937,619,442,187,146,0,2958
+main,WebGL2RenderingContext.enableVertexAttribArray,0,420,0,208,1346,272,288,0,533,0,3067
+main,WebGL2RenderingContext.flush,0,0,1,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.framebufferRenderbuffer,0,0,0,0,0,0,0,0,14,0,14
+main,WebGL2RenderingContext.framebufferTexture2D,0,2,0,0,0,1,0,1,28,0,32
+main,WebGL2RenderingContext.frontFace,0,13,1,70,53,38,26,11,31,0,243
+main,WebGL2RenderingContext.generateMipmap,0,297,0,0,6,2,3,0,0,0,308
+main,WebGL2RenderingContext.getAttribLocation,0,30,0,0,40,47,0,0,41,0,158
+main,WebGL2RenderingContext.getExtension(EXT_color_buffer_float),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(EXT_color_buffer_half_float),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(EXT_disjoint_timer_query_webgl2),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(EXT_texture_filter_anisotropic),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(KHR_parallel_shader_compile),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(OES_texture_float_linear),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(WEBGL_blend_func_extended),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getExtension(WEBGL_debug_renderer_info),0,1,0,0,0,0,0,0,1,0,2
+main,WebGL2RenderingContext.getExtension(WEBGL_lose_context),0,0,0,0,0,0,0,0,0,1,1
+main,WebGL2RenderingContext.getParameter(0x8069),0,0,0,0,0,35,26,11,31,0,103
+main,WebGL2RenderingContext.getParameter(0x84FF),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getParameter(0x8A30),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getParameter(0x9245),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getParameter(0x9246),0,1,0,0,0,0,0,0,1,0,2
+main,WebGL2RenderingContext.getParameter(0xD33),0,1,0,0,0,0,0,0,0,0,1
+main,WebGL2RenderingContext.getProgramParameter,0,9,21,0,11,11,0,0,9,0,61
+main,WebGL2RenderingContext.getUniformBlockIndex,0,8,0,0,4,5,0,0,14,0,31
+main,WebGL2RenderingContext.getUniformLocation,0,243,664,0,290,347,0,0,378,0,1922
+main,WebGL2RenderingContext.isContextLost,0,98,42,38,221,69,70,0,170,0,708
+main,WebGL2RenderingContext.linkProgram,0,9,21,0,11,11,0,0,9,0,61
+main,WebGL2RenderingContext.pixelStorei,0,52,3,216,183,121,86,34,137,0,832
+main,WebGL2RenderingContext.renderbufferStorage,0,0,0,0,0,0,0,0,1,0,1
+main,WebGL2RenderingContext.shaderSource,0,18,42,0,22,22,0,0,18,0,122
+main,WebGL2RenderingContext.stencilFunc,0,483,78,6633,2377,2012,1258,550,65,0,13456
+main,WebGL2RenderingContext.stencilMask,0,41,5,350,181,114,78,33,31,0,833
+main,WebGL2RenderingContext.stencilOp,0,36,4,280,254,190,130,55,99,0,1048
+main,WebGL2RenderingContext.texParameterf,0,0,0,0,159,154,105,43,14,0,475
+main,WebGL2RenderingContext.texParameteri,0,68,0,24,608,328,240,90,208,0,1566
+main,WebGL2RenderingContext.texStorage2D,0,321,0,10,61,15,21,1,84,0,513
+main,WebGL2RenderingContext.texSubImage2D/7:ImageBitmap,0,297,0,0,0,0,0,0,0,0,297
+main,WebGL2RenderingContext.texSubImage2D/9:Float32Array,0,0,0,0,1,0,0,0,1,0,2
+main,WebGL2RenderingContext.texSubImage2D/9:Uint8Array,0,22,0,10,60,14,21,0,55,0,182
+main,WebGL2RenderingContext.uniform1f,0,229,51,3765,3838,2204,1542,652,683,0,12964
+main,WebGL2RenderingContext.uniform1i,0,90,34,2449,1445,474,304,132,109,0,5037
+main,WebGL2RenderingContext.uniform2f,0,88,42,3381,1106,705,503,214,971,0,7010
+main,WebGL2RenderingContext.uniform3f,0,8,0,0,44,254,147,66,7,0,526
+main,WebGL2RenderingContext.uniform4f,0,127,29,2134,2396,1047,673,280,221,0,6907
+main,WebGL2RenderingContext.uniformBlockBinding,0,8,0,0,4,5,0,0,14,0,31
+main,"WebGL2RenderingContext.uniformMatrix2fv/3:WebGLUniformLocation,Float32Array",0,1,0,0,54,1,7,0,5,0,68
+main,"WebGL2RenderingContext.uniformMatrix4fv/3:WebGLUniformLocation,Float32Array",0,651,166,13787,13249,12048,7936,3354,1278,0,52469
+main,WebGL2RenderingContext.useProgram,0,96,14,980,1231,1018,703,297,262,0,4601
+main,WebGL2RenderingContext.vertexAttribIPointer,0,248,0,124,588,127,157,0,306,0,1550
+main,WebGL2RenderingContext.vertexAttribPointer,0,172,0,84,758,145,131,0,227,0,1517
+main,WebGL2RenderingContext.viewport,0,19,3,210,159,114,78,34,41,0,658
+main,WebKitCSSMatrix.a [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.b [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.c [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.d [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.e [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.f [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m11 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m12 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m13 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m14 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m21 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m22 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m23 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m24 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m31 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m32 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m33 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m34 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m41 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m42 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m43 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.m44 [get],0,217,0,20,129,13,3,0,96,0,478
+main,WebKitCSSMatrix.preMultiplySelf,0,72,0,8,2,0,1,0,34,0,117
+main,WheelEvent.deltaMode [get],0,0,0,0,6,0,0,0,0,0,6
+main,WheelEvent.deltaY [get],0,0,0,0,6,0,0,0,0,0,6
+main,Worker.postMessage[no transfer],0,55,0,8,82,11,35,0,45,197,433
+main,Worker.postMessage[transfer:ArrayBuffer],0,16,0,4,28,4,8,0,22,0,82
+main,Worker.terminate,0,0,0,0,0,0,0,0,0,2,2
+main,atob,0,18,12,0,0,0,0,0,0,0,30
+main,btoa,0,9,12,1123,16097,8619,10886,10900,13351,0,60997
+main,caches [get],0,12,2,0,0,0,0,0,0,0,14
+main,clearTimeout,0,32,0,10,98,6,27,0,40,109,322
+main,devicePixelRatio [get],0,1045,78,5766,4674,3215,2279,947,360,0,18364
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/0-255.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/256-511.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/8192-8447.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Bold/8448-8703.pbf),0,0,0,0,0,1,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/Arial%20Unicode%20MS%20Regular/0-255.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Bold/0-255.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Italic/0-255.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Medium/0-255.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Medium/256-511.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Medium/8192-8447.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Medium/8448-8703.pbf),0,0,0,0,0,1,0,0,0,0,1
+main,fetch(https://api.mapbox.com/fonts/v1/mapbox/DIN%20Pro%20Regular/0-255.pbf),0,0,0,0,0,0,0,0,1,0,1
+main,fetch(https://api.mapbox.com/map-sessions/v1),0,0,1,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple1-v4-lod1.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple1-v4-lod2.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple1-v4-lod3.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple1-v4-lod4.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple2-v4-lod1.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple2-v4-lod2.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple2-v4-lod3.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/maple2-v4-lod4.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak1-v4-lod1.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak1-v4-lod2.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak1-v4-lod3.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak1-v4-lod4.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak2-v4-lod1.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak2-v4-lod2.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak2-v4-lod3.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/models/v1/mapbox/oak2-v4-lod4.glb),0,0,0,0,1,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/styles/v1/mapbox/standard),0,1,0,0,0,0,0,0,0,0,1
+main,fetch(https://api.mapbox.com/styles/v1/mapbox/standard/32wwqtroth2ib2rg0kqzvdrpp/iconset.pbf),0,1,0,0,0,0,0,0,0,0,1
+main,"fetch(https://api.mapbox.com/v4/mapbox.mapbox-bathymetry-v2,mapbox.mapbox-streets-v8-lite,mapbox.mapbox-terrain-v3,mapbox.mapbox-models-v1/{n}/{n}/{n}.vector.pbf)",0,4,0,0,0,0,0,0,0,0,4
+main,fetch(https://events.mapbox.com/events/v2),0,2,2,0,0,0,0,0,0,0,4
+main,getComputedStyle,0,7,0,0,0,0,0,3,0,0,10
+main,innerHeight [get],0,0,1,0,0,0,0,0,0,0,1
+main,innerWidth [get],0,0,1,0,0,0,0,0,0,0,1
+main,localStorage [get],0,9,10,0,0,0,0,0,0,0,19
+main,matchMedia((prefers-reduced-motion: reduce)),0,0,0,1,0,0,0,0,0,0,1
+main,navigator [get],0,0,2,4,8,5,0,0,1,0,20
+main,new AbortController,0,70,0,8,84,12,30,0,46,0,250
+main,new Blob,1,0,0,0,0,0,0,0,0,0,1
+main,new DOMParser,0,12,0,0,5,0,0,0,3,0,20
+main,new FinalizationRegistry,0,1,0,0,0,0,0,0,0,0,1
+main,new Headers,0,44,1,8,72,12,18,0,46,0,201
+main,new MessageChannel,0,2,0,0,0,0,0,0,0,0,2
+main,new MouseEvent,0,0,0,0,2,0,0,0,0,0,2
+main,new OffscreenCanvas/2,0,4,0,0,0,0,0,0,0,0,4
+main,new Path2D,0,88,0,8,1,1,1,0,39,0,138
+main,new Request,0,17,3,0,16,2,0,0,1,0,39
+main,new Response,0,4,0,0,0,0,0,0,0,0,4
+main,new TextDecoder,3,0,0,0,0,0,0,0,0,0,3
+main,new URL,0,36,10,0,32,2,0,0,1,0,81
+main,new URLSearchParams,0,16,2,0,0,0,0,0,0,0,18
+main,new WeakRef,0,4,0,2,8,2,3,0,11,0,30
+main,"new Worker(blob:<id>, type=module)",0,2,0,0,0,0,0,0,0,0,2
+main,performance [get],0,155,56,1976,1708,1006,918,313,917,0,7049
+main,queueMicrotask,0,1,0,0,0,0,0,0,0,0,1
+main,requestAnimationFrame,0,26,1,71,55,39,27,12,33,0,264
+main,requestIdleCallback,0,0,20,0,0,0,0,0,0,0,20
+main,screen [get],0,0,2,0,0,0,0,0,0,0,2
+main,setTimeout,0,13,1,6,92,9,22,1,33,23,200
+worker,AbortController.signal [get],28,0,0,4,28,6,8,0,23,0,97
+worker,AbortSignal.aborted [get],4,0,0,2,14,2,4,0,11,0,37
+worker,AbortSignal.throwIfAborted,48,0,0,4,28,8,8,0,24,0,120
+worker,Cache.delete,0,0,0,0,4,4,4,0,0,0,12
+worker,Cache.keys,1,0,0,0,0,1,0,0,0,0,2
+worker,Cache.match,24,0,0,2,14,4,4,0,12,0,60
+worker,Cache.put,24,0,0,2,14,4,4,0,12,0,60
+worker,CacheStorage.open,2,0,0,0,0,0,0,0,0,0,2
+worker,EventTarget.addEventListener(abort),4,0,0,2,14,2,4,0,11,0,37
+worker,EventTarget.addEventListener(message),2,0,0,0,0,0,0,0,0,0,2
+worker,EventTarget.removeEventListener(abort),4,0,0,2,14,2,4,0,11,0,37
+worker,Headers.get,72,0,0,6,42,12,12,0,36,0,180
+worker,Headers.set,24,0,0,2,10,0,0,0,12,0,48
+worker,ImageBitmap.close,0,0,0,0,0,0,0,0,1,0,1
+worker,ImageBitmap.height [get],0,0,0,0,0,0,0,0,4,0,4
+worker,ImageBitmap.width [get],0,0,0,0,0,0,0,0,6,0,6
+worker,ImageData.height [get],0,0,0,0,0,0,0,0,3,0,3
+worker,ImageData.width [get],0,0,0,0,0,0,0,0,1,0,1
+worker,MessageChannel.port1 [get],16,0,0,8,70,10,23,0,44,0,171
+worker,MessageChannel.port2 [get],2,0,0,0,0,0,0,0,0,0,2
+worker,MessageEvent.data [get],73,0,2,14,112,17,45,2,69,0,334
+worker,MessagePort.onmessage [set],2,0,0,0,0,0,0,0,0,0,2
+worker,MessagePort.postMessage[no transfer],16,0,0,8,70,10,23,0,44,0,171
+worker,OffscreenCanvas.getContext(2d),4,0,0,0,0,0,0,0,1,0,5
+worker,OffscreenCanvas.height [get],0,0,0,0,0,0,0,0,1,0,1
+worker,OffscreenCanvas.height [set],0,0,0,0,0,0,0,0,1,0,1
+worker,OffscreenCanvas.width [get],0,0,0,0,0,0,0,0,1,0,1
+worker,OffscreenCanvas.width [set],0,0,0,0,0,0,0,0,1,0,1
+worker,OffscreenCanvasRenderingContext2D.clearRect,219,0,0,61,583,278,208,0,4,0,1353
+worker,OffscreenCanvasRenderingContext2D.drawImage(ImageBitmap)/5,0,0,0,0,0,0,0,0,1,0,1
+worker,OffscreenCanvasRenderingContext2D.fillStyle [set],2,0,0,0,0,0,0,0,0,0,2
+worker,OffscreenCanvasRenderingContext2D.fillText,219,0,0,61,583,278,208,0,3,0,1352
+worker,OffscreenCanvasRenderingContext2D.font [set],2,0,0,0,0,0,0,0,0,0,2
+worker,OffscreenCanvasRenderingContext2D.getImageData,219,0,0,61,583,278,208,0,4,0,1353
+worker,OffscreenCanvasRenderingContext2D.measureText,219,0,0,61,583,278,208,0,3,0,1352
+worker,OffscreenCanvasRenderingContext2D.textAlign [set],2,0,0,0,0,0,0,0,0,0,2
+worker,OffscreenCanvasRenderingContext2D.textBaseline [set],2,0,0,0,0,0,0,0,0,0,2
+worker,Performance.now,0,0,0,0,0,0,0,0,1,0,1
+worker,Request.headers [get],24,0,0,2,14,4,4,0,12,0,60
+worker,Request.url [get],96,0,0,8,48,8,8,0,48,0,216
+worker,Response.arrayBuffer,24,0,0,2,14,4,4,0,12,0,60
+worker,Response.body [get],11,0,0,2,10,0,0,0,12,0,35
+worker,Response.clone,24,0,0,2,14,4,4,0,12,0,60
+worker,Response.headers [get],72,0,0,6,42,12,12,0,36,0,180
+worker,Response.ok [get],24,0,0,2,10,0,0,0,12,0,48
+worker,Response.status [get],72,0,0,6,30,0,0,0,36,0,144
+worker,Response.statusText [get],24,0,0,2,10,0,0,0,12,0,48
+worker,TextDecoder.decode,4905,0,0,895,8121,3272,3126,0,3381,0,23700
+worker,TextMetrics.actualBoundingBoxAscent [get],219,0,0,61,583,278,208,0,3,0,1352
+worker,TextMetrics.actualBoundingBoxDescent [get],219,0,0,61,583,278,208,0,3,0,1352
+worker,TextMetrics.actualBoundingBoxLeft [get],219,0,0,61,583,278,208,0,3,0,1352
+worker,TextMetrics.actualBoundingBoxRight [get],219,0,0,61,583,278,208,0,3,0,1352
+worker,TextMetrics.width [get],219,0,0,61,583,278,208,0,3,0,1352
+worker,URL.host [get],26,0,0,2,10,0,0,0,12,0,50
+worker,URL.href [get],2,0,0,0,0,0,0,0,0,0,2
+worker,URL.pathname [get],26,0,0,2,10,0,0,0,12,0,50
+worker,URL.protocol [get],78,0,0,6,30,0,0,0,36,0,150
+worker,URLSearchParams.get,144,0,0,12,72,12,12,0,72,0,324
+worker,URLSearchParams.toString,48,0,0,4,24,4,4,0,24,0,108
+worker,WebAssembly.Instance.exports [get],4,0,0,0,0,0,0,0,0,0,4
+worker,WebAssembly.Memory.buffer [get],639,0,0,0,0,0,0,0,0,0,639
+worker,WebAssembly.instantiateStreaming,2,0,0,0,0,0,0,0,0,0,2
+worker,WebAssembly.validate,2,0,0,0,0,0,0,0,0,0,2
+worker,WorkerLocation.href [get],26,0,0,2,10,0,0,0,12,0,50
+worker,atob,284,0,0,0,0,0,0,0,0,0,284
+worker,caches [get],73,0,0,6,34,5,4,0,36,0,158
+worker,console.warn,0,0,0,0,1,2,0,0,0,0,3
+worker,createImageBitmap(Blob)/1,149,0,0,0,0,0,0,0,1,0,150
+worker,fetch(https://api.mapbox.com/3dtiles/v1/mapbox.mapbox-3d-events/{n}/{n}/{n}.glb),12,0,0,0,0,0,0,0,0,0,12
+worker,fetch(https://api.mapbox.com/3dtiles/v1/mapbox.mapbox-3dbuildings-v1-meshopt-v2-lod/{n}/{n}/{n}.glb),12,0,0,0,0,0,0,0,0,0,12
+worker,fetch(https://api.mapbox.com/mapbox-gl-js/meshopt_simd_v1.2.wasm),2,0,0,0,0,0,0,0,0,0,2
+worker,fetch(https://api.mapbox.com/raster/v1/mapbox.mapbox-terrain-dem-v1/{n}/{n}/{n}.webp),0,0,0,0,0,0,0,0,1,0,1
+worker,"fetch(https://api.mapbox.com/v4/mapbox.mapbox-bathymetry-v2,mapbox.mapbox-streets-v8-lite,mapbox.mapbox-terrain-v3,mapbox.mapbox-models-v1/{n}/{n}/{n}.vector.pbf)",0,0,0,2,10,0,0,0,11,0,23
+worker,location [get],52,0,0,4,20,0,0,0,24,0,100
+worker,new AbortController,28,0,0,4,28,6,8,0,23,0,97
+worker,new Blob,149,0,0,0,0,0,0,0,1,0,150
+worker,new Headers,32,0,0,2,10,0,0,0,12,0,56
+worker,new MessageChannel,2,0,0,0,0,0,0,0,0,0,2
+worker,new OffscreenCanvas/2,4,0,0,0,0,0,0,0,1,0,5
+worker,new Request,24,0,0,2,14,4,4,0,12,0,60
+worker,new Response,24,0,0,2,10,0,0,0,12,0,48
+worker,new TextDecoder,6,0,0,0,0,0,0,0,0,0,6
+worker,new URL,28,0,0,2,10,0,0,0,12,0,52
+worker,new URLSearchParams,96,0,0,8,48,8,8,0,48,0,216
+worker,onerror [set],4,0,0,0,0,0,0,0,0,0,4
+worker,performance [get],0,0,0,0,0,0,0,0,1,0,1
+worker,postMessage[no transfer],31,0,0,8,56,8,17,0,44,0,164
+worker,"postMessage[transfer:ArrayBuffer,ImageBitmap]",11,0,0,0,0,0,0,0,0,0,11
+worker,postMessage[transfer:ArrayBuffer],8,0,0,4,42,6,14,0,23,0,97
+worker,self [get],212,0,0,28,248,38,94,0,158,0,778
+worker,setTimeout,0,0,0,2,14,4,4,0,11,0,35
+worker,structuredClone,149,0,0,0,0,0,0,0,0,0,149

@@ -1,0 +1,138 @@
+{
+  "name": "local",
+  "style": "local",
+  "bundle": "mapbox-gl.js",
+  "node": "v26.12.1",
+  "phases": {
+    "script": 0,
+    "init": 245,
+    "idle": 692,
+    "input": 718,
+    "resize": 2278,
+    "remove": 2592
+  },
+  "events": [
+    "load at 692 ms",
+    "idle at 712 ms",
+    "idle at 1350 ms",
+    "idle at 1777 ms",
+    "idle at 2278 ms",
+    "idle at 2592 ms"
+  ],
+  "console": [],
+  "errors": [],
+  "workers": [
+    {
+      "scheme": "blob",
+      "type": "module"
+    },
+    {
+      "scheme": "blob",
+      "type": "module"
+    }
+  ],
+  "absentGlobals": [
+    "caches",
+    "cancelIdleCallback",
+    "DeviceOrientationEvent",
+    "DOMPoint",
+    "history",
+    "Image",
+    "parent",
+    "requestIdleCallback",
+    "WebGLTexture",
+    "WorkerGlobalScope",
+    "XMLHttpRequest"
+  ],
+  "version": "3.35.0",
+  "contextAttributes": {
+    "antialias": false,
+    "alpha": true,
+    "stencil": true,
+    "depth": true,
+    "failIfMajorPerformanceCaveat": false,
+    "preserveDrawingBuffer": false
+  },
+  "supported": true,
+  "afterDrag": [
+    139.76193416540673,
+    35.68305740391574,
+    14
+  ],
+  "afterWheel": [
+    139.7619341654065,
+    35.68305740391574,
+    14.33401951912169
+  ],
+  "afterKey": [
+    139.7653387388416,
+    35.68305740391574,
+    14.33401951912169
+  ],
+  "before": [
+    139.767,
+    35.681,
+    14
+  ],
+  "canvasAfterResize": [
+    640,
+    480
+  ],
+  "fetchTimeline": [
+    [
+      377,
+      135,
+      135,
+      "main",
+      "/events/v2"
+    ],
+    [
+      715,
+      31,
+      31,
+      "main",
+      "/events/v2"
+    ],
+    [
+      717,
+      28,
+      28,
+      "main",
+      "/events/v2"
+    ],
+    [
+      720,
+      32,
+      35,
+      "main",
+      "/map-sessions/v1"
+    ]
+  ],
+  "fetchMain": {
+    "GET https://api.mapbox.com/map-sessions/v1 [] 200": 1,
+    "POST https://events.mapbox.com/events/v2 [] 204": 3
+  },
+  "fetchWorker": {},
+  "messages": {
+    "clone Array": 18,
+    "clone Object": 172,
+    "clone boolean": 78,
+    "clone null": 42,
+    "clone number": 357,
+    "clone string": 299,
+    "clone undefined": 98,
+    "worker clone Array": 216,
+    "worker clone ArrayBuffer": 76,
+    "worker clone Float32Array": 30,
+    "worker clone Float64Array": 14,
+    "worker clone Object": 560,
+    "worker clone Uint32Array": 34,
+    "worker clone Uint8Array": 40,
+    "worker clone boolean": 232,
+    "worker clone null": 177,
+    "worker clone number": 914,
+    "worker clone string": 570,
+    "worker clone undefined": 197,
+    "worker transfer ArrayBuffer": "160 (81972 bytes)"
+  }
+}

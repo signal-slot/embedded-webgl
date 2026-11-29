@@ -1,0 +1,12 @@
+{
+  "name": "canvas-ref",
+  "private": true,
+  "type": "module",
+  "description": "Chrome reference output for the Canvas 2D calls that Mapbox GL JS makes (measurement only)",
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "pixelmatch": "^7.2.0",
+    "playwright-core": "^1.64.1",
+    "pngjs": "^7.0.0"
+  }
+}

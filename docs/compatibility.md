@@ -1,0 +1,161 @@
+# 互換性：動くもの、動かないもの
+
+このランタイムで無改造の Mapbox GL JS を動かしたときに、何が動き、何が動かないかをまとめる。
+SoW の Phase 1 受入基準「既知の未対応 API と未対応機能を文書化している」に対応する文書である。
+
+- 更新日：2026-11-21（Phase 1 の手順 6 まで）
+- 対象：Mapbox GL JS 3.35.0、V8 15.2、Qt 6.11.3、x86_64 Linux（Wayland、Mesa の OpenGL ES 3.2）
+- 設計は [architecture.md](architecture.md)、API の使用状況の調査は [research/](research/) にある。
+
+## 1. 要点
+
+- **ベクタータイルの地図は、表示と操作ができる。**
+  Mapbox Streets v12 で、初回描画、ドラッグによるパン、ホイールによるズームを確かめた。
+- **地図の上に DOM で作られるものは、表示されない。**
+  マーカー、ポップアップ、ナビゲーションなどのコントロールである。
+  ロゴと帰属表示だけは、ランタイムが DOM の状態を読み、Qt の側で描く。
+- **Mapbox GL JS が使わない Web API は、多くを実装していない。**
+  アプリケーションのスクリプトが使う API は、4 節の表で確かめる必要がある。
+- Streets と Standard（3D）の描画は、Qt WebEngine の描画と画素で比べて一致した（[performance.md](performance.md)）。
+- ラスタタイル、地形、地球表示は、まだ確かめていない。
+
+## 2. 確認の水準
+
+この文書では、状態を次の 3 つに分ける。
+
+| 状態 | 意味 |
+| --- | --- |
+| 確認済み | 自動試験があるか、Mapbox のスタイルで人が結果を見た |
+| 未確認 | 実装はあるが、その機能を通す試験をしていない |
+| 未対応 | 実装がない。呼ぶと、存在しないか、何も起きない |
+
+自動試験は Mapbox のサーバーを使わない自作のスタイルで行う（`tests/runtime/`）。
+Mapbox のスタイルでの確認は、トークンを使って人が実行した結果である（`examples/streets/`）。
+
+## 3. 地図の機能
+
+### 3.1 表示
+
+| 機能 | 状態 | 補足 |
+| --- | --- | --- |
+| 背景、塗り、線、円のレイヤー | 確認済み | 描画バッファの画素で確かめる（`tests/runtime/render/shapes.js`） |
+| シンボルのレイヤー（ラベル、アイコン） | 確認済み | 漢字のラベルと `addImage` のアイコンを画素で確かめる（`symbols.js`） |
+| Mapbox Streets v12（ベクタータイル、スプライト、グリフ） | 確認済み | Qt WebEngine の描画と画素で比べた（[performance.md](performance.md)） |
+| 日本語などのローカルのグリフ | 確認済み | Worker が 2D のキャンバスで作る。書体の選び方は Chrome と違う（[research/canvas2d.md](research/canvas2d.md) の 4.4） |
+| GeoJSON のソース | 確認済み | |
+| Mapbox Standard（3D の建物、影、モデル、色のテーマ） | 確認済み | 人が画像を見て、Qt WebEngine の描画と比べた（[performance.md](performance.md)） |
+| ラスタタイル、ラスタ DEM、地形、地球表示、ヒートマップ | 未確認 | 画像のデコードと浮動小数点のレンダーターゲットは実装済み |
+| 画像のソース、キャンバスのソース | 未確認 | |
+| 動画のソース | 未対応 | `HTMLVideoElement` は型だけがある |
+| `map.getCanvas().toDataURL()`、`toBlob()` | 未対応 | 画像は表示側から取る（`QtGlSurface::grab()`） |
+
+### 3.2 操作
+
+| 機能 | 状態 | 補足 |
+| --- | --- | --- |
+| マウスのドラッグによるパン | 確認済み | `tests/runtime/render/input.js`。Streets でも確かめた |
+| ホイールによるズーム | 確認済み | 1 ノッチを 100 画素として渡す。Streets でも確かめた |
+| ダブルクリックによるズーム | 確認済み | |
+| キーボード（矢印、`=`、`-`） | 確認済み | キャンバスにフォーカスがあるとき |
+| タッチ（1 本指のパン、2 本指のピンチ） | 確認済み | Qt のタッチイベントを合成して確かめた。実機のタッチパネルでは未確認 |
+| 右ドラッグによる回転と傾き、2 本指の回転 | 未確認 | イベントは配送する |
+| リサイズ | 確認済み | ウィンドウの `resize` を配送し、地図が描画バッファを作り直す |
+| 画素比（`devicePixelRatio`）の変更 | 未確認 | `resize` として配送する |
+| `cooperativeGestures` | 未対応 | 案内を DOM で表示する機能である |
+| 文字の入力（IME を含む） | 未対応 | キーのイベントだけを配送する |
+
+### 3.3 地図の上の部品
+
+| 部品 | 状態 | 補足 |
+| --- | --- | --- |
+| Mapbox のロゴ | 確認済み | `mapbox-gl.css` から取り出して Qt の側で描く。クリックでリンク先を開ける |
+| 帰属表示（通常の形と、幅 640 画素以下の折りたたみ） | 確認済み | 同上。リンクと、折りたたみのボタンが押せる |
+| `Marker`、`Popup` | 未対応 | DOM と CSS で描かれる。位置を Qt に知らせて QML で描く方法を Phase 2 で用意する |
+| `NavigationControl`、`ScaleControl`、`FullscreenControl` | 未対応 | 同上。要素は作られるが、表示も当たり判定もない |
+| `GeolocateControl` | 未対応 | `navigator.geolocation` がない |
+
+- **当たり判定はない。**
+  ポインタは、つねに地図のキャンバスの上にあるものとして扱う。
+  地図の上の DOM 要素を押すことはできない。
+- ロゴと帰属表示が同じ隅に置かれた場合、重なって描かれる。
+  既定の配置（左下と右下）では重ならない。
+
+### 3.4 Mapbox との通信
+
+- 認証、課金、テレメトリのリクエストは、Mapbox GL JS が送るものをそのまま送る。
+- **アクセストークンがないと、Mapbox GL JS は読み込みの直後に地図を消す。**
+  ランタイムはこれを妨げない。
+- HTTP のキャッシュは、まだない。同じタイルを毎回取得する。
+- `localStorage` はメモリ上にあり、プロセスが終わると消える。
+
+## 4. Web API
+
+### 4.1 実装していないグローバル
+
+次の名前は、ウィンドウにも Worker にも存在しない。
+Mapbox GL JS 3.35.0 は、これらがなくても動く。
+
+| 分類 | 名前 |
+| --- | --- |
+| 通信 | `XMLHttpRequest`、`WebSocket`、`EventSource`、`BroadcastChannel`、`navigator.sendBeacon` |
+| 保存 | `indexedDB`、`caches`、`document.cookie` |
+| 監視 | `ResizeObserver`、`MutationObserver`、`IntersectionObserver`、`PerformanceObserver` |
+| 文字と符号化 | `CompressionStream`、`DecompressionStream`、`TextEncoderStream`、`TextDecoderStream` |
+| ストリームとファイル | `ReadableStream`、`FormData`、`File`、`FileReader` |
+| 暗号 | `crypto`（`getRandomValues`、`randomUUID`、`subtle`） |
+| スケジュール | `requestIdleCallback` |
+| Worker | `SharedWorker`、Worker の中の `Worker`、`importScripts` |
+| DOM | `XMLSerializer`、`CSS`、`customElements`、`ShadowRoot`、`visualViewport` |
+| メディア | `Audio`、`VideoFrame`、`Notification` |
+| 描画 | `WebGLRenderingContext`（WebGL 1）、WebGPU |
+| その他 | `alert`、`open`、`navigator.geolocation`、`navigator.clipboard` |
+
+`fetch` はあるが、応答の本体をストリームとして読むことはできない（`Response.body` はつねに `null` である）。
+
+### 4.2 部分的に実装したもの
+
+| API | 実装した範囲 | 実装していないもの |
+| --- | --- | --- |
+| DOM | 要素の木、属性、クラス、インラインのスタイルの保持、イベントの配送、`querySelector`（単純なセレクタ） | レイアウト、CSS の解釈、当たり判定。要素の大きさは、インラインの `px` 指定か、表示先の大きさになる |
+| HTML の解析 | 帰属表示に現れる断片 | 文書全体、スクリプト、エンティティの一部 |
+| WebGL 2 | Mapbox GL JS が使うメソッドと拡張。データの外を読み書きさせない検証 | タイマーの問い合わせ、transform feedback、サンプラーオブジェクト、圧縮テクスチャ、ピクセルアンパックバッファ、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
+| Canvas 2D | パス、塗り、線、グラデーション、クリップ、合成、テキスト、画素の読み書き、`drawImage` | 影、`filter`、パターン、`arcTo`、`roundRect`、当たり判定、SVG パス文字列からの `Path2D`、`convertToBlob`、`OffscreenCanvas` の WebGL |
+| 画像 | PNG、JPEG、WebP、GIF のデコード。`createImageBitmap`、`<img>` | ほかの形式（SVG を含む）。`createImageBitmap` のオプションは `imageOrientation` だけ |
+| Worker | `Worker`、`postMessage`、structured clone、`ArrayBuffer` と `ImageBitmap` の移転 | `MessagePort` の移転、`SharedArrayBuffer` の共有。モジュールの Worker は通常のスクリプトとして評価する |
+| `MessageChannel` | 同じスコープの中での通信 | 別のスレッドへのポートの受け渡し |
+| エラー | `error`、`unhandledrejection` のイベント | `unhandledrejection` の `promise`（つねに `null`）、`rejectionhandled` |
+| `matchMedia` | `resolution` の問い合わせ | ほかのメディア特性（つねに不一致）。変化の通知 |
+| `performance` | `now`、`mark`、`measure` など Mapbox GL JS が使うもの | `PerformanceObserver`、リソースのタイミング |
+
+### 4.3 ブラウザと動作が違うもの
+
+- **`ImageBitmap` のテクスチャへの取り込みは、`UNPACK_PREMULTIPLY_ALPHA_WEBGL` と `UNPACK_FLIP_Y_WEBGL` に従う。**
+  ブラウザはこの 2 つを無視する。
+  Mapbox GL JS は取り込みのたびに 2 つを設定するので、結果は同じになる。
+- **`source-in` などの合成は、描いた図形の内側にだけ効く。**
+  ブラウザでは、キャンバス全体に効く。
+- フォントの大きさは、整数の画素に丸める。
+- 総称ファミリ（`sans-serif`）で選ばれる書体は、Chrome と違うことがある。
+- グリフと輪郭のアンチエイリアスは、Chrome と 1 段階ほど違う。
+- 構造化複製で、JS で書かれたクラスのオブジェクト（`OffscreenCanvas` など）は、エラーにならず空のオブジェクトになる。
+- ドラッグのあとの `click` を含め、イベントの順序はブラウザに合わせてあるが、`pointer` 系のイベントは配送しない。
+
+## 5. 環境
+
+| 項目 | 状態 |
+| --- | --- |
+| x86_64 Linux、Wayland、Mesa（Intel） | 確認済み |
+| Qt 6.11.3 | 確認済み |
+| Qt 6.12（基準の版） | 未確認。システムの Qt が 6.12 になってから確かめる |
+| aarch64、Raspberry Pi 4（V3D 4.2、Mesa、Qt 6.8.2、eglfs） | 確認済み（2026-11-28）。地図は描ける。走行中は毎秒約 49 フレームで、地図を画面と同じ 1080×1080 で描くと毎秒 60 フレーム。試験は 30 本中 28 本が通る（[rpi4.md](rpi4.md)） |
+| ARM（Jetson Orin Nano） | 未確認 |
+| X11（`xcb`） | 未確認。Phase 0 で OpenGL ES のコンテキストを作れることだけ確かめた |
+| ウィンドウなし（`offscreen`） | 確認済み。自動試験はこの形で動く |
+
+## 6. 限界
+
+- 「確認済み」は、挙げた試験と目視の範囲である。
+  WebGL の適合性試験や、Mapbox GL JS のレンダリング試験の全件は通していない。
+- 4.1 の表は、名前があるかどうかを調べた結果である。
+  名前があっても、4.2 のとおり一部だけを実装したものがある。
+- アプリケーションが Mapbox GL JS のプラグインやほかのライブラリを読み込む場合、それらが使う API は調べていない。

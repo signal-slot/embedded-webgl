@@ -1,0 +1,23 @@
+{
+  "version": 8,
+  "glyphs": "http://localhost/unused/{fontstack}/{range}.pbf",
+  "sources": {
+    "shapes": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {"type": "Feature", "properties": {"name": "東京駅"}, "geometry": {"type": "Point", "coordinates": [139.767, 35.681]}},
+          {"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[139.76, 35.675], [139.767, 35.681], [139.775, 35.684]]}},
+          {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [[[139.762, 35.683], [139.766, 35.683], [139.766, 35.686], [139.762, 35.686], [139.762, 35.683]]]}}
+        ]
+      }
+    }
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#e8e8e8"}},
+    {"id": "area", "type": "fill", "source": "shapes", "filter": ["==", ["geometry-type"], "Polygon"], "paint": {"fill-color": "#88aacc"}},
+    {"id": "route", "type": "line", "source": "shapes", "filter": ["==", ["geometry-type"], "LineString"], "paint": {"line-color": "#cc4444", "line-width": 4}},
+    {"id": "label", "type": "symbol", "source": "shapes", "filter": ["==", ["geometry-type"], "Point"], "layout": {"text-field": ["get", "name"], "text-size": 16}}
+  ]
+}

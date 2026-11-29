@@ -1,0 +1,17 @@
+[   187.8 ms] startup engine 26.4 ms, Web APIs 161.2 ms
+[log] result load_ms 3180
+[log] result first_idle_ms 3294
+[log] result first_idle_since_process_start_ms 3930
+[log] result renderer Mesa Intel(R) Arc(tm) Graphics (MTL); WebGL 2.0 (OpenGL ES 3.2 Mesa 26.3.1)
+[log] result drawing_buffer 800x600, devicePixelRatio 1
+[log] result user_agent qt-mapbox-gl-js
+[log] result memory_after_load {"processes":1,"rssKb":423768,"pssKb":359191,"cpuMs":7727,"heapUsed":50993160,"heapTotal":72273920,"external":9296997}
+[log] result pan-out_ms 5520
+[log] result pan-back_ms 5544
+[log] result zoom-in_ms 5217
+[log] result zoom-out_ms 4456
+[log] result turn_ms 6278
+[log] result turn-back_ms 5394
+[log] result memory_after_tour {"processes":1,"rssKb":627924,"pssKb":553488,"cpuMs":47733,"heapUsed":72621584,"heapTotal":121032704,"external":15125193}
+[log] result errors 0
+[ 36925.5 ms] memory  at the end: heap 71.7 MB used of 115.4 MB, 14.4 MB outside the heap

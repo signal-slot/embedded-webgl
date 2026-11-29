@@ -1,0 +1,242 @@
+// The JavaScript engine as the rest of the runtime sees it.
+//
+// Web API code is written against this interface and never includes an
+// engine's own headers, so that the engine can be replaced (docs/architecture.md,
+// 4.1).  The interface is deliberately small and grows with the Web APIs that
+// need it.  Calls that happen thousands of times per frame (WebGL) will get a
+// dedicated binding path instead of going through Value.
+//
+// An Engine and every Value made from it belong to the thread that created the
+// Engine.
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mbrt {
+
+class Engine;
+struct JsError;
+
+// The type of a native object that a JavaScript object carries (Engine::wrap).
+// One static instance per type; it is compared by address.
+struct NativeType {
+    const char *name;
+    // Whether a structured clone may carry the object to another engine.  The
+    // clone shares the native object, so the object must not change once it
+    // is wrapped and must be usable from any thread.
+    bool cloneable = false;
+};
+
+// A strong reference to a JavaScript value.  Copies refer to the same value.
+// A default-constructed Value is `undefined`.
+class Value {
+public:
+    Value();
+    ~Value();
+    Value(const Value &);
+    Value(Value &&) noexcept;
+    Value &operator=(const Value &);
+    Value &operator=(Value &&) noexcept;
+
+    bool isUndefined() const;
+    bool isNull() const;
+    bool isNullish() const { return isUndefined() || isNull(); }
+    bool isBoolean() const;
+    bool isNumber() const;
+    bool isString() const;
+    bool isObject() const;
+    bool isFunction() const;
+
+    bool toBoolean() const;
+    double toNumber() const;      // NaN when the conversion throws
+    std::string toString() const; // UTF-8; empty when the conversion throws
+
+    Value get(std::string_view key) const;
+    void set(std::string_view key, const Value &value) const;
+
+    // Calls this value as a function.
+    std::expected<Value, JsError> call(const Value &thisValue, std::span<const Value> args = {}) const;
+
+    // The bytes behind an ArrayBuffer or an ArrayBuffer view, without copying.
+    // Empty for any other value.  Valid until the buffer is detached or collected.
+    std::span<uint8_t> bytes() const;
+
+    // The native object of a value made by Engine::wrap with this type; null
+    // for anything else, and after releaseNative().
+    std::shared_ptr<void> native(const NativeType &type) const;
+    template <typename T> std::shared_ptr<T> native(const NativeType &type) const { return std::static_pointer_cast<T>(native(type)); }
+    // Lets go of the native object now instead of when the value is collected.
+    void releaseNative() const;
+
+    struct Impl;
+    explicit Value(std::shared_ptr<Impl> impl);
+    const std::shared_ptr<Impl> &impl() const { return m_impl; }
+
+private:
+    std::shared_ptr<Impl> m_impl;
+};
+
+// A JavaScript exception as reported to the host.
+struct JsError {
+    std::string message; // "TypeError: x is not a function"
+    std::string stack;   // may be empty
+    // The value that was thrown, when the error comes from running script.
+    // Like every Value it must stay on the engine's thread: drop it before
+    // the error is handed to another thread.
+    Value exception;
+};
+
+// A value in the form it travels between engines: the result of the HTML
+// structured clone algorithm, together with the memory of the ArrayBuffers
+// that were transferred.  It belongs to no engine and may cross threads.  It
+// can be turned back into a value once.
+class SerializedValue {
+public:
+    virtual ~SerializedValue() = default;
+};
+
+// What a native function receives.
+class CallInfo {
+public:
+    CallInfo(Engine &engine, Value thisValue, std::span<const Value> args)
+        : engine(engine), thisValue(std::move(thisValue)), args(args)
+    {
+    }
+
+    Engine &engine;
+    Value thisValue;
+    std::span<const Value> args;
+
+    // `undefined` when the argument is missing.
+    Value arg(size_t index) const { return index < args.size() ? args[index] : Value(); }
+
+    // Makes the call throw when the native function returns.
+    void throwTypeError(std::string_view message);
+    void throwRangeError(std::string_view message);
+    void throwError(std::string_view message);
+
+    bool threw() const { return m_threw; }
+
+private:
+    bool m_threw = false;
+};
+
+using NativeFunction = std::function<Value(CallInfo &)>;
+
+struct EngineOptions {
+    // File with the ICU data that Intl needs (V8: icudtl.dat).
+    std::string icuDataFile;
+
+    // Runs a task on the engine's thread after `delayMs` milliseconds.  The
+    // engine calls this from any thread, for work of its own that must finish
+    // on the engine's thread (for example, the result of compiling
+    // WebAssembly on a background thread).  Required.
+    std::function<void(std::function<void()> task, double delayMs)> post;
+
+    // Flags for the engine itself, in its own syntax (V8: "--perf-basic-prof
+    // --max-semi-space-size=1").  They apply to the whole process and only
+    // the first engine's are used.  For measurements and tuning.
+    std::string flags;
+
+    // Samples where the engine's thread spends its time, from the creation of
+    // the engine until Engine::stopCpuProfile().
+    bool cpuProfile = false;
+};
+
+// The memory of an engine, in bytes.
+struct MemoryUsage {
+    size_t heapUsed = 0;  // live JavaScript objects
+    size_t heapTotal = 0; // reserved for the JavaScript heap
+    size_t external = 0;  // outside the heap but kept alive by it: ArrayBuffers, images
+    size_t malloced = 0;  // allocated by the engine for itself, outside the heap
+};
+
+class Engine {
+public:
+    static std::unique_ptr<Engine> create(const EngineOptions &options);
+    ~Engine();
+
+    std::string version() const;
+
+    // Evaluates a classic script.
+    std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name);
+
+    // Runs the microtask queue until it is empty.  The host calls this after
+    // every task; the engine never runs microtasks on its own.
+    void runMicrotasks();
+
+    Value global();
+    Value undefined();
+    Value null();
+    Value boolean(bool value);
+    Value number(double value);
+    Value string(std::string_view utf8);
+    Value object();
+    Value function(std::string_view name, NativeFunction function);
+
+    // An object that carries `native`.  The native object is released when the
+    // object is collected, and at the latest with the engine.  `bytes` tells
+    // the garbage collector how much memory the native object holds.
+    Value wrap(std::shared_ptr<void> native, const NativeType &type, size_t bytes = 0);
+
+    // An object that script code marks as its own kind of host object (for
+    // example ImageData): a structured clone hands it to the hooks below
+    // instead of copying its properties.
+    Value scriptHostObject();
+
+    // How structured clone treats host objects.
+    //   write(object) -> a value that can be cloned; called for a script host object.
+    //   read(object, value, typeName) makes `object`, which the receiver
+    //   already has, what it stands for.  For a script host object `value` is
+    //   what write() returned and typeName is undefined; for a wrapped native
+    //   object of a cloneable type `value` is undefined and typeName is
+    //   NativeType::name.  It runs after the whole value has been read.
+    void setCloneHooks(const Value &write, const Value &read);
+
+    // Structured clone, first half.  The ArrayBuffers in `transfer` are moved
+    // rather than copied: they are detached here and their memory arrives with
+    // the result.  A wrapped native object of a cloneable type in `transfer`
+    // loses its native object here.  Fails with a DataCloneError for values
+    // that cannot be cloned.
+    std::expected<std::shared_ptr<SerializedValue>, JsError> serialize(const Value &value, std::span<const Value> transfer = {});
+
+    // Structured clone, second half: a value in this engine.
+    std::expected<Value, JsError> deserialize(SerializedValue &serialized);
+
+    // Ends the profile that EngineOptions::cpuProfile began and returns it in
+    // the .cpuprofile format (JSON) that Chrome DevTools and other tools
+    // load.  Empty when no profile is running.
+    std::string stopCpuProfile();
+
+    MemoryUsage memoryUsage() const;
+
+    // Stops JavaScript that is running in this engine, from any thread.  The
+    // running script ends with an exception that it cannot catch.
+    void terminate();
+
+    // An ArrayBuffer over memory the host owns, without copying.  `release`
+    // runs when the engine no longer needs the memory, on any thread.
+    Value arrayBuffer(void *data, size_t size, std::function<void()> release);
+
+    // Called for an exception that nothing caught: a rejected promise without
+    // a handler.
+    std::function<void(const JsError &)> onUnhandledRejection;
+
+    struct Private;
+    Private *d() const { return m_d.get(); }
+
+private:
+    Engine();
+    std::unique_ptr<Private> m_d;
+};
+
+} // namespace mbrt

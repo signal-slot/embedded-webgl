@@ -1,0 +1,11 @@
+{
+  "name": "gl-capture",
+  "private": true,
+  "type": "module",
+  "description": "Records the WebGL 2 call stream of unmodified Mapbox GL JS in Chrome (measurement only)",
+  "dependencies": {
+    "playwright-core": "^1.64.1",
+    "pngjs": "^7.0.0",
+    "pixelmatch": "^7.2.0"
+  }
+}

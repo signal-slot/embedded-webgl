@@ -1,0 +1,18 @@
+[ 12523.8 ms] [log] result load_ms 11031
+[ 12720.5 ms] [log] result first_idle_ms 11228
+[ 12720.6 ms] [log] result first_idle_since_process_start_ms 12720
+[ 12722.9 ms] [log] result renderer ANGLE (Intel, Mesa Intel(R) Arc(tm) Graphics (MTL), OpenGL ES 3.2); WebGL 2.0 (OpenGL ES 3.0 Chromium)
+[ 12722.9 ms] [log] result drawing_buffer 800x600, devicePixelRatio 1
+[ 12722.9 ms] [log] result user_agent Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) QtWebEngine/6.11.3 Chrome/140.0.0.0 Safari/537.36
+[ 12849.9 ms] memory  {"processes":5,"rssKb":1098460,"pssKb":886235,"cpuMs":36930}
+[ 12850.2 ms] [log] result memory_after_load (see the host line that follows)
+[ 30378.6 ms] [log] result pan-out_ms 17353
+[ 40168.8 ms] [log] result pan-back_ms 9791
+[ 47080.1 ms] [log] result zoom-in_ms 6911
+[ 53799.0 ms] [log] result zoom-out_ms 6719
+[ 63076.0 ms] [log] result turn_ms 9277
+[ 72970.2 ms] [log] result turn-back_ms 9894
+[ 73076.1 ms] memory  {"processes":5,"rssKb":1285616,"pssKb":1081747,"cpuMs":192260}
+[ 73076.3 ms] [log] result memory_after_tour (see the host line that follows)
+[ 73076.3 ms] [log] result errors 0
+[ 73172.5 ms] memory  {"processes":5,"rssKb":1265596,"pssKb":1070114,"cpuMs":192380}

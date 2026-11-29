@@ -1,0 +1,269 @@
+{
+  "style": "mapbox://styles/mapbox/streets-v12",
+  "viewport": {
+    "width": 800,
+    "height": 600,
+    "deviceScaleFactor": 1
+  },
+  "info": {
+    "mapboxVersion": "3.35.0",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "glVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "contextAttributes": {
+      "alpha": true,
+      "antialias": false,
+      "depth": true,
+      "desynchronized": false,
+      "failIfMajorPerformanceCaveat": false,
+      "powerPreference": "default",
+      "premultipliedAlpha": true,
+      "preserveDrawingBuffer": false,
+      "stencil": true,
+      "xrCompatible": false
+    },
+    "errors": [],
+    "styleName": "Mapbox Streets",
+    "layers": 134,
+    "sources": [
+      "vector"
+    ]
+  },
+  "workers": 2,
+  "phaseDurationsMs": {
+    "init": 2212,
+    "idle": 15585,
+    "pan": 9727,
+    "zoom": 11820,
+    "rotate": 20333,
+    "keyboard": 18831,
+    "resize": 13578,
+    "methods": 24148,
+    "remove": 3748
+  },
+  "stats": [
+    {
+      "thread": "main",
+      "phase": "init",
+      "stat": "postMessage.transferredObjects",
+      "value": 676
+    },
+    {
+      "thread": "main",
+      "phase": "init",
+      "stat": "postMessage.transferredBytes",
+      "value": 1370302
+    },
+    {
+      "thread": "main",
+      "phase": "pan",
+      "stat": "postMessage.transferredObjects",
+      "value": 327
+    },
+    {
+      "thread": "main",
+      "phase": "pan",
+      "stat": "postMessage.transferredBytes",
+      "value": 166222
+    },
+    {
+      "thread": "main",
+      "phase": "zoom",
+      "stat": "postMessage.transferredObjects",
+      "value": 1797
+    },
+    {
+      "thread": "main",
+      "phase": "zoom",
+      "stat": "postMessage.transferredBytes",
+      "value": 1551539
+    },
+    {
+      "thread": "main",
+      "phase": "rotate",
+      "stat": "postMessage.transferredObjects",
+      "value": 1100
+    },
+    {
+      "thread": "main",
+      "phase": "rotate",
+      "stat": "postMessage.transferredBytes",
+      "value": 857195
+    },
+    {
+      "thread": "main",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredObjects",
+      "value": 1579
+    },
+    {
+      "thread": "main",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredBytes",
+      "value": 1245440
+    },
+    {
+      "thread": "main",
+      "phase": "methods",
+      "stat": "postMessage.transferredObjects",
+      "value": 1550
+    },
+    {
+      "thread": "main",
+      "phase": "methods",
+      "stat": "postMessage.transferredBytes",
+      "value": 730102
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "script",
+      "stat": "postMessage.transferredObjects",
+      "value": 762
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "script",
+      "stat": "postMessage.transferredBytes",
+      "value": 3320519
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "pan",
+      "stat": "postMessage.transferredObjects",
+      "value": 336
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "pan",
+      "stat": "postMessage.transferredBytes",
+      "value": 1336431
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "zoom",
+      "stat": "postMessage.transferredObjects",
+      "value": 1618
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "zoom",
+      "stat": "postMessage.transferredBytes",
+      "value": 7485766
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "rotate",
+      "stat": "postMessage.transferredObjects",
+      "value": 1043
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "rotate",
+      "stat": "postMessage.transferredBytes",
+      "value": 5419644
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredObjects",
+      "value": 1268
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredBytes",
+      "value": 16344786
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "methods",
+      "stat": "postMessage.transferredObjects",
+      "value": 1460
+    },
+    {
+      "thread": "worker-zeh6it",
+      "phase": "methods",
+      "stat": "postMessage.transferredBytes",
+      "value": 23544583
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "script",
+      "stat": "postMessage.transferredObjects",
+      "value": 788
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "script",
+      "stat": "postMessage.transferredBytes",
+      "value": 3563408
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "pan",
+      "stat": "postMessage.transferredObjects",
+      "value": 353
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "pan",
+      "stat": "postMessage.transferredBytes",
+      "value": 1274668
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "zoom",
+      "stat": "postMessage.transferredObjects",
+      "value": 1062
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "zoom",
+      "stat": "postMessage.transferredBytes",
+      "value": 5067188
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "rotate",
+      "stat": "postMessage.transferredObjects",
+      "value": 897
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "rotate",
+      "stat": "postMessage.transferredBytes",
+      "value": 4994521
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredObjects",
+      "value": 1439
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "keyboard",
+      "stat": "postMessage.transferredBytes",
+      "value": 18115610
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "methods",
+      "stat": "postMessage.transferredObjects",
+      "value": 1393
+    },
+    {
+      "thread": "worker-s5ph9j",
+      "phase": "methods",
+      "stat": "postMessage.transferredBytes",
+      "value": 22078881
+    }
+  ],
+  "console": [
+    "warning: [.WebGL-0x19a4001a2c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "warning: [.WebGL-0x19a4001a2c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "warning: [.WebGL-0x19a4001a2c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "warning: [.WebGL-0x19a4001a2c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ]
+}

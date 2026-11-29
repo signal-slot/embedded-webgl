@@ -1,0 +1,10 @@
+{
+  "name": "api-inventory",
+  "private": true,
+  "type": "module",
+  "description": "Browser API inventory of Mapbox GL JS (source-level and bundle-level)",
+  "dependencies": {
+    "acorn": "^8.14.0",
+    "acorn-globals": "^7.0.1"
+  }
+}

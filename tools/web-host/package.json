@@ -1,0 +1,6 @@
+{
+  "name": "web-host",
+  "private": true,
+  "type": "module",
+  "description": "Runs unmodified Mapbox GL JS on Node with stand-in DOM, Canvas and WebGL objects, and records which host members it needs (measurement only)"
+}

@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "name": "runtime test",
+  "sources": {
+    "shapes": {"type": "geojson", "data": "/shapes.geojson", "attribution": "<a href=\"https://example.com/data\">© Example Data</a>"}
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#e8e8e8"}},
+    {"id": "area", "type": "fill", "source": "shapes", "filter": ["==", ["geometry-type"], "Polygon"], "paint": {"fill-color": "#88aacc"}},
+    {"id": "route", "type": "line", "source": "shapes", "filter": ["==", ["geometry-type"], "LineString"], "paint": {"line-color": "#cc4444", "line-width": 4}}
+  ]
+}
