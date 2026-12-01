@@ -416,7 +416,7 @@ void queueResume()
 
 } // namespace
 
-GlQueue::GlQueue() : m_stats(getenv("MBRT_GLQUEUE_STATS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
+GlQueue::GlQueue() : m_stats(getenv("MBRT_GLQUEUE_STATS")), m_errors(getenv("MBRT_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
 
 GlQueue::~GlQueue()
 {
@@ -616,6 +616,21 @@ void GlQueue::execute(Batch &batch)
     while (at < batch.used) {
         auto *r = reinterpret_cast<Record *>(batch.data.get() + at);
         at += r->size;
+        if (m_errors) {
+            // For finding a call the driver refuses and the runtime let
+            // through: slow, and the page no longer sees these errors.
+            static const char *before[4] = {"", "", "", ""};
+            static int shown = 0;
+            const char *what = r->what; // the record may be gone after it ran
+            r->run(r, *this);
+            if (const GLenum code = functions().GetError(); code && shown++ < 100)
+                fprintf(stderr, "glqueue: the driver reports 0x%04x after %s (before it: %s, %s, %s, %s)\n", code, what, before[3], before[2], before[1], before[0]);
+            before[0] = before[1];
+            before[1] = before[2];
+            before[2] = before[3];
+            before[3] = what;
+            continue;
+        }
         if (!m_stats) {
             r->run(r, *this);
             continue;

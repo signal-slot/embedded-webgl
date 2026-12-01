@@ -108,6 +108,8 @@ public:
     std::vector<std::function<std::string()>> memoryReports;
 
     double engineStartMs = 0, webApiStartMs = 0;
+    // Of the Web APIs: the scripts of the runtime that took longest to evaluate, "name ms, ...".
+    std::string webApiScripts;
 
     // The logo and attribution the map asks to be shown changed (overlay.h).
     std::function<void(const struct MapOverlay &)> onOverlayChanged;

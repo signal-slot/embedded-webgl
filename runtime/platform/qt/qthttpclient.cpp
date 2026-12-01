@@ -1,13 +1,19 @@
 #include "platform/qt/qthttpclient.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QNetworkDiskCache>
+#include <QNetworkProxy>
+#include <QNetworkProxyFactory>
+#include <QNetworkProxyQuery>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTimeZone>
@@ -15,6 +21,7 @@
 #include <QUrlQuery>
 
 #include <atomic>
+#include <mutex>
 
 namespace mbrt {
 
@@ -160,6 +167,50 @@ void sweepLater(const QString &directory)
     thread->start(QThread::LowPriority);
 }
 
+// What Qt does once, in the first request of a process: it loads its TLS
+// backend and the certificate authorities of the system and asks the system
+// for its proxy.  Together a tenth of a second on a desktop, during which the
+// thread that sent the request stands still: the map's thread, before its
+// first frame.  Here another thread does it, while the engine starts and the
+// map's script is compiled; a request that comes before it is through waits
+// for it as it would have waited by itself.
+//
+// The thread must be through before the process takes Qt and OpenSSL down: a
+// run that ends at once would otherwise crash or hang in its exit.  The
+// application's end waits for it, and so does the end of the process when
+// there is no application object left to say so.
+struct NetworkStart {
+    std::mutex mutex;
+    QThread *thread = nullptr;
+    void finish()
+    {
+        std::lock_guard lock(mutex);
+        if (!thread)
+            return;
+        thread->wait();
+        delete thread;
+        thread = nullptr;
+    }
+    ~NetworkStart() { finish(); }
+};
+NetworkStart networkStart;
+
+void prepareNetworkOnce()
+{
+    static std::atomic<bool> started{false};
+    if (started.exchange(true))
+        return;
+    std::lock_guard lock(networkStart.mutex);
+    networkStart.thread = QThread::create([] {
+        if (QSslSocket::supportsSsl())
+            (void)QSslConfiguration::defaultConfiguration().caCertificates();
+        (void)QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(QUrl(QStringLiteral("https://api.mapbox.com/"))));
+    });
+    networkStart.thread->setObjectName(QStringLiteral("network start"));
+    networkStart.thread->start();
+    qAddPostRoutine([] { networkStart.finish(); });
+}
+
 QString cacheDirectory()
 {
     const QString choice = qEnvironmentVariable("MBRT_HTTP_CACHE");
@@ -175,6 +226,7 @@ QString cacheDirectory()
 
 QtHttpClient::QtHttpClient(QObject *parent) : QObject(parent)
 {
+    prepareNetworkOnce();
     // Follow redirects, but never from https to http.
     m_manager.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     if (const QString directory = cacheDirectory(); !directory.isEmpty()) {

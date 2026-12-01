@@ -136,6 +136,8 @@
         COMPRESSED_SIGNED_RG11_EAC: 0x9273, COMPRESSED_RGB8_ETC2: 0x9274, COMPRESSED_SRGB8_ETC2: 0x9275, COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9276, COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9277,
         COMPRESSED_RGBA8_ETC2_EAC: 0x9278, COMPRESSED_SRGB8_ALPHA8_ETC2_EAC: 0x9279, TEXTURE_IMMUTABLE_FORMAT: 0x912F, MAX_ELEMENT_INDEX: 0x8D6B, NUM_SAMPLE_COUNTS: 0x9380,
         TEXTURE_IMMUTABLE_LEVELS: 0x82DF, UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241, CONTEXT_LOST_WEBGL: 0x9242, UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
+        // In the header with a suffix for their type (0xFFFFFFFFu, 0xFFFFFFFFFFFFFFFFull): not taken over with the rest.
+        INVALID_INDEX: 0xFFFFFFFF, TIMEOUT_IGNORED: -1,
         BROWSER_DEFAULT_WEBGL: 0x9244, MAX_CLIENT_WAIT_TIMEOUT_WEBGL: 0x9247
     };
     class WebGL2RenderingContext {
@@ -143,7 +145,22 @@
     }
     const descriptors = {};
     for (const name of Object.keys(constants)) descriptors[name] = {value: constants[name], enumerable: true, writable: false, configurable: false};
+    // Six hundred properties added one by one give the object six hundred
+    // layouts, one after the other: 25 to 40 ms on a desktop for the two
+    // objects, in every global scope.  An object that has lost a property
+    // which was not its newest keeps its properties in a table instead, and
+    // adding to a table is cheap.  The constructor gets one layout again at
+    // the end; the prototype gets its own from V8 when a context is first
+    // used (it has the methods by then: js/35-webgl.js).  The constructor
+    // comes first: with its prototype in a table, defining on the
+    // constructor takes longer than it ever did (50 to 90 ms).
+    const table = (object) => { object.mbrtTable = 0; object.mbrtTable2 = 0; delete object.mbrtTable; delete object.mbrtTable2; };
+    // What V8 does to an object that becomes a prototype: one layout with all its properties.
+    const fastProperties = (object) => { function F() {} F.prototype = object; new F(); new F(); return object; };
+    table(WebGL2RenderingContext);
     Object.defineProperties(WebGL2RenderingContext, descriptors);
+    fastProperties(WebGL2RenderingContext);
+    table(WebGL2RenderingContext.prototype);
     Object.defineProperties(WebGL2RenderingContext.prototype, descriptors);
     globalThis.WebGL2RenderingContext = WebGL2RenderingContext;
     internal.WebGL2RenderingContext = WebGL2RenderingContext;

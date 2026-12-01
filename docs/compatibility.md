@@ -19,7 +19,9 @@ SoW の Phase 1 受入基準「既知の未対応 API と未対応機能を文�
 - Streets と Standard（3D）の描画は、Qt WebEngine の描画と画素で比べて一致した（[performance.md](performance.md)）。
 - 地形（ラスタ DEM による標高つきの表示）は、開発機の `mbgl-run` で描けることを確かめた（2026-11-30）。
   それまでは地面が描かれなかった。ランタイムが、WebGL 2 の認める形式 `DEPTH_STENCIL` のレンダーバッファを OpenGL ES にそのまま渡し、拒否されていたためで、直した。
-- ラスタタイル、地球表示は、まだ確かめていない。
+- 地球表示、衛星画像、ヒートマップ、陰影、立体の建物、空、カスタムレイヤーなど 17 種類の地図を、開発機で Chrome の描画と画素で比べた（2026-12-02、3.1 節）。
+  粒子が乱数で動く 3 種類（雨、雪、風）を除いて、差が 32／255 を超える画素は 0.6% 以下だった。ドライバーのエラーは、どの種類でも出なかった。
+- **`file:` の URL は読めない。** スタイルやタイルを `file:` で指定すると、Mapbox GL JS は `XMLHttpRequest` を使い、ランタイムはこれを実装していないので、地図が読み込まれない（3.4 節）。
 
 ## 2. 確認の水準
 
@@ -47,10 +49,28 @@ Mapbox のスタイルでの確認は、トークンを使って人が実行し�
 | GeoJSON のソース | 確認済み | |
 | Mapbox Standard（3D の建物、影、モデル、色のテーマ） | 確認済み | 人が画像を見て、Qt WebEngine の描画と比べた（[performance.md](performance.md)） |
 | ラスタ DEM、地形 | 確認済み（開発機、`mbgl-run`） | Outdoors v12 に `mapbox-terrain-dem-v1` の地形を足し、富士山を傾き 70 度で描いた。人が画像を見た。標高の問い合わせは、富士山で 3,714 m、御殿場で 457 m を返した。Qt Quick のアイテムでは、別のプロジェクトの機器（Synaptics SL1680、PowerVR）で、ローカルの標高タイルの地形が描けた。Qt WebEngine の描画との比較と、Raspberry Pi 4 では確かめていない |
-| ラスタタイル、地球表示、ヒートマップ | 未確認 | 画像のデコードと浮動小数点のレンダーターゲットは実装済み |
-| 画像のソース、キャンバスのソース | 未確認 | |
+| 地球表示（`projection: 'globe'`、大気） | 確認済み（開発機） | Streets と Satellite Streets。Chrome と比べて、差が 8／255 を超える画素は 0.01% 以下 |
+| ラスタタイル（衛星画像） | 確認済み（開発機） | Satellite、Satellite Streets、Standard Satellite。Chrome との差は 0.06% 以下 |
+| 地形と衛星画像、空のレイヤー | 確認済み（開発機） | Chrome との差は、8／255 を超える画素が 0.18%、32／255 を超える画素は 0 |
+| 陰影（`hillshade`）、ヒートマップ | 確認済み（開発機） | Chrome と一致 |
+| 立体の建物（`fill-extrusion`） | 確認済み（開発機） | Chrome との差は、32／255 を超える画素が 0.18% |
+| 線のグラデーション、破線、塗りの模様、クラスター | 確認済み（開発機） | Chrome と一致 |
+| カスタムレイヤー（`type: 'custom'`） | 確認済み（開発機） | アプリケーションが WebGL で直接描く三角形。Chrome と一致 |
+| キャンバスのソース | 確認済み（開発機） | Chrome との差は 0.75%（キャンバスに描いた文字の書体の違い） |
+| メルカトル以外の投影法（`equalEarth`） | 確認済み（開発機） | Chrome と一致。地図のない部分は透明になる |
+| Standard の光の設定（夕方）、雨、雪 | 確認済み（開発機） | 夕方は、Chrome との差が 32／255 を超える画素で 0.57%。雨と雪は粒子が乱数で動くので、画像を人が見比べた |
+| 粒子の表示（`raster-particle`、風） | 確認済み（開発機） | 粒子が乱数で動くので、画像を人が見比べた |
+| 画像のソース | 未確認 | |
 | 動画のソース | 未対応 | `HTMLVideoElement` は型だけがある |
 | `map.getCanvas().toDataURL()`、`toBlob()` | 未対応 | 画像は表示側から取る（`QtGlSurface::grab()`） |
+
+3.1 節で「開発機」とある行は、`tools/perf/features.js` を `mbgl-run`（画面なし、900×650）と Chrome 158（`tools/perf/chrome-run.mjs`）で動かし、`tools/perf/compare-images.py` で比べた結果である。
+ランタイムの側では `MBRT_GLQUEUE_ERRORS` を付けて、ドライバーが拒否した呼び出しがないことも確かめた（[glthread.md](glthread.md) 4 節）。
+Qt Quick のアイテムと Raspberry Pi 4 では、これらの種類を確かめていない。
+
+WebGL 2 の定数は、Chrome の 553 個と名前も値も一致する（`tests/runtime/webgl/constants.js`）。
+2026-12-02 までは `INVALID_INDEX` と `TIMEOUT_IGNORED` が抜けていた。Mapbox GL JS は、プログラムにユニフォームのブロックがあるかを `INVALID_INDEX` と比べて判定するので、ないブロックをあるものとして扱っていた。描画への影響は見つかっていない。
+WebGL 2 の関数は、Chrome の 226 個のうち 145 個を実装している。残りの 81 個は Mapbox GL JS 3.35.0 が呼ばないもので、時間のクエリの 5 個だけは、拡張（`EXT_disjoint_timer_query_webgl2`）があるときに呼ぶ。ランタイムはこの拡張を出していない。
 
 ### 3.2 操作
 
@@ -90,6 +110,11 @@ Mapbox のスタイルでの確認は、トークンを使って人が実行し�
   ランタイムはこれを妨げない。
 - HTTP の応答は、HTTP の決まりに従ってディスクに保存する。使うのは取得から 30 日までである（[quick.md](quick.md) 2 節）。`Cache` API（`caches`）は実装していない。
 - `localStorage` はメモリ上にあり、プロセスが終わると消える。
+- **`file:` の URL は読めない。** `fetch` は `http:`、`https:`、`blob:`、`data:` だけを受け付ける。
+  Mapbox GL JS は、`file:` の URL（と、ページの URL が `file:` のときの相対 URL）を `XMLHttpRequest` で読もうとする。
+  ランタイムにはこれがないので、`XMLHttpRequest is not defined` のエラーになり、地図は読み込まれない（2026-12-02 に確かめた）。
+  機器に置いたスタイルは、今は `data:` の URL で渡す。機器に置いたタイルは、同じ機器の HTTP のサーバーから配る必要がある。
+  `file:` を読めるようにするには、どのディレクトリを読んでよいかをアプリケーションが指定する仕組みが要る（[architecture.md](architecture.md) 4.5 節）。
 
 ## 4. Web API
 

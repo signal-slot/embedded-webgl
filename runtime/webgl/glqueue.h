@@ -131,6 +131,7 @@ private:
     // With MBRT_GLQUEUE_STATS: the waits of run() of the last second, by
     // what waited (count, ms), written to stderr once a second.
     bool m_stats = false;
+    bool m_errors = false; // MBRT_GLQUEUE_ERRORS: ask the driver for an error after every call
     std::map<std::string, std::pair<int, double>> m_waits;
     std::chrono::steady_clock::time_point m_statsSince;
     // The GL thread's side of the statistics; the GL thread only.

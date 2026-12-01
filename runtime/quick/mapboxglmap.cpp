@@ -4,6 +4,7 @@
 #include "input.h"
 #include "platform/allocator.h"
 #include "platform/qt/qtcodecache.h"
+#include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
 #include "platform/qt/qtgraphics.h"
 #include "platform/qt/qthttpclient.h"
@@ -965,6 +966,7 @@ void MapboxGLMap::start()
     // MBGL_V8_FLAGS are flags for V8, as in "--perf-basic-prof".
     setup.options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
     setup.options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
+    mbrt::qtSystemEnvironment(setup.options.environment);
     setup.options.profileDirectory = qEnvironmentVariable("MBGL_PROFILE_DIR").toStdString();
     setup.options.measureWebGL = qEnvironmentVariableIsSet("MBGL_LOG");
     setup.options.environment.url = m_pageUrl.toString().toStdString();

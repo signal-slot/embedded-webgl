@@ -2,8 +2,11 @@
 
 #include "host.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace mbrt {
 
@@ -62,11 +65,20 @@ void installScripts(Host &host)
         return Value();
     }));
     native.set("environment", *engine.evaluate(toJson(host.options().environment), "mbrt:environment"));
+    std::vector<std::pair<double, std::string>> times;
     for (int i = 0; i < embeddedScriptCount; ++i) {
         const EmbeddedScript &script = embeddedScripts[i];
         if (!belongsTo(host.options().kind, script.name))
             continue;
+        const double start = host.loop().now();
         runInternal(host, std::string("mbrt:") + script.name, script.source, native);
+        times.emplace_back(host.loop().now() - start, script.name);
+    }
+    std::sort(times.rbegin(), times.rend());
+    for (size_t i = 0; i < times.size() && i < 6; ++i) {
+        char text[96];
+        snprintf(text, sizeof text, "%s%s %.1f", i ? ", " : "", times[i].second.c_str(), times[i].first);
+        host.webApiScripts += text;
     }
 }
 

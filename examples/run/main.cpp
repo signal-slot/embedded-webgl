@@ -28,6 +28,7 @@
 #include "host.h"
 #include "platform/allocator.h"
 #include "platform/qt/qtcodecache.h"
+#include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
 #include "platform/qt/qtglsurface.h"
 #include "platform/qt/qtgraphics.h"
@@ -112,6 +113,7 @@ int main(int argc, char **argv)
     // MBGL_V8_FLAGS are flags for V8, as for the Qt Quick item.
     options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
     options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
+    mbrt::qtSystemEnvironment(options.environment);
     // --worker gives the scripts the global scope of a worker instead of a window.
     if (!pageUrl.isEmpty())
         options.environment.url = pageUrl.toStdString();
@@ -173,7 +175,7 @@ int main(int argc, char **argv)
         };
         char text[96];
         snprintf(text, sizeof text, "engine %.1f ms, Web APIs %.1f ms", host.engineStartMs, host.webApiStartMs);
-        host.log("startup", text);
+        host.log("startup", std::string(text) + " (scripts: " + host.webApiScripts + ")");
         // The window's memory every ten seconds, as its workers report theirs.
         if (wanted.contains(QStringLiteral("all")) || wanted.contains(QStringLiteral("memory")))
             host.logMemory("at the start", 10000);

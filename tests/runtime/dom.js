@@ -5,7 +5,11 @@ test('the document and the window', () => {
     assertEqual([document.documentElement.tagName, document.body.tagName, document.body.parentNode === document.documentElement], ['HTML', 'BODY', true]);
     assertEqual([location.href, location.protocol, location.host, document.visibilityState], ['http://localhost/', 'http:', 'localhost', 'visible']);
     assert('onfullscreenchange' in document, 'onfullscreenchange');
-    assertEqual([typeof navigator.userAgent, navigator.language, devicePixelRatio, innerWidth, innerHeight, screen.width], ['string', 'en-US', 1, 800, 600, 800]);
+    assertEqual([typeof navigator.userAgent, devicePixelRatio, innerWidth, innerHeight, screen.width], ['string', 1, 800, 600, 800]);
+    // The languages of the system that runs the test, as a browser gives them: without a script, most preferred first.
+    assert(/^[a-z]{2,3}(-[A-Z]{2}|-[0-9]{3})?$/.test(navigator.language), `navigator.language is ${navigator.language}`);
+    assertEqual(navigator.languages[0], navigator.language);
+    assert(navigator.hardwareConcurrency >= 1 && Number.isInteger(navigator.hardwareConcurrency), 'hardwareConcurrency');
     assertEqual(matchMedia('(prefers-reduced-motion: reduce)').matches, false);
 });
 
