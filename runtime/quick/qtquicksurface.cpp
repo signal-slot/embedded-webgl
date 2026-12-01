@@ -135,6 +135,8 @@ void QtQuickSurface::destroyGlContext()
     if (!m_context)
         return;
     m_queue->run([this] {
+        if (m_context->makeCurrent(m_offscreen))
+            m_queue->deleteNames();
         m_context->doneCurrent();
         m_context.reset();
     });

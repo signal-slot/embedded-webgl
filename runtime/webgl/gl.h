@@ -176,6 +176,9 @@ struct Gl {
     // docs/glthread.md): true once that thread has refused a call, and the
     // context is to be lost.  Null for the driver's own functions.
     bool (*queueFailed)() = nullptr;
+    // Makes that thread run calls again.  For what ends a context whose
+    // thread has failed: its objects are still to be deleted.
+    void (*queueResume)() = nullptr;
 
     // Fills the table.  Returns the name of the first function that is
     // missing, or null when all were found.
@@ -189,6 +192,7 @@ struct Gl {
         MBRT_GL_FUNCTIONS(X)
 #undef X
         queueFailed = reinterpret_cast<bool (*)()>(resolve("mbrtQueueFailed"));
+        queueResume = reinterpret_cast<void (*)()>(resolve("mbrtQueueResume"));
         return nullptr;
     }
 };

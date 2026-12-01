@@ -50,6 +50,11 @@ public:
     // The driver's functions.  On the GL thread, with the context current.
     void setFunctions(const Gl &functions);
     const Gl &functions() const { return m_gl; }
+    // Deletes the names made ahead that nothing took.  On the GL thread with
+    // the context current, in a task the calling thread waits for (run()).
+    // The end of the context would not do it when the context shares its
+    // objects with another one that stays.
+    void deleteNames();
     // Forgets the names made ahead: the context they belong to is gone.
     void reset();
 

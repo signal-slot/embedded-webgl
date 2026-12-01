@@ -30,6 +30,7 @@ struct HttpResponse {
     std::string statusText;
     std::string url; // after redirects
     bool redirected = false;
+    bool cached = false; // answered from what the client had stored, without the network
     std::vector<std::pair<std::string, std::string>> headers;
     // The decoded body.  Shared so that it can back an ArrayBuffer without a copy.
     std::shared_ptr<std::string> body;

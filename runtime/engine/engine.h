@@ -147,6 +147,12 @@ struct EngineOptions {
     // the first engine's are used.  For measurements and tuning.
     std::string flags;
 
+    // A directory of the user's own where the engine keeps what it made of
+    // the scripts it compiled, and reads it again at the next start instead
+    // of compiling them.  Empty: nothing is kept, not in the process either.
+    // The files are read as trusted.
+    std::string codeCacheDirectory;
+
     // Samples where the engine's thread spends its time, from the creation of
     // the engine until Engine::stopCpuProfile().
     bool cpuProfile = false;

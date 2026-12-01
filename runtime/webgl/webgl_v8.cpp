@@ -286,6 +286,7 @@ struct Context : NativeObject {
     void markDirty();
     void present();
     void lose();
+    void releaseNative();
     void collectGarbage();
     void destroyNative(uint32_t kind, GLuint name, GLsync sync);
     void inspect(Program *program);
@@ -388,6 +389,8 @@ Module::~Module()
     *alive = false;
     if (context) {
         const bool hadContext = !context->lost;
+        if (hadContext)
+            context->releaseNative();
         delete context;
         if (hadContext)
             surface.destroyGlContext();
@@ -586,12 +589,37 @@ void Context::collectGarbage()
 
 // The context is gone for the page: every call becomes a no-op and every
 // object is invalid.  The OpenGL context goes away with all its objects.
+// Deletes what the context has in the driver.  The end of the OpenGL context
+// is not enough: a surface may make it share its objects with another context
+// that stays (the one that shows the map), and every buffer, texture, program,
+// shader and renderbuffer that is not deleted by its name then stays as well.
+void Context::releaseNative()
+{
+    // A GL thread that refused a call runs none after it.
+    if (gl.queueResume && gl.queueFailed())
+        gl.queueResume();
+    for (const Object *object : objects) {
+        if (!object->deleted && (object->name || object->kind == KindSync))
+            destroyNative(object->kind, object->name, object->kind == KindSync ? static_cast<const Sync *>(object)->sync : nullptr);
+    }
+    for (const Garbage &entry : garbage)
+        destroyNative(entry.kind, entry.name, entry.sync);
+    garbage.clear();
+    if (fbo)
+        gl.DeleteFramebuffers(1, &fbo);
+    if (depthStencil)
+        gl.DeleteRenderbuffers(1, &depthStencil);
+    if (ownColor)
+        gl.DeleteTextures(1, &ownColor);
+}
+
 void Context::lose()
 {
     if (lost)
         return;
     lost = true;
     m.host.log("webgl", "context lost");
+    releaseNative();
     arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset();
     for (Indexed &binding : uniformBindings)
         binding.buffer.reset();
@@ -889,8 +917,40 @@ DIRECT(texParameteri, TexParameteri(U(a, 0), U(a, 1), I(a, 2)))
 DIRECT(texParameterf, TexParameterf(U(a, 0), U(a, 1), F(a, 2)))
 DIRECT(texStorage2D, TexStorage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4)))
 DIRECT(texStorage3D, TexStorage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5)))
-DIRECT(renderbufferStorage, RenderbufferStorage(U(a, 0), U(a, 1), I(a, 2), I(a, 3)))
-DIRECT(renderbufferStorageMultisample, RenderbufferStorageMultisample(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4)))
+// WebGL 2 keeps DEPTH_STENCIL, the format of WebGL 1 without a size, for
+// renderbuffers (WebGL 2.0, 3.7.5); OpenGL ES 3 has only the sized formats
+// and refuses it.  Mapbox GL JS asks for it for the depth and stencil of the
+// textures it draws the map into for terrain: refused, those framebuffers
+// are incomplete and the ground is not drawn.
+void renderbufferStorageCommon(const Info &a, bool multisample)
+{
+    SELF;
+    const char *function = multisample ? "renderbufferStorageMultisample" : "renderbufferStorage";
+    const int at = multisample ? 1 : 0;
+    const GLenum target = U(a, 0);
+    GLenum format = U(a, 1 + at);
+    const GLint samples = multisample ? I(a, 1) : 0, w = I(a, 2 + at), h = I(a, 3 + at);
+    if (target != GL_RENDERBUFFER)
+        return c->fail(GL_INVALID_ENUM, function, "the target is not RENDERBUFFER");
+    if (!c->renderbuffer)
+        return c->fail(GL_INVALID_OPERATION, function, "no renderbuffer is bound");
+    if (w < 0 || h < 0 || samples < 0 || w > c->maxRenderbufferSize || h > c->maxRenderbufferSize)
+        return c->fail(GL_INVALID_VALUE, function, "a negative or too large size, or a negative number of samples");
+    if (format == GL_DEPTH_STENCIL)
+        format = GL_DEPTH24_STENCIL8;
+    if (multisample)
+        c->gl.RenderbufferStorageMultisample(target, samples, format, w, h);
+    else
+        c->gl.RenderbufferStorage(target, format, w, h);
+}
+METHOD(renderbufferStorage)
+{
+    renderbufferStorageCommon(a, false);
+}
+METHOD(renderbufferStorageMultisample)
+{
+    renderbufferStorageCommon(a, true);
+}
 METHOD(copyTexImage2D)
 {
     SELF;
@@ -2911,6 +2971,22 @@ void installWebGL(Host &host)
 
     auto *m = new Module(host, *host.platform().surface, isolate);
     host.addCleanup([m] { delete m; });
+    host.memoryReports.push_back([m] {
+        size_t buffers = 0, bytes = 0, copies = 0;
+        if (m->context && !m->context->lost) {
+            for (const Object *object : m->context->objects) {
+                if (object->kind != KindBuffer || object->deleted)
+                    continue;
+                const Buffer *buffer = static_cast<const Buffer *>(object);
+                ++buffers;
+                bytes += buffer->size;
+                copies += buffer->shadow.capacity();
+            }
+        }
+        char text[128];
+        snprintf(text, sizeof text, "WebGL: %zu buffers of %.1f MB, %.1f MB of them copied in the runtime", buffers, bytes / 1048576.0, copies / 1048576.0);
+        return std::string(text);
+    });
     // A frame ends: what the page drew is shown.
     host.frameEndHooks.push_back([m] {
         if (m->context) {

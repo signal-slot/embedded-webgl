@@ -49,6 +49,20 @@ QRectF inCorner(const QRectF &area, const QSizeF &size, MapOverlay::Corner corne
 QtMapOverlay::QtMapOverlay() = default;
 QtMapOverlay::~QtMapOverlay() = default;
 
+bool QtMapOverlay::setModel(const MapOverlay &model)
+{
+    m_model = model;
+    // Whether an item is a link shows; where it leads does not.
+    MapOverlay look = model;
+    look.logo.href.clear();
+    for (auto &item : look.attribution.items)
+        item.href = item.href.empty() ? "" : "#";
+    if (look == m_look)
+        return false;
+    m_look = std::move(look);
+    return true;
+}
+
 bool QtMapOverlay::setStyleSheet(const QByteArray &css)
 {
     m_logo.reset();

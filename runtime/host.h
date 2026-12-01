@@ -104,6 +104,8 @@ public:
     // Writes the memory of the engine to the log, now and then every
     // `intervalMs` milliseconds (not again when that is 0).
     void logMemory(const char *when, double intervalMs = 0);
+    // What else holds memory for this host, each in a few words for that log.
+    std::vector<std::function<std::string()>> memoryReports;
 
     double engineStartMs = 0, webApiStartMs = 0;
 

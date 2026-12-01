@@ -295,7 +295,11 @@ test('drawImage from another canvas, with alpha, scaling and destination-in', ()
     assertEqual([pixel(ctx, 2, 5), pixel(ctx, 7, 5)], [[255, 0, 0, 255], [0, 0, 0, 0]]);
     ctx.globalAlpha = 0.5;
     ctx.drawImage(source.canvas, 20, 20);
-    near(pixel(ctx, 22, 25), [255, 0, 0, 128], 1);
+    // Half of 255 is 127.5.  Qt draws an image with an opacity a little
+    // differently from one build to another: 127 on x86-64 (Qt 6.11), 126
+    // on a Raspberry Pi 4 (Qt 6.8, Arm), where a rectangle filled with the
+    // same alpha is 127 on both.
+    near(pixel(ctx, 22, 25), [255, 0, 0, 127.5], 1.5);
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(source.canvas, 0, 0, 5, 10, 0, 20, 20, 20); // the red half, four times as wide

@@ -83,9 +83,12 @@ test('a worker has timers, fetch and WebAssembly of its own', async () => {
 });
 
 test('two workers run at the same time', async () => {
-    const busy = () => { self.onmessage = () => { const end = performance.now() + 150; while (performance.now() < end); self.postMessage('done'); }; };
+    const busy = () => {
+        self.onmessage = () => { const end = performance.now() + 150; while (performance.now() < end); self.postMessage('done'); };
+        self.postMessage('loaded');
+    };
     const a = spawn(busy), b = spawn(busy);
-    await Promise.all([new Promise((r) => setTimeout(r, 100))]); // let both scripts load
+    await Promise.all([next(a), next(b)]); // both scripts have loaded, however busy the machine is
     const started = performance.now();
     a.postMessage(0);
     b.postMessage(0);

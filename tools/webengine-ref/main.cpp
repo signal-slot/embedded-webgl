@@ -135,7 +135,7 @@ int main(int argc, char **argv)
     }
 
     QJsonObject env;
-    for (const char *name : {"MAPBOX_ACCESS_TOKEN", "MAPBOX_STYLE", "TOUR_ZOOM", "TOUR_PITCH"}) {
+    for (const char *name : {"MAPBOX_ACCESS_TOKEN", "MAPBOX_STYLE", "TOUR_ZOOM", "TOUR_PITCH", "DRIVE_SECONDS", "DRIVE_ZOOM"}) {
         if (qEnvironmentVariableIsSet(name))
             env[QLatin1String(name)] = qEnvironmentVariable(name);
     }

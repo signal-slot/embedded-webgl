@@ -301,6 +301,44 @@ test('rendering into a texture through a framebuffer object', () => {
     noError();
 });
 
+// WebGL 2 keeps DEPTH_STENCIL, the format of WebGL 1 that has no size, for
+// renderbuffers; OpenGL ES 3 has only the sized ones.  Mapbox GL JS asks for
+// it where it draws the map onto terrain.
+test('a renderbuffer of the format DEPTH_STENCIL completes a framebuffer', () => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 8, 8);
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    const renderbuffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, 8, 8);
+    noError();
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, renderbuffer);
+    assertEqual(gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.FRAMEBUFFER_COMPLETE);
+    assertEqual([gl.getParameter(gl.DEPTH_BITS), gl.getParameter(gl.STENCIL_BITS)], [24, 8]);
+    gl.clearColor(0, 0, 1, 1);
+    gl.clearStencil(5);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    noError();
+    assertEqual(pixel(4, 4), [0, 0, 255, 255]);
+    // The same for the multisampled kind, and what is no renderbuffer format is still refused.
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 0, gl.DEPTH_STENCIL, 8, 8);
+    noError();
+    assertEqual(gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.FRAMEBUFFER_COMPLETE);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA, 8, 8);
+    assertEqual(gl.getError(), gl.INVALID_ENUM, 'RGBA without a size');
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, -1, 8);
+    assertEqual(gl.getError(), gl.INVALID_VALUE, 'a negative size');
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, 8, 8);
+    noError();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteRenderbuffer(renderbuffer);
+    gl.deleteTexture(texture);
+});
+
 test('extensions are objects with constants, the same each time', () => {
     const supported = gl.getSupportedExtensions();
     assert(supported.includes('WEBGL_lose_context') && supported.includes('WEBGL_debug_renderer_info'), supported.join());

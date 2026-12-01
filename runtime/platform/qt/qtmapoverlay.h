@@ -31,7 +31,10 @@ public:
     // name is then written as text.
     bool setStyleSheet(const QByteArray &css);
 
-    void setModel(const MapOverlay &model) { m_model = model; }
+    // True when the overlay looks different from the one set before.  Where
+    // the links lead is not painted, and Mapbox GL JS changes one of them
+    // with every move of the map: a caller paints again only when told so.
+    bool setModel(const MapOverlay &model);
     const MapOverlay &model() const { return m_model; }
 
     // `size` is the size of the map and the painter's unit is its pixel (a CSS pixel).
@@ -60,6 +63,7 @@ private:
     Layout layout(const QSizeF &size) const;
 
     MapOverlay m_model;
+    MapOverlay m_look; // the model without where its links lead
     std::unique_ptr<QSvgRenderer> m_logo;
     QImage m_logoImage; // rendered for m_logoScale device pixels per pixel
     qreal m_logoScale = 0;

@@ -5,6 +5,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace mbrt {
 
@@ -76,7 +79,20 @@ void Host::logMemory(const char *when, double intervalMs)
         char text[192];
         snprintf(text, sizeof text, "%s: heap %.1f MB used of %.1f MB, %.1f MB in buffers outside the heap, %.1f MB of the engine's own", when,
                  memory.heapUsed / 1048576.0, memory.heapTotal / 1048576.0, memory.external / 1048576.0, memory.malloced / 1048576.0);
-        log("memory", text);
+        std::string line = text;
+        for (const auto &report : memoryReports)
+            line += "; " + report();
+#ifdef __GLIBC__
+        if (m_options.kind == HostOptions::Kind::Window) {
+            // Of the whole process: what malloc has handed out, what it keeps
+            // for later, and its large blocks, which are mappings of their own.
+            const struct mallinfo2 info = mallinfo2();
+            snprintf(text, sizeof text, "; malloc of the process: %.1f MB in use, %.1f MB free but held, %.1f MB of the use in mappings",
+                     (info.uordblks + info.hblkhd) / 1048576.0, info.fordblks / 1048576.0, info.hblkhd / 1048576.0);
+            line += text;
+        }
+#endif
+        log("memory", line);
     }
     if (intervalMs > 0) {
         // The timer may outlive the host.

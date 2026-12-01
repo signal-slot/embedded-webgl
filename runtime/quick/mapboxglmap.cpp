@@ -3,6 +3,7 @@
 #include "host.h"
 #include "input.h"
 #include "platform/allocator.h"
+#include "platform/qt/qtcodecache.h"
 #include "platform/qt/qteventloop.h"
 #include "platform/qt/qtgraphics.h"
 #include "platform/qt/qthttpclient.h"
@@ -11,6 +12,7 @@
 #include "platform/qt/qtthreadfactory.h"
 #include "quick/qtquicksurface.h"
 
+#include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -42,6 +44,16 @@ static void initResources()
 }
 
 namespace {
+
+// With MBGL_LOG set: when a step of the start of a map was reached, as the
+// time of day in milliseconds, for a script that knows when it started the
+// process.
+void startupMark(const char *what)
+{
+    static const bool wanted = qEnvironmentVariableIsSet("MBGL_LOG");
+    if (wanted)
+        qInfo("MapboxGLMap: startup %s at %lld", what, static_cast<long long>(QDateTime::currentMSecsSinceEpoch()));
+}
 
 // Mapbox GL JS puts the access token into URLs, and URLs get into messages.
 QString redacted(QString text)
@@ -238,8 +250,11 @@ protected:
     void run() override
     {
         {
+            startupMark("thread");
             Live live(m_item, m_scene, &m_offscreen, m_setup);
+            startupMark("engine");
             if (begin(live)) {
+                startupMark("scripts");
                 m_live = &live;
                 m_surface = &live.surface;
                 m_sink = &live.sink;
@@ -270,7 +285,6 @@ private:
         mbrt::QtInput input;
         mbrt::Value call; // __map.call
         double scriptMs = 0, presentMs = 0;
-        mbrt::MapOverlay overlayLook; // the overlay as it was painted last, without where its links lead
     };
 
     // Runs `task` on the GUI thread with the item, if it still exists.
@@ -300,6 +314,7 @@ private:
         if (const auto getString = reinterpret_cast<GetString>(live.surface.glFunction("glGetString")))
             qInfo("MapboxGLMap: OpenGL renderer: %s", reinterpret_cast<const char *>(getString(0x1F01 /* GL_RENDERER */)));
         live.surface.destroyGlContext();
+        startupMark("context");
         live.surface.setSize(m_setup.size);
         live.surface.setMaximumFrameRate(m_setup.maximumFrameRate);
         live.surface.setOverlayArea(m_setup.overlayArea);
@@ -325,7 +340,9 @@ private:
             };
             host.logMemory("at the start", 10000);
         }
-        host.onFrame = [&live](double, double script, double present) {
+        host.onFrame = [&live, first = true](double, double script, double present) mutable {
+            if (std::exchange(first, false))
+                startupMark("frame");
             live.scriptMs = script;
             live.presentMs = present;
         };
@@ -335,18 +352,8 @@ private:
             qWarning("MapboxGLMap: no Mapbox logo in the style sheet; its name is written as text");
         live.surface.setOverlay([&live](QPainter &painter, const QSizeF &size) { live.overlay.paint(painter, size); });
         host.onOverlayChanged = [&live](const mbrt::MapOverlay &model) {
-            live.overlay.setModel(model);
-            // Where the links lead is not painted, and Mapbox GL JS changes
-            // one of them with every move of the map: the frame is composed
-            // again only when the overlay looks different.
-            mbrt::MapOverlay look = model;
-            look.logo.href.clear();
-            for (auto &item : look.attribution.items)
-                item.href = item.href.empty() ? "" : "#";
-            if (look == live.overlayLook)
-                return;
-            live.overlayLook = std::move(look);
-            live.surface.overlayChanged();
+            if (live.overlay.setModel(model))
+                live.surface.overlayChanged();
         };
         live.input.setDevicePixelRatio(m_setup.devicePixelRatio);
         live.input.openUrl = [this](const QUrl &url) { notify([url](MapboxGLMap *item) { emit item->linkActivated(url); }); };
@@ -382,6 +389,7 @@ private:
                 fail(script.name + QStringLiteral(": ") + redacted(QString::fromStdString(result.error().message)));
                 return false;
             }
+            startupMark("script");
         }
         live.call = engine.global().get("__map").get("call");
         if (!live.call.isFunction()) {
@@ -404,6 +412,7 @@ private:
 MapboxGLMap::MapboxGLMap(QQuickItem *parent) : QQuickItem(parent)
 {
     initResources();
+    startupMark("item");
     m_sceneClock = std::make_shared<mbrt::SceneClock>();
     // Before the map's thread and the workers start.  An application that
     // wants it to cover its own threads as well calls it first thing.
@@ -749,6 +758,8 @@ void MapboxGLMap::handleMessage(const QVariantMap &data)
     if (type == QLatin1String("ready")) {
         const bool ready = data.value(QStringLiteral("ready")).toBool();
         if (m_mapReady != ready) {
+            if (ready)
+                startupMark("ready");
             m_mapReady = ready;
             emit mapReadyChanged(m_mapReady);
         }
@@ -953,6 +964,7 @@ void MapboxGLMap::start()
     // MBGL_LOG prints the runtime's own log (frame times, the heap at the end).
     // MBGL_V8_FLAGS are flags for V8, as in "--perf-basic-prof".
     setup.options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
+    setup.options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
     setup.options.profileDirectory = qEnvironmentVariable("MBGL_PROFILE_DIR").toStdString();
     setup.options.measureWebGL = qEnvironmentVariableIsSet("MBGL_LOG");
     setup.options.environment.url = m_pageUrl.toString().toStdString();

@@ -87,7 +87,7 @@ void installFetch(Host &host)
             if (!logged.empty()) {
                 char timing[48];
                 snprintf(timing, sizeof timing, ", %.0f ms", host.loop().now() - start);
-                host.log("net", logged + " -> " + (response.error.empty() ? std::to_string(response.status) + ", " + std::to_string(response.body ? response.body->size() : 0) + " bytes"
+                host.log("net", logged + " -> " + (response.error.empty() ? std::to_string(response.status) + ", " + std::to_string(response.body ? response.body->size() : 0) + " bytes" + (response.cached ? ", stored" : "")
                                                                                : (response.aborted ? "aborted" : "failed: " + response.error))
                                     + timing);
             }

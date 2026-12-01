@@ -26,6 +26,8 @@
 // script that waits for anything other than a timer needs --wait.
 
 #include "host.h"
+#include "platform/allocator.h"
+#include "platform/qt/qtcodecache.h"
 #include "platform/qt/qteventloop.h"
 #include "platform/qt/qtglsurface.h"
 #include "platform/qt/qtgraphics.h"
@@ -63,6 +65,8 @@ int main(int argc, char **argv)
 {
     QElapsedTimer processClock;
     processClock.start();
+    // As the map item does: before any thread starts (platform/allocator.h).
+    mbrt::tuneAllocator();
     // Canvas 2D needs the GUI part of Qt for its fonts.  Without a surface
     // nothing is shown, so no display is needed either.
     bool gui = false;
@@ -107,6 +111,7 @@ int main(int argc, char **argv)
     options.engine.icuDataFile = icu.toStdString();
     // MBGL_V8_FLAGS are flags for V8, as for the Qt Quick item.
     options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
+    options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
     // --worker gives the scripts the global scope of a worker instead of a window.
     if (!pageUrl.isEmpty())
         options.environment.url = pageUrl.toStdString();
@@ -169,6 +174,9 @@ int main(int argc, char **argv)
         char text[96];
         snprintf(text, sizeof text, "engine %.1f ms, Web APIs %.1f ms", host.engineStartMs, host.webApiStartMs);
         host.log("startup", text);
+        // The window's memory every ten seconds, as its workers report theirs.
+        if (wanted.contains(QStringLiteral("all")) || wanted.contains(QStringLiteral("memory")))
+            host.logMemory("at the start", 10000);
     }
 
     // The logo and the attribution are painted over the map; input goes
@@ -195,8 +203,7 @@ int main(int argc, char **argv)
             QDesktopServices::openUrl(url);
     };
     host.onOverlayChanged = [&](const mbrt::MapOverlay &model) {
-        overlay.setModel(model);
-        if (surface)
+        if (overlay.setModel(model) && surface)
             surface->overlayChanged();
     };
     if (surface)

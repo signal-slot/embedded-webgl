@@ -12,6 +12,17 @@
 // nothing but the two map loads goes to Mapbox.
 //
 // Prints one line per check and ends with the number of failed ones.
+//
+//   MAPBOX_ACCESS_TOKEN=... mbrt-quick-check life [CYCLES] [--own-context]
+//
+// The life of the items instead: three maps at once, an item and the window
+// hidden and shown, maps made and destroyed while others run (CYCLES times,
+// 8 unless given, with the memory, the threads and the open files of the
+// process after each), maps destroyed before they are ready, and the end of
+// the process with maps alive and loading.  2 * CYCLES + 7 map loads: the
+// maps are made and destroyed with small local styles and with Streets.
+// --own-context leaves Qt::AA_ShareOpenGLContexts unset: the maps share
+// their textures with the context of the window's scene graph.
 #include "../../examples/quick/mapenv.h"
 #include "quick/mapboxglmap.h"
 
@@ -19,12 +30,18 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDir>
+#include <QFile>
+#include <QPointer>
 #include <QPointingDevice>
+#include <QQmlComponent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <malloc.h>
 
 #include <cmath>
 #include <cstdio>
@@ -132,26 +149,288 @@ struct Scene {
     }
 };
 
+
+// What the process holds: /proc, and the allocator's own count.
+struct Held {
+    double pssMb = 0;      // everything
+    double anonymousMb = 0; // of it, memory without a file: the heaps
+    double deviceMb = 0;   // of it, mappings of a device: what the GPU's driver shares with the process
+    double inUseMb = 0;    // what malloc has given out
+    double mallocMb = 0;   // what malloc has taken from the system
+    int threads = 0, files = 0;
+
+    static Held now()
+    {
+        Held held;
+        QFile smaps(QStringLiteral("/proc/self/smaps"));
+        if (smaps.open(QIODevice::ReadOnly)) {
+            bool anonymous = false, device = false;
+            for (const QByteArray &line : smaps.readAll().split('\n')) {
+                const QList<QByteArray> words = line.simplified().split(' ');
+                if (words.size() >= 5 && words.at(0).contains('-') && !words.at(0).endsWith(':')) {
+                    const QByteArray name = words.size() > 5 ? words.at(5) : QByteArray();
+                    anonymous = name.isEmpty() || name.startsWith('[');
+                    device = name.startsWith("/dev/") || name.startsWith("anon_inode:") || name.startsWith("/memfd:");
+                } else if (line.startsWith("Pss:")) {
+                    const double mb = words.value(1).toDouble() / 1024;
+                    held.pssMb += mb;
+                    if (anonymous)
+                        held.anonymousMb += mb;
+                    if (device)
+                        held.deviceMb += mb;
+                }
+            }
+        }
+        const struct mallinfo2 info = mallinfo2();
+        held.inUseMb = double(info.uordblks + info.hblkhd) / (1024 * 1024);
+        held.mallocMb = double(info.arena + info.hblkhd) / (1024 * 1024);
+        held.threads = int(QDir(QStringLiteral("/proc/self/task")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size());
+        held.files = int(QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).size());
+        return held;
+    }
+    QString text() const
+    {
+        return QStringLiteral("%1 MB (%2 without a file, %3 of a device; malloc has %4, %5 in use), %6 threads, %7 files")
+            .arg(pssMb, 0, 'f', 1).arg(anonymousMb, 0, 'f', 1).arg(deviceMb, 0, 'f', 1).arg(mallocMb, 0, 'f', 1).arg(inUseMb, 0, 'f', 1).arg(threads).arg(files);
+    }
+};
+
+const char *lifeScene = R"(
+import QtQuick
+import QtQuick.Window
+
+Window {
+    width: 900; height: 300; visible: true; color: "black"; title: "mbrt-quick-check life"
+    Item { objectName: "box"; anchors.fill: parent }
+}
+)";
+
+const char *lifeMap = R"(
+import QtQuick
+import QtPositioning
+import MapboxGL 1.0
+
+MapboxGLMap {
+    width: 300; height: 300
+    library: mapLibrary; styleSheet: mapStyleSheet; accessToken: mapAccessToken
+    center: QtPositioning.coordinate(0, 0); zoomLevel: 1
+}
+)";
+
+void provide(QQmlContext *context)
+{
+    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.js"))));
+    context->setContextProperty(QStringLiteral("mapStyleSheet"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.css"))));
+    context->setContextProperty(QStringLiteral("mapAccessToken"), qEnvironmentVariable("MAPBOX_ACCESS_TOKEN"));
+}
+
+int life(QGuiApplication &app, int cycles)
+{
+    const QColor black("#000000"), red("#ff0000"), green("#00ff00"), blue("#0000ff"), white("#ffffff");
+    const QColor grounds[] = {QColor("#204060"), QColor("#406020"), QColor("#602040")};
+    const QColor squares[] = {red, green, blue};
+    const QPointF centre(150, 150), side(40, 40);
+
+    QQmlApplicationEngine engine;
+    provide(engine.rootContext());
+    engine.loadData(lifeScene);
+    if (engine.rootObjects().isEmpty())
+        return 2;
+    Scene s;
+    s.window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    auto *box = s.window->findChild<QQuickItem *>(QStringLiteral("box"));
+    QQmlComponent component(&engine);
+    component.setData(lifeMap, QUrl());
+
+    QStringList errors;
+    const auto noErrors = [&errors](const char *what) {
+        check(errors.isEmpty(), what, errors.join(QStringLiteral(" | ")));
+        errors.clear();
+    };
+    // A map in the place `at` (0 to 2), with the colours `look`.
+    const auto make = [&](int at, int look) -> MapboxGLMap * {
+        QObject *object = component.createWithInitialProperties(
+            {{QStringLiteral("x"), at * 300}, {QStringLiteral("styleUrl"), style(grounds[look].name(), QStringLiteral("square"), squares[look].name())}},
+            engine.rootContext());
+        auto *map = qobject_cast<MapboxGLMap *>(object);
+        if (!map) {
+            std::fprintf(stderr, "mbrt-quick-check: %s\n", qPrintable(component.errorString()));
+            std::exit(2);
+        }
+        QObject::connect(map, &MapboxGLMap::errorOccurred, &app, [&errors](const QString &message) { errors.append(mapenv::redacted(message)); });
+        map->setParent(box);
+        map->setParentItem(box);
+        return map;
+    };
+    const auto ready = [](MapboxGLMap *map) { return waitFor([&] { return map->isMapReady(); }, 60000); };
+
+    // Three maps at once.
+    MapboxGLMap *maps[3] = {make(0, 0), make(1, 1), make(2, 2)};
+    CHECK(ready(maps[0]) && ready(maps[1]) && ready(maps[2]), "three maps: all are ready");
+    const auto allShown = [&](const char *what) {
+        for (int i = 0; i < 3; i++) {
+            if (!maps[i])
+                continue;
+            s.shows(maps[i], centre, squares[i], what);
+            s.shows(maps[i], side, grounds[i], what);
+        }
+    };
+    allShown("three maps: each shows its style");
+    noErrors("three maps: no errors");
+
+    // An item hidden and shown.
+    {
+        const QPointF inBox = maps[0]->mapToItem(box, centre);
+        maps[0]->setVisible(false);
+        s.shows(box, inBox, black, "hidden item: the window shows what is behind it");
+        // What changes while it is hidden is there when it shows again.
+        maps[0]->setFilter(QStringLiteral("square"), QVariantList{"==", QVariantList{"get", "kind"}, "none"});
+        QTest::qWait(500);
+        maps[0]->setVisible(true);
+        s.shows(maps[0], centre, grounds[0], "shown item: with the filter set while it was hidden");
+        maps[0]->setFilter(QStringLiteral("square"), QVariantList{"==", QVariantList{"get", "kind"}, "square"});
+        s.shows(maps[0], centre, squares[0], "shown item: and it follows changes again");
+        for (int i = 0; i < 10; i++) {
+            maps[0]->setVisible(i % 2);
+            QTest::qWait(i * 7);
+        }
+        maps[0]->setVisible(true);
+        s.shows(maps[0], centre, squares[0], "shown item: after ten quick changes");
+        s.shows(maps[1], centre, squares[1], "shown item: the map beside it is as it was");
+        noErrors("hidden item: no errors");
+    }
+
+    // The window hidden and shown.
+    for (int i = 0; i < 3; i++) {
+        s.window->hide();
+        QTest::qWait(400);
+        if (i == 1) // a change while nothing is on the screen
+            maps[2]->setFilter(QStringLiteral("square"), QVariantList{"==", QVariantList{"get", "kind"}, "none"});
+        s.window->show();
+        CHECK(QTest::qWaitForWindowExposed(s.window, 10000), "hidden window: exposed again");
+        if (i == 1) {
+            s.shows(maps[2], centre, grounds[2], "hidden window: a filter set while it was hidden shows");
+            maps[2]->setFilter(QStringLiteral("square"), QVariantList{"==", QVariantList{"get", "kind"}, "square"});
+        }
+        allShown("hidden window: each map shows its style again");
+    }
+    noErrors("hidden window: no errors");
+
+    // A map destroyed between two that run.
+    {
+        delete maps[1];
+        maps[1] = nullptr;
+        s.shows(box, QPointF(300, 0) + centre, black, "destroyed map: its place is empty");
+        allShown("destroyed map: the others are as they were");
+        noErrors("destroyed map: no errors");
+    }
+
+    // Maps made and destroyed in that place: first with the small styles,
+    // then with Mapbox Streets, whose tiles, glyphs and images come from the
+    // network and are still coming when the map ends.  What malloc has given
+    // out tells a leak: the memory of the whole process also moves with what
+    // the allocator and V8 keep for later, by more than a map takes.
+    const auto madeAndDestroyed = [&](const QString &name, double allowedMb, const std::function<bool(int)> &cycle) {
+        const auto say = [&name](const char *what) { return (name + QStringLiteral(": ") + QLatin1String(what)).toUtf8(); };
+        QList<Held> held;
+        bool shown = true;
+        for (int i = 0; i < cycles; i++) {
+            shown = cycle(i) && shown;
+            QTest::qWait(300);
+            held.append(Held::now());
+            std::printf("     cycle %d: %s\n", i + 1, qPrintable(held.last().text()));
+            std::fflush(stdout);
+        }
+        check(shown, say("every map showed its style").constData());
+        if (cycles >= 4) {
+            const Held &first = held.at(cycles / 2 - 1), &last = held.last();
+            const double perCycle = (last.inUseMb - first.inUseMb) / (cycles - cycles / 2);
+            check(perCycle < allowedMb, say("what malloc has given out does not grow with the cycles").constData(),
+                  QStringLiteral("%1 MB a cycle over the second half").arg(perCycle, 0, 'f', 2));
+            check(last.threads <= first.threads, say("no threads are left behind").constData(),
+                  QStringLiteral("%1 to %2").arg(first.threads).arg(last.threads));
+            check(last.files <= first.files, say("no open files are left behind").constData(),
+                  QStringLiteral("%1 to %2").arg(first.files).arg(last.files));
+        }
+        allShown(say("the others are as they were").constData());
+        noErrors(say("no errors").constData());
+    };
+    madeAndDestroyed(QStringLiteral("made and destroyed"), 0.3, [&](int i) {
+        MapboxGLMap *map = make(1, i % 3);
+        bool shown = ready(map);
+        QColor seen;
+        shown = waitFor([&] { seen = s.at(map, centre); return Scene::near(seen, squares[i % 3]); }, 5000) && shown;
+        delete map;
+        return shown;
+    });
+    madeAndDestroyed(QStringLiteral("made and destroyed, Streets"), 1.0, [&](int i) {
+        QObject *object = component.createWithInitialProperties(
+            {{QStringLiteral("x"), 300}, {QStringLiteral("styleUrl"), QStringLiteral("mapbox://styles/mapbox/streets-v12")},
+             {QStringLiteral("center"), QVariant::fromValue(QGeoCoordinate(35.681, 139.767 + 0.01 * (i % 4)))}, {QStringLiteral("zoomLevel"), 14}},
+            engine.rootContext());
+        auto *map = qobject_cast<MapboxGLMap *>(object);
+        QObject::connect(map, &MapboxGLMap::errorOccurred, &app, [&errors](const QString &message) { errors.append(mapenv::redacted(message)); });
+        map->setParent(box);
+        map->setParentItem(box);
+        // Something of the map is drawn; then, every other time, most of it.
+        const bool shown = ready(map) && waitFor([&] { return s.at(map, centre) != black; }, 30000);
+        QTest::qWait(i % 2 ? 4000 : 500);
+        delete map;
+        return shown;
+    });
+
+    // Maps destroyed before they are ready.
+    {
+        const Held before = Held::now();
+        for (int wait : {0, 60, 400}) {
+            MapboxGLMap *map = make(1, 0);
+            QTest::qWait(wait);
+            delete map;
+        }
+        QTest::qWait(500);
+        const Held after = Held::now();
+        check(after.threads <= before.threads, "destroyed while loading: no threads are left behind",
+              QStringLiteral("%1 to %2").arg(before.threads).arg(after.threads));
+        allShown("destroyed while loading: the others are as they were");
+        errors.clear(); // a map that ends while it loads may say so
+    }
+
+    // The process ends with two maps running and one loading.
+    make(1, 1);
+    QTest::qWait(100);
+    std::printf("%d failed\n", failed);
+    std::fflush(stdout);
+    return failed ? 1 : 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
-    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    bool ownContext = false;
+    for (int i = 1; i < argc; i++)
+        ownContext = ownContext || qstrcmp(argv[i], "--own-context") == 0;
+    if (!ownContext)
+        QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QGuiApplication app(argc, argv);
     if (!qEnvironmentVariableIsSet("MAPBOX_ACCESS_TOKEN")) {
         std::fprintf(stderr, "mbrt-quick-check: MAPBOX_ACCESS_TOKEN is not set\n");
         return 2;
     }
     qmlRegisterType<MapboxGLMap>("MapboxGL", 1, 0, "MapboxGLMap");
+    QStringList arguments = app.arguments().mid(1);
+    arguments.removeAll(QStringLiteral("--own-context"));
+    if (arguments.value(0) == QLatin1String("life")) {
+        const int cycles = arguments.size() > 1 ? arguments.at(1).toInt() : 8;
+        return life(app, qMax(cycles, 0));
+    }
 
     const QColor backgroundA("#204060"), backgroundB("#406020"), backgroundC("#602040");
     const QColor red("#ff0000"), blue("#0000ff"), white("#ffffff"), magenta("#ff00ff");
 
     QQmlApplicationEngine engine;
     QQmlContext *context = engine.rootContext();
-    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.js"))));
-    context->setContextProperty(QStringLiteral("mapStyleSheet"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.css"))));
-    context->setContextProperty(QStringLiteral("mapAccessToken"), qEnvironmentVariable("MAPBOX_ACCESS_TOKEN"));
+    provide(context);
     context->setContextProperty(QStringLiteral("styleA"), style(backgroundA.name(), QStringLiteral("square"), red.name()));
     context->setContextProperty(QStringLiteral("styleB"), style(backgroundB.name(), QStringLiteral("square"), blue.name()));
     engine.loadData(scene);

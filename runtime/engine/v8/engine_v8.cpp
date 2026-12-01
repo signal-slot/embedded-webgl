@@ -8,9 +8,23 @@
 #include <v8.h>
 
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
+
+#include <unistd.h>
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#if defined(MBRT_ICU_HEADERS)
+#include <unicode/udata.h>
+#endif
 
 namespace mbrt {
 
@@ -121,13 +135,44 @@ private:
 
 Platform *platform = nullptr;
 
+// Gives ICU its data as a mapping of the file: the pages it reads come in as
+// it reads them and are the file's, not memory of the process.  V8 reads the
+// whole file (11 MB) into memory it allocates, which is most of a cold start
+// of the engine on a small board.  False when that cannot be done here; V8
+// then does it its way.
+bool mapIcuData(const char *file)
+{
+#if defined(MBRT_ICU_HEADERS)
+    const int fd = open(file, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    struct stat info;
+    void *data = fstat(fd, &info) == 0 && info.st_size > 0 ? mmap(nullptr, size_t(info.st_size), PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+    close(fd);
+    if (data == MAP_FAILED)
+        return false;
+    UErrorCode error = U_ZERO_ERROR;
+    udata_setCommonData(data, &error);
+    if (U_FAILURE(error)) {
+        munmap(data, size_t(info.st_size));
+        return false;
+    }
+    // As V8 does: never from files of ICU's own choosing.  The mapping stays for the life of the process.
+    udata_setFileAccess(UDATA_ONLY_PACKAGES, &error);
+    return true;
+#else
+    (void)file;
+    return false;
+#endif
+}
+
 // V8 itself is initialised once per process and never torn down: isolates on
 // other threads (workers) may outlive any one Engine.
 void initializeV8(const EngineOptions &options)
 {
     static std::once_flag once;
     std::call_once(once, [&] {
-        if (!options.icuDataFile.empty())
+        if (!options.icuDataFile.empty() && !mapIcuData(options.icuDataFile.c_str()))
             v8::V8::InitializeICU(options.icuDataFile.c_str());
         // A page with two workers has three heaps.  V8 lets the young
         // generation of each grow to 3 x 16 MB, and with Mapbox GL JS they do:
@@ -175,8 +220,134 @@ Wrapped *wrappedOf(v8::Local<v8::Value> value)
 
 } // namespace
 
+// What V8 made of a script when it compiled it, kept so that the next
+// engine does not compile it again: in the process, for the workers of a
+// page, which run the scripts their window ran, and in a directory, for the
+// next start.  Compiling Mapbox GL JS is a quarter of a second on a small
+// board, for the window and again for each worker.
+//
+// The key is the text of the script.  V8 itself refuses data of another
+// version or other flags; a file that is not whole is refused here.  The
+// files are read as trusted: the directory belongs to the user.
+namespace codecache {
+
+// The data of one script: a mapping of its file, so that it is the file's
+// memory and not the process's, however long an entry stays.
+struct Mapped {
+    void *base = nullptr;
+    size_t length = 0;
+    const uint8_t *bytes = nullptr; // after the head of the file
+    size_t size = 0;
+    Mapped() = default;
+    Mapped(const Mapped &) = delete;
+    ~Mapped()
+    {
+        if (base)
+            munmap(base, length);
+    }
+};
+using Data = std::shared_ptr<const Mapped>;
+constexpr size_t smallest = 8 * 1024; // of a script worth keeping
+constexpr char magic[8] = {'M', 'B', 'R', 'T', 'C', 'C', '0', '1'};
+
+std::mutex mutex;
+std::unordered_map<std::string, Data> entries;
+
+uint64_t hash(const void *bytes, size_t size)
+{
+    uint64_t h = 14695981039346656037ull;
+    const auto *p = static_cast<const unsigned char *>(bytes);
+    for (size_t i = 0; i < size; ++i)
+        h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+std::string key(std::string_view source)
+{
+    char text[48];
+    snprintf(text, sizeof text, "%016llx-%zu", static_cast<unsigned long long>(hash(source.data(), source.size())), source.size());
+    return text;
+}
+
+std::filesystem::path file(const std::string &directory, const std::string &key)
+{
+    return std::filesystem::path(directory) / (key + ".v8code");
+}
+
+Data load(const std::string &directory, const std::string &key)
+{
+    {
+        std::lock_guard lock(mutex);
+        if (const auto found = entries.find(key); found != entries.end())
+            return found->second;
+    }
+    const int fd = open(file(directory, key).c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return nullptr;
+    constexpr size_t head = sizeof magic + sizeof(uint64_t);
+    struct stat info;
+    auto data = std::make_shared<Mapped>();
+    if (fstat(fd, &info) == 0 && size_t(info.st_size) > head) {
+        data->length = size_t(info.st_size);
+        data->base = mmap(nullptr, data->length, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (data->base == MAP_FAILED)
+            data->base = nullptr;
+    }
+    close(fd);
+    if (!data->base)
+        return nullptr;
+    const auto *start = static_cast<const uint8_t *>(data->base);
+    uint64_t sum = 0;
+    memcpy(&sum, start + sizeof magic, sizeof sum);
+    data->bytes = start + head;
+    data->size = data->length - head;
+    if (memcmp(start, magic, sizeof magic) || hash(data->bytes, data->size) != sum)
+        return nullptr;
+    std::lock_guard lock(mutex);
+    return entries.emplace(key, std::move(data)).first->second;
+}
+
+void forget(const std::string &key)
+{
+    std::lock_guard lock(mutex);
+    entries.erase(key);
+}
+
+void store(const std::string &directory, const std::string &key, const uint8_t *bytes, size_t size)
+{
+    // Written beside and renamed: another process reads a whole file or none.
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    std::filesystem::permissions(directory, std::filesystem::perms::owner_all, error);
+    const std::filesystem::path target = file(directory, key);
+    std::filesystem::path beside = target;
+    beside += "." + std::to_string(getpid()) + ".tmp";
+    {
+        std::ofstream out(beside, std::ios::binary | std::ios::trunc);
+        const uint64_t sum = hash(bytes, size);
+        out.write(magic, sizeof magic);
+        out.write(reinterpret_cast<const char *>(&sum), sizeof sum);
+        out.write(reinterpret_cast<const char *>(bytes), std::streamsize(size));
+        if (!out.flush()) {
+            out.close();
+            std::filesystem::remove(beside, error);
+            return;
+        }
+    }
+    std::filesystem::rename(beside, target, error);
+    if (error)
+        std::filesystem::remove(beside, error);
+}
+
+} // namespace codecache
+
 struct Engine::Private {
     Engine *q = nullptr;
+    std::string codeCacheDirectory;
+    std::function<void(std::function<void()>, double)> post;
+    // Scripts whose compiled form is written out once they have run for a while.
+    std::unordered_map<int, v8::Global<v8::UnboundScript>> uncached;
+    int nextUncached = 0;
     v8::Isolate *isolate = nullptr;
     v8::Global<v8::Context> context;
     // Set to false when the isolate goes away, so that Values that outlive
@@ -514,6 +685,8 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     platform->add(d->isolate, std::make_shared<ForegroundRunner>(d->isolate, options.post, d->alive, [engine = engine.get()] { engine->runMicrotasks(); }));
     v8::Isolate::Initialize(d->isolate, params);
     d->isolate->SetData(0, d);
+    d->codeCacheDirectory = options.codeCacheDirectory;
+    d->post = options.post;
     d->isolate->SetMicrotasksPolicy(v8::MicrotasksPolicy::kExplicit);
     d->isolate->SetPromiseRejectCallback(Private::promiseRejected);
     d->isolate->SetCaptureStackTraceForUncaughtExceptions(true, 32);
@@ -531,6 +704,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
 Engine::~Engine()
 {
     *m_d->alive = false;
+    m_d->uncached.clear();
     m_d->rejections.clear();
     if (m_d->profiler)
         m_d->profiler->Dispose();
@@ -558,9 +732,46 @@ std::expected<Value, JsError> Engine::evaluate(std::string_view source, std::str
     v8::ScriptOrigin origin(newString(isolate, name));
     v8::Local<v8::Script> script;
     v8::Local<v8::Value> result;
-    if (!v8::Script::Compile(scope.context, newString(isolate, source), &origin).ToLocal(&script)
-        || !script->Run(scope.context).ToLocal(&result))
+    if (source.size() < codecache::smallest || m_d->codeCacheDirectory.empty()) {
+        if (!v8::Script::Compile(scope.context, newString(isolate, source), &origin).ToLocal(&script)
+            || !script->Run(scope.context).ToLocal(&result))
+            return std::unexpected(m_d->error(scope.context, tryCatch));
+        return m_d->wrap(result);
+    }
+    const std::string key = codecache::key(source);
+    const codecache::Data data = codecache::load(m_d->codeCacheDirectory, key);
+    // The source owns the object, not the bytes, which `data` keeps until the script is compiled.
+    v8::ScriptCompiler::Source compiled(
+        newString(isolate, source), origin,
+        data ? new v8::ScriptCompiler::CachedData(data->bytes, int(data->size), v8::ScriptCompiler::CachedData::BufferNotOwned) : nullptr);
+    v8::Local<v8::UnboundScript> unbound;
+    if (!v8::ScriptCompiler::CompileUnboundScript(isolate, &compiled, data ? v8::ScriptCompiler::kConsumeCodeCache : v8::ScriptCompiler::kNoCompileOptions)
+             .ToLocal(&unbound))
         return std::unexpected(m_d->error(scope.context, tryCatch));
+    // Refused (another V8, other flags): V8 has compiled the text instead.
+    const bool refused = data && compiled.GetCachedData() && compiled.GetCachedData()->rejected;
+    if (refused)
+        codecache::forget(key);
+    if (!unbound->BindToCurrentContext()->Run(scope.context).ToLocal(&result))
+        return std::unexpected(m_d->error(scope.context, tryCatch));
+    if ((!data || refused) && m_d->post) {
+        // Not now: the functions V8 compiles as the script runs belong into
+        // it, and the start of a map is no time for writing files.
+        const int id = m_d->nextUncached++;
+        m_d->uncached[id].Reset(isolate, unbound);
+        m_d->post([d = m_d.get(), alive = m_d->alive, id, key] {
+            if (!*alive)
+                return;
+            Private::Scope scope(d);
+            const auto found = d->uncached.find(id);
+            if (found == d->uncached.end())
+                return;
+            const std::unique_ptr<v8::ScriptCompiler::CachedData> made(v8::ScriptCompiler::CreateCodeCache(found->second.Get(d->isolate)));
+            d->uncached.erase(found);
+            if (made && made->length > 0)
+                codecache::store(d->codeCacheDirectory, key, made->data, size_t(made->length));
+        }, 10000);
+    }
     return m_d->wrap(result);
 }
 

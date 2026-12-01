@@ -22,6 +22,8 @@ thread_local GlQueue *t_current = nullptr;
 // A batch is handed to the GL thread once this much is in it, so that the GL
 // thread starts on a frame while the page is still writing it.
 constexpr size_t batchSize = 64 * 1024, handOver = 16 * 1024, alignment = 16;
+// How much of the batches that were executed is kept for writing again.
+constexpr size_t keptBatches = 2 * 1024 * 1024;
 // Batches the GL thread may have waiting before the calling thread waits.
 constexpr size_t maxReady = 8;
 // Names: made this many at a time, and again when fewer than half are left.
@@ -406,6 +408,12 @@ bool queueFailed()
     return queue && queue->failed();
 }
 
+void queueResume()
+{
+    if (GlQueue *queue = GlQueue::current())
+        queue->post([queue] { queue->m_failed = false; }, "resume");
+}
+
 } // namespace
 
 GlQueue::GlQueue() : m_stats(getenv("MBRT_GLQUEUE_STATS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
@@ -430,6 +438,8 @@ void *GlQueue::function(const char *name)
 {
     if (!strcmp(name, "mbrtQueueFailed"))
         return reinterpret_cast<void *>(&queueFailed);
+    if (!strcmp(name, "mbrtQueueResume"))
+        return reinterpret_cast<void *>(&queueResume);
 #define X(result, member, args)          \
     if (!strcmp(name, "gl" #member))     \
         return Choose<&Gl::member>::get();
@@ -443,6 +453,20 @@ void GlQueue::setFunctions(const Gl &functions)
     m_gl = functions;
     m_failed = false;
     m_driverError = GL_NO_ERROR;
+}
+
+void GlQueue::deleteNames()
+{
+    using Delete = void (*)(GLsizei, const GLuint *);
+    const Delete functions[5] = {m_gl.DeleteBuffers, m_gl.DeleteTextures, m_gl.DeleteFramebuffers, m_gl.DeleteRenderbuffers, m_gl.DeleteVertexArrays};
+    std::lock_guard lock(m_mutex);
+    for (int kind = 0; kind < 5; ++kind) {
+        for (std::vector<unsigned> *list : {&names[kind], &m_incoming[kind]}) {
+            if (!list->empty() && functions[kind])
+                functions[kind](GLsizei(list->size()), list->data());
+            list->clear();
+        }
+    }
 }
 
 void GlQueue::reset()
@@ -650,6 +674,17 @@ void GlQueue::loop()
             lock.lock();
             batch.used = 0;
             m_free.push_back(std::move(batch));
+            // A batch grows to hold a large upload (the buffers of a tile)
+            // and would stay that large: the largest go first until what is
+            // kept for the next frames is small again.
+            size_t kept = 0;
+            for (const Batch &free : m_free)
+                kept += free.capacity;
+            while (kept > keptBatches) {
+                const auto largest = std::max_element(m_free.begin(), m_free.end(), [](const Batch &a, const Batch &b) { return a.capacity < b.capacity; });
+                kept -= largest->capacity;
+                m_free.erase(largest);
+            }
             continue;
         }
         if (m_stop)

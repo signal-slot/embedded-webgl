@@ -89,6 +89,13 @@ target_include_directories(mbrt PUBLIC runtime)
 target_compile_options(mbrt PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
 target_include_directories(mbrt SYSTEM PRIVATE "${V8_ROOT}/include")
+# With the headers of V8's own ICU the engine maps the ICU data instead of
+# letting V8 read all of it (runtime/engine/v8/engine_v8.cpp).
+set(v8_icu_headers "${V8_ROOT}/third_party/icu/source/common")
+if(EXISTS "${v8_icu_headers}/unicode/udata.h")
+    set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY COMPILE_DEFINITIONS MBRT_ICU_HEADERS)
+    set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${v8_icu_headers}")
+endif()
 
 # The Qt implementation of the platform interfaces.
 add_library(mbrt-qt STATIC
@@ -182,8 +189,8 @@ file(GLOB canvas_tests CONFIGURE_DEPENDS tests/runtime/canvas/*.js)
 foreach(test ${canvas_tests})
     get_filename_component(name ${test} NAME_WE)
     set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
-    add_test(NAME canvas.${name} COMMAND mbgl-run --wait ${files})
-    add_test(NAME canvas.worker.${name} COMMAND mbgl-run --worker --wait ${files})
+    add_test(NAME canvas.${name} COMMAND mbgl-run --wait --timeout 60000 ${files})
+    add_test(NAME canvas.worker.${name} COMMAND mbgl-run --worker --wait --timeout 60000 ${files})
 endforeach()
 # Tests of WebGL on a real OpenGL ES context.  They need a display; without one mbgl-run exits with 77.
 file(GLOB webgl_tests CONFIGURE_DEPENDS tests/runtime/webgl/*.js)
@@ -198,6 +205,8 @@ find_program(NODE node)
 if(NODE)
     add_test(NAME http.fetch COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/fetch.js)
+    add_test(NAME http.cache COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/cache.js)
 endif()
 set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
 if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
@@ -225,4 +234,13 @@ if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
     endif()
     add_test(NAME bundle.version COMMAND mbgl-run ${MAPBOX_GL_JS}/mapbox-gl.js -e "mapboxgl.version")
     set_tests_properties(bundle.version PROPERTIES PASS_REGULAR_EXPRESSION "^3\\.35\\.0")
+endif()
+
+# The tests keep nothing between runs and share nothing with each other or
+# with the user's maps: no compiled scripts and no HTTP responses on disk.
+get_property(all_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "MBRT_CODE_CACHE=off;MBRT_HTTP_CACHE=off")
+# But for the test of the store itself, where a response may be kept for four seconds.
+if(TEST http.cache)
+    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "MBRT_CODE_CACHE=off;MBRT_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;MBRT_HTTP_CACHE_DAYS=0.0000463")
 endif()
