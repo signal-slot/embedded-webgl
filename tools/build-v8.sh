@@ -20,8 +20,8 @@
 # Each of them with -pc at the end of its name (mono-pc, shared-pc,
 # mono-arm64-pc) is the same with pointer compression: a smaller heap, of at
 # most 4 GB.  The runtime is built with these: a drive on a style of 137
-# layers took 14% less memory and drew 8% more frames on a Raspberry Pi 4,
-# and 18% less memory and 10% less CPU time on x86-64 (docs/rpi4.md, 11.3).
+# layers took 13% less memory and 10% less CPU time on x86-64
+# (docs/rpi4.md, 11.3).
 # CMake takes the suffix after mono or shared as V8_VARIANT (-pc by default;
 # "" for the builds without compression, -arm64-pc, -arm64).
 set -eu
@@ -72,8 +72,10 @@ v8_enable_sandbox = false
 # V8 with pointer compression brings PartitionAlloc, which by default also
 # takes the place of malloc in whatever it is linked into: the application's
 # own allocations, Qt's and the driver's would go through it, and mallinfo
-# and mallopt would do nothing.  The process keeps its malloc.
+# and mallopt would do nothing.  The process keeps its malloc: PartitionAlloc
+# is not malloc, and no shim stands between malloc and the C library.
 use_partition_alloc_as_malloc = false
+use_allocator_shim = false
 v8_enable_i18n_support = true
 v8_enable_webassembly = true
 # Temporal pulls in a Rust toolchain.
