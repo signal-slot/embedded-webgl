@@ -185,7 +185,9 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbgl-quick --drive
 
 アイテムをプラグイン（共有ライブラリ）に入れるときは、`v8_monolithic_for_shared_library = true` でビルドした V8（`third_party/v8-build/v8/out/shared`）をリンクする。
 実行ファイル用のビルド（`out/mono`）は、スレッド局所変数の再配置のために、共有ライブラリへリンクできない。
-`tools/build-v8.sh` は、既定で両方をビルドする。
+`tools/build-v8.sh` は、既定で両方を、ポインターの圧縮を使う設定でビルドする（`out/mono-pc` と `out/shared-pc`。[rpi4.md](rpi4.md) 11.3 節）。
+圧縮を使うかどうかは、V8 とランタイムで揃える。CMake が V8 の `args.gn` を読んで揃えるので、手で指定するものはない。
+共有ライブラリ用の圧縮ありのビルド（`out/shared-pc`）は、ビルドしただけで、プラグインにリンクして動かしてはいない。
 CMake のターゲットは `v8-shared` である。
 
 ## 5. 確かめたこと

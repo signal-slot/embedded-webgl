@@ -6,7 +6,7 @@
 #
 # Usage: tools/build-v8.sh [V8_TAG [BUILD...]]
 #
-# The builds, both by default:
+# The builds; mono-pc and shared-pc by default:
 #   mono     for executables (out/mono)
 #   shared   for shared libraries, such as a Qt plugin (out/shared): the same,
 #            with thread-local storage that works inside one
@@ -19,13 +19,15 @@
 #
 # Each of them with -pc at the end of its name (mono-pc, shared-pc,
 # mono-arm64-pc) is the same with pointer compression: a smaller heap, of at
-# most 4 GB.  On a Raspberry Pi 4 it took 14% less memory and drew 8% more
-# frames (docs/rpi4.md, 11.3).  CMake takes the suffix after mono or shared
-# as V8_VARIANT (-pc, -arm64, -arm64-pc).
+# most 4 GB.  The runtime is built with these: a drive on a style of 137
+# layers took 14% less memory and drew 8% more frames on a Raspberry Pi 4,
+# and 18% less memory and 10% less CPU time on x86-64 (docs/rpi4.md, 11.3).
+# CMake takes the suffix after mono or shared as V8_VARIANT (-pc by default;
+# "" for the builds without compression, -arm64-pc, -arm64).
 set -eu
 tag="${1:-15.2.124.45}"
 [ $# -gt 0 ] && shift
-[ $# -gt 0 ] || set -- mono shared
+[ $# -gt 0 ] || set -- mono-pc shared-pc
 for build; do
     case "$build" in
     mono | shared | mono-pc | shared-pc) ;;

@@ -11,14 +11,15 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network OpenGL Svg)
 
 # V8 built by tools/build-v8.sh.
-#   V8_VARIANT   a suffix of the build directories under out/ ("" for out/mono
-#                and out/shared, "-pc" for out/mono-pc and out/shared-pc)
-set(V8_ROOT "${CMAKE_CURRENT_LIST_DIR}/third_party/v8-build/v8" CACHE PATH "V8 source tree with out/mono built")
-set(V8_VARIANT "" CACHE STRING "Suffix of the V8 build directories under out/")
+#   V8_VARIANT   a suffix of the build directories under out/: "-pc" (the
+#                default) for out/mono-pc and out/shared-pc, V8 with pointer
+#                compression; "" for out/mono and out/shared, without it
+set(V8_ROOT "${CMAKE_CURRENT_LIST_DIR}/third_party/v8-build/v8" CACHE PATH "V8 source tree with out/mono-pc built")
+set(V8_VARIANT "-pc" CACHE STRING "Suffix of the V8 build directories under out/")
 set(v8_mono "${V8_ROOT}/out/mono${V8_VARIANT}")
 set(v8_shared "${V8_ROOT}/out/shared${V8_VARIANT}")
 if(NOT EXISTS "${v8_mono}/obj/libv8_monolith.a" AND NOT EXISTS "${v8_shared}/obj/libv8_monolith.a")
-    message(FATAL_ERROR "V8 is not built at ${V8_ROOT} (out/mono${V8_VARIANT}, out/shared${V8_VARIANT}). Run tools/build-v8.sh.")
+    message(FATAL_ERROR "V8 is not built at ${V8_ROOT} (out/mono${V8_VARIANT}, out/shared${V8_VARIANT}). Run tools/build-v8.sh, or set V8_VARIANT to the builds that exist.")
 endif()
 # What includes V8's headers must be compiled as V8 itself was.
 foreach(dir IN ITEMS "${v8_mono}" "${v8_shared}")
