@@ -17,6 +17,7 @@ SoW 6 節の Qt Quick 用アイテムの実装で、ソースは `runtime/quick/
 | ソース | `addSource`、`updateSource`、`removeSource`、`sourceExists` |
 | レイヤー | `addLayer`、`removeLayer`、`layerExists`、`setLayoutProperty`、`setPaintProperty`、`setFilter` |
 | そのほか | `toCoordinate`、`fromCoordinate`、`queryRenderedFeatures`、`addImage`、`removeImage` |
+| Mapbox GL JS の任意のメソッドとイベント | `call`、`invoke`、`on`、`off`、シグナル `mapEvent` |
 | 設定 | `library`、`styleSheet`、`accessToken`、`interactive`、`overlayArea`、`maximumFrameRate`、`stats` |
 
 - `interactive` を真にすると、Mapbox GL JS 自身が入力（マウス、ホイール、キー、タッチ）を処理する。既定は偽である。
@@ -26,6 +27,48 @@ SoW 6 節の Qt Quick 用アイテムの実装で、ソースは `runtime/quick/
   差分で切り替えた場合、終わったことを知らせるイベントがなく、差分が空ならイベントが 1 つも来ないからである。
   そのため、スタイルを切り替えると、タイルは読み直される。
 - `stats` は、フレームの集計である（3 節）。
+
+### 1.1 Mapbox GL JS のメソッドとイベントを QML から使う
+
+アイテムに専用のメソッドがない操作は、`call` と `invoke` で、地図（`mapboxgl.Map`）のメソッドを名前で呼ぶ。
+地図のイベントは、`on` で指定したものがシグナル `mapEvent` として届く。
+
+```qml
+MapboxGLMap {
+    id: map
+    interactive: true
+    onMapReadyChanged: if (mapReady) {
+        on("click", "poi")       // レイヤー poi の上でのクリック
+        on("moveend")            // 地図のイベント
+    }
+    onMapEvent: (type, layerId, event) => {
+        if (type === "click")
+            console.log(event.coordinate, event.features[0].properties.name)
+    }
+    function showAll() {
+        invoke("fitBounds", [[[139.65, 35.68], [139.70, 35.71]], {padding: 40}])
+        invoke("setFeatureState", [{source: "route", id: 1}, {selected: true}])
+    }
+    function visibleArea() { return call("getBounds") }     // [[西, 南], [東, 北]]
+}
+```
+
+- **`call(method, arguments)`**：地図のスレッドを待ち、メソッドの戻り値を返す。`mapReady` が偽の間は `undefined` を返す。
+- **`invoke(method, arguments)`**：待たずに戻る。メソッドは地図のスレッドで動き、失敗は `errorOccurred` で届く。
+- **引数**：数、文字列、リスト、オブジェクトのリストで渡す。関数や、Mapbox GL JS のクラスのオブジェクトは渡せない。
+- **戻り値**：データに直して返す。位置（`LngLat`）は `[経度, 緯度]`、範囲（`LngLatBounds`）は `[[西, 南], [東, 北]]`、点は `{x, y}`、地物は GeoJSON になる。
+  データでないもの（地図自身を返すメソッド、ソース、DOM の要素、Promise）は `undefined` になる。
+- **呼べるもの**：地図のメソッドだけである。名前が `_` で始まるものは呼べない。
+  ソースのメソッド（`getSource(id).setData` など）や `mapboxgl` の関数は、この経路では呼べない（データの更新は `updateSource` で行う）。
+- **`on(type, layerId)`、`off(type, layerId)`**：`layerId` を省くと地図のイベント、指定するとそのレイヤーのイベントになる。
+  アイテムは指定を覚えていて、地図が作り直されたときに登録し直す。
+- **`mapEvent(type, layerId, event)`**：`event` には、ポインターのイベントなら `point`（アイテムの中の点）と `coordinate`、レイヤーのイベントなら `features`（`queryRenderedFeatures` と同じ形）が入る。
+  タッチには `points` と `coordinates` が、そのほかのイベントには、そのイベントが持つ数、文字列、真偽値（`sourceId`、`dataType`、`id` など）が入る。
+- ポインターのイベント（`click`、`mousemove`、`touchstart` など）は、`interactive` が真のときだけ起きる。
+  偽のときは、アイテムが入力を地図へ渡さないからである。
+- `move` や `render` のように毎フレーム起きるイベントを `on` で指定すると、そのたびにスレッドをまたぐ通知が起きる。
+  カメラの値は、プロパティ（`center`、`zoomLevel`、`bearing`、`tilt`）が追従するので、そちらを使う。
+- `flyTo` や `easeTo` で動かした場合も、プロパティは追従する。
 
 ## 2. 作り
 
@@ -154,6 +197,9 @@ CMake のターゲットは `v8-shared` である。
 | 走行中のフレームの値 | Raspberry Pi 4（[rpi4.md](rpi4.md)） |
 | 1 つのウィンドウに置いた 2 つの `MapboxGLMap` が、それぞれのスタイルを表示する。片方への操作が、もう片方に影響しない | `mbrt-quick-check`、開発機と Raspberry Pi 4。ウィンドウの画素 |
 | `queryRenderedFeatures`（点と矩形）、`setFilter`、`addImage` と `removeImage`、`addSource` と `addLayer` とその削除 | 同上。画素と戻り値 |
+| `call`：数（`getZoom`）、範囲（`getBounds`）、点（`project`）、オブジェクト（`getStyle`）が戻る。地図を返すメソッドと、`_` で始まる名前は `undefined` になる | 同上。QML の式から呼んだ |
+| `invoke`：`setPaintProperty` で色が変わり、`getPaintProperty` で読める。ない名前のメソッドと、Mapbox GL JS が断った呼び出しは `errorOccurred` になる | 同上。画素と戻り値 |
+| `on`、`off`：`easeTo` のあとに `moveend` が届き、`center` が動いた先になる。レイヤーの上のクリックが、地物、点、座標とともに届く。レイヤーの外のクリックと、`off` のあとは届かない | 同上。クリックはプログラムが作った |
 | `styleUrl` の切り替え。`mapReady` が偽になってから真に戻り、新しいスタイルが表示される | 同上 |
 | アイテムの大きさを実行中に変える。地図の中心がアイテムの中心に移り、図形の大きさは変わらない | 同上 |
 | タッチの 1 本指の移動、2 本指のピンチと回転で、地図が動く | 同上。イベントはプログラムが作った。タッチパネルは使っていない |
@@ -217,6 +263,10 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
 - タッチは、プログラムが作ったイベントで確かめた。実機のタッチパネルでは確かめていない。
   2 本指で傾ける操作は確かめていない。
 - タイルを使うスタイルどうしの切り替え（昼と夜など）は、確かめていない。
-- `setLayoutProperty` と `setPaintProperty` は、デモが使っているだけで、値を確かめるテストはない。
+- アイテムの `setLayoutProperty` と `setPaintProperty` は、デモが使っているだけで、値を確かめるテストはない（`invoke` を通した `setPaintProperty` は確かめた）。
+- `call` と `invoke` で確かめたメソッドは、5 節に挙げたものだけである。
+  Mapbox GL JS の地図のメソッドを 1 つずつ確かめてはいない。
+- マーカーとポップアップ（`mapboxgl.Marker`、`mapboxgl.Popup`）は、`call` では作れない。DOM の部品で、今は表示もされない（[compatibility.md](compatibility.md) 3.3 節）。
+- `call`、`invoke`、`on`、`mapEvent` は、Raspberry Pi 4 では確かめていない。
 - レイヤーの多いスタイルでの値は、Streets v12（137 レイヤー）の走行を `mbgl-run` で測った（[rpi4.md](rpi4.md) 9 節）。
   `MapboxGLMap` を通る経路では、Streets の走行を測っていない。

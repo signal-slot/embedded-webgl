@@ -17,7 +17,16 @@
 // (the map's thread), not on the GUI thread.  The methods that change the map
 // return at once and take effect there; the ones that ask it something
 // (toCoordinate, fromCoordinate, sourceExists, layerExists,
-// queryRenderedFeatures) wait for the map's thread.
+// queryRenderedFeatures, call) wait for the map's thread.
+//
+// What the item has no method of its own for is reached with call() and
+// invoke(), which run any method of the map (mapboxgl.Map) with arguments
+// that are data, and with on(), which makes the map's events signals:
+//
+//   onMapReadyChanged: if (mapReady) on("click", "poi")
+//   onMapEvent: (type, layerId, event) => console.log(event.coordinate, event.features[0].properties.name)
+//   ... invoke("flyTo", [{center: [139.76, 35.68], zoom: 15}])
+//   ... const bounds = call("getBounds")     // [[west, south], [east, north]]
 
 #pragma once
 
@@ -140,6 +149,25 @@ public slots:
     void addImage(const QString &id, const QString &imagePath);
     void removeImage(const QString &id);
 
+    // Any method of the map of Mapbox GL JS (mapboxgl.Map): flyTo, fitBounds,
+    // setFeatureState, setConfigProperty, setTerrain, getStyle, ...  The
+    // arguments are data (numbers, texts, lists, objects), in a list.
+    // call() waits for the map and returns what the method returned, as data:
+    // a position is [lng, lat], bounds are [[west, south], [east, north]], a
+    // point is {x, y}; what is not data (the map itself, a source) is
+    // undefined.  It returns undefined until the map is ready.
+    // invoke() returns at once and the method runs on the map's thread; what
+    // goes wrong there is reported with errorOccurred.
+    QVariant call(const QString &method, const QVariantList &arguments = {});
+    void invoke(const QString &method, const QVariantList &arguments = {});
+
+    // The events of the map of this type (map.on(type) of Mapbox GL JS), or
+    // those of one of its layers, arrive as mapEvent from now on, until
+    // off().  The item keeps them when the map starts again.  The events of
+    // the pointer (click, mousemove, touchstart, ...) need `interactive`.
+    void on(const QString &type, const QString &layerId = QString());
+    void off(const QString &type, const QString &layerId = QString());
+
 signals:
     void centerChanged(const QGeoCoordinate &center);
     void zoomLevelChanged(double zoomLevel);
@@ -160,6 +188,12 @@ signals:
     void errorOccurred(const QString &message);
     // The user followed a link of the attribution or pressed the logo.
     void linkActivated(const QUrl &url);
+    // An event asked for with on().  `event` has what the event of Mapbox GL
+    // JS has as data: `point` (a point of the item) and `coordinate` for an
+    // event of the pointer, `features` for one of a layer (as
+    // queryRenderedFeatures returns them), `points` and `coordinates` for a
+    // touch, and its plain values (`sourceId`, `dataType`, `id`, ...).
+    void mapEvent(const QString &type, const QString &layerId, const QVariantMap &event);
 
 protected:
     void componentComplete() override;
@@ -201,6 +235,7 @@ private:
     bool m_mapReady = false, m_interactive = false;
     int m_maximumFrameRate = 0;
     QRectF m_overlayArea;
+    QList<std::pair<QString, QString>> m_listened; // what on() asked for: type, layer
     bool m_complete = false, m_startScheduled = false, m_failed = false, m_cameraSyncScheduled = false;
     QList<QMetaObject::Connection> m_windowConnections;
     std::unique_ptr<Thread> d;

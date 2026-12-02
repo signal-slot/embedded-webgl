@@ -77,6 +77,37 @@ QVariant plain(const QVariant &value)
     return value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
 }
 
+// The same for what is inside a list or an object.
+QVariant plainDeep(const QVariant &value)
+{
+    const QVariant unwrapped = plain(value);
+    if (unwrapped.typeId() == QMetaType::QVariantList) {
+        QVariantList list = unwrapped.toList();
+        for (QVariant &item : list)
+            item = plainDeep(item);
+        return list;
+    }
+    if (unwrapped.typeId() == QMetaType::QVariantMap) {
+        QVariantMap map = unwrapped.toMap();
+        for (QVariant &item : map)
+            item = plainDeep(item);
+        return map;
+    }
+    return unwrapped;
+}
+
+QVariant point(const QVariant &pair)
+{
+    const QVariantList at = pair.toList();
+    return at.size() == 2 ? QVariant(QPointF(at[0].toDouble(), at[1].toDouble())) : QVariant();
+}
+
+QVariant coordinate(const QVariant &pair)
+{
+    const QVariantList at = pair.toList();
+    return at.size() == 2 ? QVariant::fromValue(QGeoCoordinate(at[1].toDouble(), at[0].toDouble())) : QVariant();
+}
+
 QByteArray json(const QVariantList &arguments)
 {
     return QJsonDocument(QJsonArray::fromVariantList(arguments)).toJson(QJsonDocument::Compact);
@@ -744,6 +775,31 @@ void MapboxGLMap::removeImage(const QString &id)
         send("removeImage", {id});
 }
 
+QVariant MapboxGLMap::call(const QString &method, const QVariantList &arguments)
+{
+    return ask("callMap", {method, plainDeep(arguments)});
+}
+
+void MapboxGLMap::invoke(const QString &method, const QVariantList &arguments)
+{
+    send("callMap", {method, plainDeep(arguments)});
+}
+
+void MapboxGLMap::on(const QString &type, const QString &layerId)
+{
+    const std::pair<QString, QString> key(type, layerId);
+    if (type.isEmpty() || m_listened.contains(key))
+        return;
+    m_listened.append(key);
+    send("on", {type, layerId});
+}
+
+void MapboxGLMap::off(const QString &type, const QString &layerId)
+{
+    if (m_listened.removeAll(std::pair<QString, QString>(type, layerId)))
+        send("off", {type, layerId});
+}
+
 bool MapboxGLMap::saveFrame(const QString &path)
 {
     if (!d || !d->surface())
@@ -786,6 +842,32 @@ void MapboxGLMap::handleMessage(const QVariantMap &data)
             m_stats.insert(QStringLiteral("swapMs"), m_swapUs.exchange(0) / 1000.0);
         }
         emit statsChanged();
+    } else if (type == QLatin1String("event")) {
+        const QString name = data.value(QStringLiteral("name")).toString(), layer = data.value(QStringLiteral("layer")).toString();
+        if (!m_listened.contains(std::pair<QString, QString>(name, layer)))
+            return; // off() since
+        QVariantMap event = data.value(QStringLiteral("event")).toMap();
+        for (QVariant &value : event) {
+            if (value.typeId() == QMetaType::QString)
+                value = redacted(value.toString());
+        }
+        if (event.contains(QStringLiteral("point")))
+            event.insert(QStringLiteral("point"), point(event.value(QStringLiteral("point"))));
+        if (event.contains(QStringLiteral("lngLat")))
+            event.insert(QStringLiteral("coordinate"), coordinate(event.take(QStringLiteral("lngLat"))));
+        if (event.contains(QStringLiteral("points"))) {
+            QVariantList points = event.value(QStringLiteral("points")).toList();
+            for (QVariant &at : points)
+                at = point(at);
+            event.insert(QStringLiteral("points"), points);
+        }
+        if (event.contains(QStringLiteral("lngLats"))) {
+            QVariantList coordinates = event.take(QStringLiteral("lngLats")).toList();
+            for (QVariant &at : coordinates)
+                at = coordinate(at);
+            event.insert(QStringLiteral("coordinates"), coordinates);
+        }
+        emit mapEvent(name, layer, event);
     } else if (type == QLatin1String("error")) {
         const QString message = redacted(data.value(QStringLiteral("message")).toString());
         qWarning().noquote() << "MapboxGLMap:" << message;
@@ -982,6 +1064,8 @@ void MapboxGLMap::start()
     d = std::make_unique<Thread>(this, scene, std::move(setup));
     d->setObjectName(QStringLiteral("map"));
     d->start();
+    for (const auto &[type, layer] : std::as_const(m_listened))
+        send("on", {type, layer});
     // The size and the visibility as they are once the map runs.
     d->post([this, thread = d.get()] {
         QMetaObject::invokeMethod(this, [this, thread] {

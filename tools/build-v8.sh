@@ -16,21 +16,24 @@
 #            against the sysroot named by V8_SYSROOT: a copy of the target's
 #            /usr/include, /usr/lib/<triple> and /usr/lib/gcc/<triple>, so
 #            that V8 uses the target's own libstdc++ and glibc
-#   mono-arm64-pc  the same with pointer compression (out/mono-arm64-pc): a
-#            smaller heap, of at most 4 GB.  On a Raspberry Pi 4 it took 14%
-#            less memory and drew 8% more frames (docs/rpi4.md, 11.3)
+#
+# Each of them with -pc at the end of its name (mono-pc, shared-pc,
+# mono-arm64-pc) is the same with pointer compression: a smaller heap, of at
+# most 4 GB.  On a Raspberry Pi 4 it took 14% less memory and drew 8% more
+# frames (docs/rpi4.md, 11.3).  CMake takes the suffix after mono or shared
+# as V8_VARIANT (-pc, -arm64, -arm64-pc).
 set -eu
 tag="${1:-15.2.124.45}"
 [ $# -gt 0 ] && shift
 [ $# -gt 0 ] || set -- mono shared
 for build; do
     case "$build" in
-    mono | shared) ;;
+    mono | shared | mono-pc | shared-pc) ;;
     mono-arm64 | mono-arm64-pc)
         [ -n "${V8_SYSROOT:-}" ] && [ -d "$V8_SYSROOT/usr/include" ] || {
             echo "build-v8.sh: $build needs V8_SYSROOT (a copy of the target's /usr)" >&2; exit 2; }
         V8_SYSROOT="$(cd "$V8_SYSROOT" && pwd)" ;;
-    *) echo "build-v8.sh: unknown build '$build' (mono, shared, mono-arm64, mono-arm64-pc)" >&2; exit 2 ;;
+    *) echo "build-v8.sh: unknown build '$build' (mono, shared, mono-arm64, each also with -pc)" >&2; exit 2 ;;
     esac
 done
 root="$(cd "$(dirname "$0")/.." && pwd)/third_party/v8-build"
@@ -72,6 +75,11 @@ use_siso = false
 use_remoteexec = false
 ARGS
     case "$build" in
+    *-pc)
+        sed -i -e 's/^# Same heap layout as the V8 measured in Node\.$/# Pointer compression: a smaller heap, at most 4 GB of it./' \
+            -e 's/^v8_enable_pointer_compression = false$/v8_enable_pointer_compression = true/' "out/$build/args.gn" ;;
+    esac
+    case "$build" in
     mono-arm64 | mono-arm64-pc)
         cat >> "out/$build/args.gn" <<ARGS
 target_cpu = "arm64"
@@ -83,12 +91,8 @@ target_sysroot = "$V8_SYSROOT"
 # The sysroot has no GLib, and V8 does not need it.
 use_glib = false
 ARGS
-        if [ "$build" = mono-arm64-pc ]; then
-            sed -i -e 's/^# Same heap layout as the V8 measured in Node\.$/# Pointer compression: a smaller heap, at most 4 GB of it./' \
-                -e 's/^v8_enable_pointer_compression = false$/v8_enable_pointer_compression = true/' "out/$build/args.gn"
-        fi
         ;;
-    shared)
+    shared | shared-pc)
         cat >> "out/$build/args.gn" <<'ARGS'
 use_sysroot = false
 # Thread-local storage that works inside a shared library (a Qt plugin).

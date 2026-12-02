@@ -11,6 +11,7 @@
 //   {type: 'camera', center: [lng, lat], zoom, bearing, pitch}   the map moved without being told to
 //   {type: 'stats', fps, frameMs, worstMs, medianMs, late, stepJitter}   once a second while frames are drawn
 //   {type: 'error', message}
+//   {type: 'event', name, layer, event}                   an event the item listens to (methods.on)
 //
 // The methods are those of the item (runtime/quick/mapboxglmap.h).
 'use strict';
@@ -121,7 +122,103 @@
     };
     const isPoint = (data) => !!data && typeof data === 'object' &&
         (data.type === 'Point' || (data.type === 'Feature' && !!data.geometry && data.geometry.type === 'Point'));
+    // A value of Mapbox GL JS as data for the item: what JSON can carry.  An
+    // object of a class is what its toJSON() or toArray() gives (a feature, a
+    // position, bounds), else its own values without the private ones.  The
+    // map itself (a method that returns it to be called again), a function,
+    // a promise, a DOM node and an object inside itself are nothing.
+    const plain = (value, path = []) => {
+        if (value === null || typeof value === 'string' || typeof value === 'boolean')
+            return value;
+        if (typeof value === 'number')
+            return Number.isFinite(value) ? value : null;
+        if (typeof value !== 'object' || value === map || path.includes(value) || path.length > 32)
+            return undefined;
+        if (typeof value.then === 'function' || typeof value.nodeType === 'number')
+            return undefined;
+        const inside = path.concat([value]);
+        if (typeof value.toJSON === 'function')
+            return plain(value.toJSON(), inside);
+        if (typeof value.toArray === 'function')
+            return plain(value.toArray(), inside);
+        if (ArrayBuffer.isView(value))
+            return Array.from(value);
+        if (Array.isArray(value))
+            return value.map((item) => {
+                const data = plain(item, inside);
+                return data === undefined ? null : data;
+            });
+        const prototype = Object.getPrototypeOf(value), ofClass = prototype !== null && prototype !== Object.prototype;
+        const result = {};
+        for (const key of Object.keys(value)) {
+            if (ofClass && key[0] === '_')
+                continue;
+            const data = plain(value[key], inside);
+            if (data !== undefined)
+                result[key] = data;
+        }
+        return result;
+    };
+    const featureData = (feature) => ({type: 'Feature', id: feature.id, geometry: feature.geometry, properties: feature.properties,
+        layer: feature.layer && feature.layer.id, source: feature.source, sourceLayer: feature.sourceLayer});
+    // An event of the map for the item: where it happened, the features
+    // under it (an event of a layer), and its plain values (the `sourceId`
+    // of a `sourcedata`, the `id` of a `styleimagemissing`).
+    const eventData = (event) => {
+        const result = {};
+        for (const key of Object.keys(event)) {
+            const value = event[key];
+            if (key[0] !== '_' && key !== 'type' && (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))))
+                result[key] = value;
+        }
+        if (event.point)
+            result.point = [event.point.x, event.point.y];
+        if (event.lngLat)
+            result.lngLat = [event.lngLat.lng, event.lngLat.lat];
+        if (Array.isArray(event.points))
+            result.points = event.points.map((point) => [point.x, point.y]);
+        if (Array.isArray(event.lngLats))
+            result.lngLats = event.lngLats.map((at) => [at.lng, at.lat]);
+        if (Array.isArray(event.features))
+            result.features = event.features.map(featureData);
+        if (event.error)
+            result.message = String(event.error.message || event.error);
+        return result;
+    };
+    const listeners = new Map();
     const methods = {
+        // Any method of the map (mapboxgl.Map), with arguments that are data.
+        callMap(method, parameters) {
+            if (typeof method !== 'string' || method[0] === '_' || typeof map[method] !== 'function')
+                throw new Error(`the map has no method "${method}"`);
+            try {
+                return plain(map[method](...parameters));
+            } catch (error) {
+                throw new Error(`${method}: ${error && error.message || error}`);
+            }
+        },
+        // The item hears of the events of this type, of the map or of a layer of it.
+        on(type, layer) {
+            const key = JSON.stringify([type, layer || '']);
+            if (listeners.has(key))
+                return;
+            const listener = (event) => post({type: 'event', name: type, layer: layer || '', event: eventData(event)});
+            listeners.set(key, listener);
+            if (layer)
+                map.on(type, layer, listener);
+            else
+                map.on(type, listener);
+        },
+        off(type, layer) {
+            const key = JSON.stringify([type, layer || '']), listener = listeners.get(key);
+            if (!listener)
+                return;
+            listeners.delete(key);
+            if (layer)
+                map.off(type, layer, listener);
+            else
+                map.off(type, listener);
+        },
         setCamera(camera) {
             quietly(() => map.jumpTo(camera));
         },
@@ -227,8 +324,7 @@
         // geometry: [x, y] or [[x1, y1], [x2, y2]]
         queryRenderedFeatures(geometry, layers) {
             const found = map.queryRenderedFeatures(geometry, layers && layers.length ? {layers} : undefined);
-            return found.map((feature) => ({type: 'Feature', id: feature.id, geometry: feature.geometry, properties: feature.properties,
-                layer: feature.layer && feature.layer.id, source: feature.source, sourceLayer: feature.sourceLayer}));
+            return found.map(featureData);
         },
     };
     globalThis.__map = {

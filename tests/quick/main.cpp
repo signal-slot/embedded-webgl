@@ -3,7 +3,8 @@
 //
 //   MAPBOX_ACCESS_TOKEN=... mbrt-quick-check
 //
-// Two maps in one window; filters, queries of drawn features, images, another
+// Two maps in one window; filters, queries of drawn features, any method and
+// event of the map from QML (call, invoke, on), images, another
 // style, another size of the item, and touch gestures (synthetic events).
 //
 // It needs an access token: without one Mapbox GL JS clears the map as soon
@@ -35,6 +36,7 @@
 #include <QPointer>
 #include <QPointingDevice>
 #include <QQmlComponent>
+#include <QQmlExpression>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -115,6 +117,11 @@ Window {
         objectName: "a"; width: 400; height: 300
         library: mapLibrary; styleSheet: mapStyleSheet; accessToken: mapAccessToken
         styleUrl: styleA; center: QtPositioning.coordinate(0, 0); zoomLevel: 1
+        property int eventCount: 0
+        property string lastType
+        property string lastLayer
+        property var lastEvent
+        onMapEvent: (type, layerId, event) => { eventCount++; lastType = type; lastLayer = layerId; lastEvent = event }
     }
     MapboxGLMap {
         objectName: "b"; x: 400; width: 400; height: 300
@@ -491,6 +498,84 @@ int main(int argc, char **argv)
     a->setFilter(QStringLiteral("square"), QVariantList{"==", QVariantList{"get", "kind"}, "square"});
     s.shows(a, centre, red, "setFilter: the first filter shows it again");
     noErrors("setFilter: no errors");
+
+    // call, invoke, on: any method and event of the map of Mapbox GL JS, from QML.
+    {
+        const QColor green("#00ff00");
+        const auto qml = [&](const char *expression) {
+            QQmlExpression script(qmlContext(a), a, QString::fromLatin1(expression));
+            const QVariant value = script.evaluate();
+            if (script.hasError())
+                errors.append(script.error().toString());
+            return value;
+        };
+        check(qml("call('getZoom')").toDouble() == 1, "call: a number comes back (getZoom)", qml("call('getZoom')").toString());
+        check(qml("{ const b = call('getBounds'); b.length === 2 && b[0][0] < -50 && b[1][0] > 50 && b[0][1] < 0 && b[1][1] > 0 }").toBool(),
+              "call: bounds are [[west, south], [east, north]]", qml("JSON.stringify(call('getBounds'))").toString());
+        check(qml("{ const p = call('project', [[0, 0]]); Math.abs(p.x - 200) < 1 && Math.abs(p.y - 150) < 1 }").toBool(),
+              "call: an argument that is a list, and a point as {x, y} (project)", qml("JSON.stringify(call('project', [[0, 0]]))").toString());
+        check(qml("{ const style = call('getStyle'); style.layers.length === 2 && style.layers[1].id === 'square' && style.sources.shapes.type === 'geojson' }").toBool(),
+              "call: an object comes back (getStyle)");
+        check(qml("call('setMinZoom', [0]) === undefined").toBool(), "call: a method that returns the map returns undefined");
+        qml("invoke('setPaintProperty', ['square', 'fill-color', '#00ff00'])");
+        s.shows(a, centre, green, "invoke: setPaintProperty changes the colour of the square");
+        check(qml("call('getPaintProperty', ['square', 'fill-color'])").toString() == QLatin1String("#00ff00"), "call: and reads it back");
+        qml("invoke('setPaintProperty', ['square', 'fill-color', '#ff0000'])");
+        s.shows(a, centre, red, "invoke: and back");
+        s.shows(b, centre, blue, "invoke: the other map keeps its colour");
+        noErrors("call, invoke: no errors");
+
+        qml("invoke('noSuchMethod', [1])");
+        CHECK(waitFor([&] { return !errors.isEmpty(); }, 3000) && errors.first().contains(QLatin1String("noSuchMethod")),
+              "invoke: a method the map does not have is an error", errors.join(QStringLiteral(" | ")));
+        errors.clear();
+        qml("invoke('setFilter', ['no-such-layer', null])");
+        CHECK(waitFor([&] { return !errors.isEmpty(); }, 3000), "invoke: what Mapbox GL JS refuses is an error", errors.join(QStringLiteral(" | ")));
+        errors.clear();
+        const bool nothing = qml("call('_render') === undefined").toBool();
+        CHECK(waitFor([&] { return !errors.isEmpty(); }, 3000) && nothing && errors.first().contains(QLatin1String("_render")),
+              "call: no private methods", errors.join(QStringLiteral(" | ")));
+        errors.clear();
+
+        // An event of the map, and the properties of the item after an animation.
+        qml("on('moveend')");
+        qml("invoke('easeTo', [{center: [20, 5], duration: 300}])");
+        CHECK(waitFor([&] { return a->property("lastType").toString() == QLatin1String("moveend"); }, 5000), "on: moveend arrives after easeTo");
+        check(std::abs(a->center().longitude() - 20) < 0.01 && std::abs(a->center().latitude() - 5) < 0.01, "invoke: the centre of the item follows the animation",
+              QStringLiteral("%1, %2").arg(a->center().longitude()).arg(a->center().latitude()));
+        qml("off('moveend')");
+        int count = a->property("eventCount").toInt();
+        qml("invoke('jumpTo', [{center: [0, 0]}])");
+        CHECK(waitFor([&] { return std::abs(a->center().longitude()) < 0.01 && std::abs(a->center().latitude()) < 0.01; }, 5000), "invoke: jumpTo brings it back");
+        s.shows(a, centre, red, "invoke: the square is in the middle again");
+        check(a->property("eventCount").toInt() == count, "off: no moveend any more");
+
+        // An event of a layer, with the features under the pointer.
+        a->setInteractive(true);
+        qml("on('click', 'square')");
+        const QPointF inside = centre + QPointF(8, 8);
+        QTest::qWait(200);
+        QTest::mouseClick(s.window, Qt::LeftButton, {}, a->mapToScene(inside).toPoint());
+        CHECK(waitFor([&] { return a->property("lastType").toString() == QLatin1String("click"); }, 5000), "on: a click on the layer arrives");
+        check(qml("lastLayer === 'square' && lastEvent.features.length >= 1 && lastEvent.features[0].properties.kind === 'square' && lastEvent.features[0].layer === 'square'").toBool(),
+              "on: with the feature under the pointer");
+        check(qml("Math.abs(lastEvent.point.x - 208) < 1.5 && Math.abs(lastEvent.point.y - 158) < 1.5").toBool(), "on: with the point of the item",
+              qml("lastEvent.point.x + ', ' + lastEvent.point.y").toString());
+        const QGeoCoordinate where = a->toCoordinate(inside);
+        check(qml("lastEvent.coordinate.latitude").toDouble() != 0 && std::abs(qml("lastEvent.coordinate.latitude").toDouble() - where.latitude()) < 1
+                  && std::abs(qml("lastEvent.coordinate.longitude").toDouble() - where.longitude()) < 1,
+              "on: and with its coordinate", qml("lastEvent.coordinate.latitude + ', ' + lastEvent.coordinate.longitude").toString());
+        count = a->property("eventCount").toInt();
+        QTest::mouseClick(s.window, Qt::LeftButton, {}, a->mapToScene(side).toPoint());
+        QTest::qWait(500);
+        check(a->property("eventCount").toInt() == count, "on: no event for a click beside the layer");
+        qml("off('click', 'square')");
+        QTest::mouseClick(s.window, Qt::LeftButton, {}, a->mapToScene(inside).toPoint());
+        QTest::qWait(500);
+        check(a->property("eventCount").toInt() == count, "off: no event after off");
+        a->setInteractive(false);
+        noErrors("on, off: no errors");
+    }
 
     // addImage, removeImage
     {
