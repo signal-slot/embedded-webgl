@@ -428,6 +428,7 @@ QImage QtGlSurface::grab()
         }
         m_context->makeCurrent(&m_offscreen);
     });
+    mbrt::limitToAlpha(image);
     image = mbrt::flippedVertically(image);
     if (m_overlay) {
         // Without a window a CSS pixel is a pixel of the frame.

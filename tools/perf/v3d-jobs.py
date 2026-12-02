@@ -3,16 +3,16 @@
 # last sample, and how long the queue ran since the job before ended (ms).
 # The runtime of the queue grows while a job runs, so the difference is taken
 # between the ends of jobs, not between samples.
-import sys, time
+import os, sys, time
 path = '/sys/devices/platform/v3dbus/fec00000.v3d/gpu_stats'
 end = time.monotonic() + float(sys.argv[1])
 jobs = None
 done = None  # runtime when the last job was seen to end
 out = []
-f = open(path)
+# Read anew every time: a buffered file would answer from its buffer.
+fd = os.open(path, os.O_RDONLY)
 while time.monotonic() < end:
-    f.seek(0)
-    for line in f.read().split('\n'):
+    for line in os.pread(fd, 4096, 0).decode().split('\n'):
         p = line.split()
         if p and p[0] == 'render':
             n, run = int(p[2]), int(p[3])

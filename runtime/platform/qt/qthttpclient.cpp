@@ -58,7 +58,7 @@ public:
     QNetworkCacheMetaData metaData(const QUrl &url) override
     {
         const QUrl name = stored(url);
-        const QNetworkCacheMetaData found = QNetworkDiskCache::metaData(name);
+        QNetworkCacheMetaData found = QNetworkDiskCache::metaData(name);
         if (!found.isValid())
             return found;
         // Not asked about again, not even whether it changed: fetched anew.
@@ -66,6 +66,9 @@ public:
             QNetworkDiskCache::remove(name);
             return {};
         }
+        // Under the URL that was asked for: Qt hands what it makes of this
+        // back to updateMetaData(), which takes the stored name itself.
+        found.setUrl(url);
         return found;
     }
     QIODevice *data(const QUrl &url) override
@@ -82,8 +85,11 @@ public:
     // keeps the time at which that body was fetched.
     void updateMetaData(const QNetworkCacheMetaData &metaData) override
     {
-        QNetworkCacheMetaData changed = limited(metaData, 0);
-        const QNetworkCacheMetaData before = QNetworkDiskCache::metaData(changed.url());
+        // Under the URL of the request: QNetworkDiskCache reads the entry and
+        // writes it anew through data() and prepare(), which take the stored
+        // name themselves.
+        QNetworkCacheMetaData changed = metaData;
+        const QNetworkCacheMetaData before = QNetworkDiskCache::metaData(stored(metaData.url()));
         QNetworkCacheMetaData::AttributesMap attributes = changed.attributes();
         attributes.insert(fetchedAttribute, before.attributes().value(fetchedAttribute, QDateTime::currentSecsSinceEpoch()));
         changed.setAttributes(attributes);
@@ -91,14 +97,20 @@ public:
         const QDateTime latest = QDateTime::fromSecsSinceEpoch(fetched + keptSeconds(), QTimeZone::UTC);
         if (changed.expirationDate() > latest)
             changed.setExpirationDate(latest);
+        // prepare() must leave the time set here as it is, or every such
+        // answer would start the thirty days again.
+        m_updating = true;
         QNetworkDiskCache::updateMetaData(changed);
+        m_updating = false;
     }
     QIODevice *prepare(const QNetworkCacheMetaData &metaData) override
     {
-        return QNetworkDiskCache::prepare(limited(metaData, QDateTime::currentSecsSinceEpoch()));
+        return QNetworkDiskCache::prepare(limited(metaData, m_updating ? 0 : QDateTime::currentSecsSinceEpoch()));
     }
 
 private:
+    bool m_updating = false; // inside updateMetaData()
+
     // The name a response is stored under.
     static QUrl stored(const QUrl &url)
     {

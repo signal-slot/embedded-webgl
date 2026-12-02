@@ -522,6 +522,7 @@ QImage QtQuickSurface::grab()
     });
     if (image.isNull())
         return image;
+    mbrt::limitToAlpha(image);
     image = mbrt::flippedVertically(image);
     QImage overlay;
     QRectF overlayRect;

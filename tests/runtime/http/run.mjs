@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const [command, ...args] = process.argv.slice(2);
 const bytes = Uint8Array.from({length: 256}, (v, i) => i);
-let served = 0;
+let served = 0, unchanged = 0;
 
 const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -33,8 +33,13 @@ const server = createServer((request, response) => {
         case '/reset': request.socket.destroy(); return undefined;
         // For the tests of the store: every answer with a body has a new number.
         case '/cached': return send(200, {'Content-Type': 'application/json', 'Cache-Control': 'max-age=600'}, JSON.stringify({n: ++served}));
+        // How often /revalidate answered that nothing had changed.
+        case '/unchanged': return send(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}, JSON.stringify({n: unchanged}));
         case '/revalidate':
-            if (request.headers['if-none-match'] === '"v1"') return send(304, {ETag: '"v1"', 'Cache-Control': 'max-age=1'});
+            if (request.headers['if-none-match'] === '"v1"') {
+                unchanged++;
+                return send(304, {ETag: '"v1"', 'Cache-Control': 'max-age=2'});
+            }
             return send(200, {'Content-Type': 'application/json', ETag: '"v1"', 'Cache-Control': 'max-age=1'}, JSON.stringify({n: ++served}));
         default: {
             // Files for the map tests.

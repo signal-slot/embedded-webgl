@@ -25,11 +25,20 @@ test('responses are stored for each access token; a sku is left out for Mapbox o
 });
 
 test('what the server says has not changed is used again, but nothing for longer than it may be kept', async () => {
-    const body = await number(`/revalidate?run=${run}`);
-    await sleep(1600); // stale: the server is asked and answers 304
-    assertEqual(await number(`/revalidate?run=${run}`), body);
-    await sleep(Math.max(0, 4600 - (Date.now() - started)));
-    await sleep(1200);
-    assert(await number(`/revalidate?run=${run}`) !== body, 'fetched again after the time it may be kept, without asking whether it changed');
+    // With an access token as well: the entry is stored under another name than the URL.
+    for (const query of [`run=${run}`, `run=${run}&access_token=CCC`]) {
+        const from = Date.now(), asked = await number('/unchanged');
+        const body = await number(`/revalidate?${query}`);
+        await sleep(2600 - (Date.now() - from)); // stale: the server is asked and answers 304
+        assertEqual(await number(`/revalidate?${query}`), body);
+        assertEqual(await number('/unchanged'), asked + 1, 'the server was asked whether it changed');
+        await sleep(400); // that answer made the entry fresh again
+        assertEqual(await number(`/revalidate?${query}`), body);
+        assertEqual(await number('/unchanged'), asked + 1, 'the answer was stored with the entry');
+        // The four seconds count from when the body came, not from the 304.
+        await sleep(5600 - (Date.now() - from));
+        assert(await number(`/revalidate?${query}`) !== body, 'fetched again after the time it may be kept, without asking whether it changed');
+        assertEqual(await number('/unchanged'), asked + 1);
+    }
     assert(await number(`/cached?run=${run}`) !== first, 'and so is what the server allowed for ten minutes');
 });

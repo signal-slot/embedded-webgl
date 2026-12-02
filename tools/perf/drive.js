@@ -98,6 +98,7 @@
         __runner.mark('end');
         report('drive_end', Date.now());
         report('drive_fps', (frames / seconds).toFixed(1));
+        if (globalThis.__lineDiag) globalThis.__lineDiag(); // tools/perf/line-diag.js, when it is loaded
         if (picture) {
             __runner.screenshot(picture);
             await sleep(1000);

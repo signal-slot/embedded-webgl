@@ -18,6 +18,27 @@ inline QImage flippedVertically(const QImage &image)
 #endif
 }
 
+// Limits every colour of a picture read from a WebGL canvas (RGBA, 8 bits,
+// premultiplied) to its alpha.  A page may leave a colour above its alpha
+// there (a custom layer that blends with SRC_ALPHA writes one); composited,
+// such a pixel only saturates, but Qt's conversion to straight alpha divides
+// by the alpha, and the quotient above 255 is cut off on x86 and wraps
+// around on ARM (Qt 6.8.2: 253 at alpha 191 becomes 82).
+inline void limitToAlpha(QImage &image)
+{
+    for (int y = 0; y < image.height(); ++y) {
+        uchar *pixel = image.scanLine(y);
+        for (int x = 0; x < image.width(); ++x, pixel += 4) {
+            const uchar alpha = pixel[3];
+            if (alpha == 255)
+                continue;
+            pixel[0] = std::min(pixel[0], alpha);
+            pixel[1] = std::min(pixel[1], alpha);
+            pixel[2] = std::min(pixel[2], alpha);
+        }
+    }
+}
+
 // The smallest rectangle that holds every pixel of `image` (32 bits per
 // pixel) that is not transparent black; empty when there is none.
 inline QRect paintedRect(const QImage &image)
