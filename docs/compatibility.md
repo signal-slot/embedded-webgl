@@ -18,6 +18,7 @@ SoW の Phase 1 受入基準「既知の未対応 API と未対応機能を文�
   アプリケーションのスクリプトが使う API は、4 節の表で確かめる必要がある。
 - Streets と Standard（3D）の描画は、Qt WebEngine の描画と画素で比べて一致した（[performance.md](performance.md)）。
 - 地形（ラスタ DEM による標高つきの表示）は、開発機の `mbgl-run` で描けることを確かめた（2026-11-30）。
+- **MapLibre GL JS 5.24.1 も、無改造で動く**（2026-12-03、6 節）。Mapbox のサービスを使わない地図のためのものである。
   それまでは地面が描かれなかった。ランタイムが、WebGL 2 の認める形式 `DEPTH_STENCIL` のレンダーバッファを OpenGL ES にそのまま渡し、拒否されていたためで、直した。
 - 地球表示、衛星画像、ヒートマップ、陰影、立体の建物、空、カスタムレイヤーなど 17 種類の地図を、開発機で Chrome の描画と画素で比べた（2026-12-02、3.1 節）。
   同じ 17 種類を Raspberry Pi 4 でも描き、開発機の Chrome の絵と比べた（[rpi4.md](rpi4.md) 11.1 節）。
@@ -128,7 +129,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | --- | --- |
 | 通信 | `XMLHttpRequest`、`WebSocket`、`EventSource`、`BroadcastChannel`、`navigator.sendBeacon` |
 | 保存 | `indexedDB`、`caches`、`document.cookie` |
-| 監視 | `ResizeObserver`、`MutationObserver`、`IntersectionObserver`、`PerformanceObserver` |
+| 監視 | `MutationObserver`、`IntersectionObserver`、`PerformanceObserver` |
 | 文字と符号化 | `CompressionStream`、`DecompressionStream`、`TextEncoderStream`、`TextDecoderStream` |
 | ストリームとファイル | `ReadableStream`、`FormData`、`File`、`FileReader` |
 | 暗号 | `crypto`（`getRandomValues`、`randomUUID`、`subtle`） |
@@ -181,7 +182,43 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | X11（`xcb`） | 未確認。Phase 0 で OpenGL ES のコンテキストを作れることだけ確かめた |
 | ウィンドウなし（`offscreen`） | 確認済み。自動試験はこの形で動く |
 
-## 6. 限界
+## 6. MapLibre GL JS
+
+Mapbox のサービスを使わない地図（自前のタイルだけを使い、ネットワークにつながない機器など）のために、MapLibre GL JS も動かせるようにした（2026-12-03）。
+ランタイムは、読み込まれたライブラリが Mapbox GL JS か MapLibre GL JS かを区別しない。違いが出るのは、次の 2 か所だけである。
+
+- **Qt Quick のアイテム**：`library` に `maplibre-gl.js`、`styleSheet` に `maplibre-gl.css` を渡す。
+  アイテムのページ（`mapdriver.js`）は、`mapboxgl` があればそれを、なければ `maplibregl` を使う。`accessToken` は要らない。
+- **ロゴと帰属表示**：両方のライブラリのクラス名（`mapboxgl-…` と `maplibregl-…`）を読む。
+  MapLibre GL JS は、既定ではロゴを出さず、ソースの `attribution` を帰属表示に出す。
+
+MapLibre GL JS は `tools/fetch-maplibre.sh` で取る（リポジトリには入れていない）。対象は 5.24.1 である。
+
+| 確かめたこと | 条件 |
+| --- | --- |
+| 4 つのバンドル（`maplibre-gl.js`、`-csp`、`-dev`、`-csp-worker`）を読み込める | `ctest` の `bundle.maplibre-*`、`worker.maplibre-bundle` |
+| raster ソース（256 px の JPEG）、raster-dem ソース（Terrain-RGB、512 px の PNG）と terrain、傾き 60 度、回転 | `ctest` の `maplibre.terrain`。開発機（Mesa）の OpenGL ES で描き、画素、標高（`queryTerrainElevation`）、WebGL のエラーがないことを見る。タイルは試験用のローカルのサーバーが出す |
+| GeoJSON の fill と line、`setFilter`、`setLayoutProperty`、`setData` の繰り返し | 同上。画素 |
+| `queryRenderedFeatures`、画面の四隅の `unproject`（地形あり）、`easeTo`、`flyTo` | 同上。戻り値と、動いた先 |
+| 帰属表示が DOM に作られる | 同上 |
+| Qt Quick のアイテム（`MapboxGLMap`）での表示、クエリ、`call`、`invoke`、`on`、画像、スタイルの切り替え、大きさの変更、タッチ | `mbrt-quick-check --maplibre DIR`、開発機。Mapbox GL JS と同じ 72 項目がすべて通る。トークンも通信も要らない |
+| 地図を作って消すことの繰り返し、非表示、読み込みの途中での破棄 | `mbrt-quick-check --maplibre DIR life 6`、開発機 |
+
+そのために足した Web API は、`ResizeObserver`、`DocumentFragment`（`document.createDocumentFragment`）、要素の `namespaceURI` の 3 つである。
+WebGL 2 の関数は、足していない。上の試験の範囲では、MapLibre GL JS は、実装済みの関数だけを呼んだ。
+
+確かめていないこと、できないことは次のとおりである。
+
+- **6.0 以降は動かせない。** 6.0 からは ES モジュール（`.mjs`）だけが配られていて、ランタイムはモジュールを読み込めない。
+- ベクタータイルのスタイル、文字（グリフ）、シンボル、地球表示、`hillshade`、`color-relief`、立体の建物は、MapLibre GL JS では確かめていない。
+- Chrome の描画との画素の比較は、MapLibre GL JS ではしていない。
+- 性能（毎秒のフレーム数、メモリ）は、MapLibre GL JS では測っていない。
+  地形のときにラスターのフェードを切る指定（[quick.md](quick.md) 6 節）が MapLibre GL JS でも効くかどうかも、確かめていない。
+- Raspberry Pi 4 や、ほかの GPU（PowerVR など）では動かしていない。
+  Mapbox GL JS では、WebGL 2 が受け付けて OpenGL ES 3 が断る引数が地形で見つかった（`renderbufferStorage` の `DEPTH_STENCIL`）。同じ種類の差が MapLibre GL JS の別の呼び出しで出るかどうかは、その機器で `MBRT_GLQUEUE_ERRORS=1` を付けて動かせば分かる。
+- ライセンスは、Mapbox GL JS とは別である（MapLibre GL JS は BSD-3-Clause）。
+
+## 7. 限界
 
 - 「確認済み」は、挙げた試験と目視の範囲である。
   WebGL の適合性試験や、Mapbox GL JS のレンダリング試験の全件は通していない。

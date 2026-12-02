@@ -24,6 +24,12 @@
 // maps are made and destroyed with small local styles and with Streets.
 // --own-context leaves Qt::AA_ShareOpenGLContexts unset: the maps share
 // their textures with the context of the window's scene graph.
+//
+//   mbrt-quick-check --maplibre DIR [life [CYCLES]]
+//
+// The same with MapLibre GL JS from DIR (maplibre-gl.js and maplibre-gl.css)
+// in place of Mapbox GL JS: no access token, no map loads and nothing asked
+// of a network.  `life` then leaves out the maps of Mapbox Streets.
 #include "../../examples/quick/mapenv.h"
 #include "quick/mapboxglmap.h"
 
@@ -52,6 +58,7 @@
 namespace {
 
 int failed = 0;
+QString maplibre; // the directory given with --maplibre
 
 void check(bool ok, const char *what, const QString &detail = QString())
 {
@@ -226,9 +233,11 @@ MapboxGLMap {
 
 void provide(QQmlContext *context)
 {
-    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.js"))));
-    context->setContextProperty(QStringLiteral("mapStyleSheet"), QUrl::fromLocalFile(mapenv::dist().absoluteFilePath(QStringLiteral("mapbox-gl.css"))));
-    context->setContextProperty(QStringLiteral("mapAccessToken"), qEnvironmentVariable("MAPBOX_ACCESS_TOKEN"));
+    const QDir dist = maplibre.isEmpty() ? mapenv::dist() : QDir(maplibre);
+    const QString name = maplibre.isEmpty() ? QStringLiteral("mapbox-gl") : QStringLiteral("maplibre-gl");
+    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(dist.absoluteFilePath(name + QStringLiteral(".js"))));
+    context->setContextProperty(QStringLiteral("mapStyleSheet"), QUrl::fromLocalFile(dist.absoluteFilePath(name + QStringLiteral(".css"))));
+    context->setContextProperty(QStringLiteral("mapAccessToken"), maplibre.isEmpty() ? qEnvironmentVariable("MAPBOX_ACCESS_TOKEN") : QString());
 }
 
 int life(QGuiApplication &app, int cycles)
@@ -370,7 +379,7 @@ int life(QGuiApplication &app, int cycles)
         delete map;
         return shown;
     });
-    madeAndDestroyed(QStringLiteral("made and destroyed, Streets"), 1.0, [&](int i) {
+    if (maplibre.isEmpty()) madeAndDestroyed(QStringLiteral("made and destroyed, Streets"), 1.0, [&](int i) {
         QObject *object = component.createWithInitialProperties(
             {{QStringLiteral("x"), 300}, {QStringLiteral("styleUrl"), QStringLiteral("mapbox://styles/mapbox/streets-v12")},
              {QStringLiteral("center"), QVariant::fromValue(QGeoCoordinate(35.681, 139.767 + 0.01 * (i % 4)))}, {QStringLiteral("zoomLevel"), 14}},
@@ -420,13 +429,17 @@ int main(int argc, char **argv)
     if (!ownContext)
         QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QGuiApplication app(argc, argv);
-    if (!qEnvironmentVariableIsSet("MAPBOX_ACCESS_TOKEN")) {
+    QStringList arguments = app.arguments().mid(1);
+    arguments.removeAll(QStringLiteral("--own-context"));
+    if (const qsizetype at = arguments.indexOf(QStringLiteral("--maplibre")); at >= 0 && at + 1 < arguments.size()) {
+        maplibre = arguments.at(at + 1);
+        arguments.remove(at, 2);
+    }
+    if (maplibre.isEmpty() && !qEnvironmentVariableIsSet("MAPBOX_ACCESS_TOKEN")) {
         std::fprintf(stderr, "mbrt-quick-check: MAPBOX_ACCESS_TOKEN is not set\n");
         return 2;
     }
     qmlRegisterType<MapboxGLMap>("MapboxGL", 1, 0, "MapboxGLMap");
-    QStringList arguments = app.arguments().mid(1);
-    arguments.removeAll(QStringLiteral("--own-context"));
     if (arguments.value(0) == QLatin1String("life")) {
         const int cycles = arguments.size() > 1 ? arguments.at(1).toInt() : 8;
         return life(app, qMax(cycles, 0));
@@ -467,6 +480,28 @@ int main(int argc, char **argv)
     check(QLineF(projected, centre).length() < 1, "fromCoordinate: the centre of the map is the centre of the item",
           QStringLiteral("(%1, %2)").arg(projected.x()).arg(projected.y()));
     noErrors("two maps: no errors");
+
+    // The attribution (a button at this width) is drawn over the map in its
+    // corner, from what the library built in its document.
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("frame.png"));
+        int marked = 0;
+        CHECK(waitFor([&] {
+            if (!b->saveFrame(path))
+                return false;
+            const QImage frame = QImage(path).convertToFormat(QImage::Format_ARGB32);
+            const double ratio = frame.width() / 400.0;
+            marked = 0;
+            for (int y = int(260 * ratio); y < frame.height(); y++) {
+                for (int x = int(340 * ratio); x < frame.width(); x++)
+                    marked += Scene::near(frame.pixelColor(x, y), backgroundB) ? 0 : 1;
+            }
+            return marked > 50;
+        }, 5000), "overlay: the attribution is drawn in the bottom right corner", QStringLiteral("%1 pixels").arg(marked));
+        const QImage frame = QImage(path);
+        check(Scene::near(frame.pixelColor(frame.width() / 2, frame.height() * 5 / 6), backgroundB), "overlay: and nothing in the middle below the square");
+    }
 
     // queryRenderedFeatures
     {
@@ -601,8 +636,12 @@ int main(int argc, char **argv)
     }
 
     // Another style.
+    // The style may be loaded before this thread looks again: the signal tells.
+    bool wasNotReady = false;
+    const auto watching = QObject::connect(a, &MapboxGLMap::mapReadyChanged, &app, [&wasNotReady](bool ready) { wasNotReady = wasNotReady || !ready; });
     a->setStyleUrl(style(backgroundC.name(), QStringLiteral("other"), white.name()));
-    CHECK(waitFor([&] { return !a->isMapReady(); }), "setStyleUrl: the map is not ready while the style loads");
+    CHECK(waitFor([&] { return wasNotReady; }), "setStyleUrl: the map is not ready while the style loads");
+    QObject::disconnect(watching);
     CHECK(waitFor([&] { return a->isMapReady(); }), "setStyleUrl: and is ready again");
     check(a->layerExists(QStringLiteral("other")), "setStyleUrl: the layer of the new style is there");
     check(!a->layerExists(QStringLiteral("square")), "setStyleUrl: the layer of the old style is gone");

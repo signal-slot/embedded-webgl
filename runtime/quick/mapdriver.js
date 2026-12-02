@@ -1,5 +1,6 @@
-// The page behind a map item: creates the Mapbox GL JS map and carries out
-// what the item asks for.  It runs in the runtime (MapboxGLMap); nothing in
+// The page behind a map item: creates the map of Mapbox GL JS, or of MapLibre
+// GL JS when that is the library the item was given, and carries out what
+// the item asks for.  It runs in the runtime (MapboxGLMap); nothing in
 // it depends on the runtime, so it also runs in a web page.
 //
 // From the host:  __config = {accessToken, styleUrl, center: [lng, lat], zoom, bearing, pitch, interactive}
@@ -42,13 +43,18 @@
         return JSON.parse(match[2] ? new TextDecoder().decode(decodeBase64(body)) : decodeURIComponent(body));
     };
 
-    if (config.accessToken)
+    // The library that was loaded before this script.  MapLibre GL JS has no access token.
+    const library = globalThis.mapboxgl || globalThis.maplibregl;
+    if (!library)
+        throw new Error('neither mapboxgl nor maplibregl is defined: the library is not Mapbox GL JS or MapLibre GL JS');
+    const prefix = globalThis.mapboxgl ? 'mapboxgl' : 'maplibregl';
+    if (config.accessToken && globalThis.mapboxgl)
         mapboxgl.accessToken = config.accessToken;
     // Without a size of its own the container is as large as the window (the
     // runtime), or the page's style sheet gives it that size (a web page).
     const container = document.createElement('div');
     document.body.appendChild(container);
-    const map = new mapboxgl.Map({
+    const map = new library.Map({
         container,
         style: styleOf(config.styleUrl),
         center: config.center || [0, 0],
@@ -285,7 +291,7 @@
                 else
                     map[name].disable();
             }
-            map.getCanvasContainer().classList.toggle('mapboxgl-interactive', on);
+            map.getCanvasContainer().classList.toggle(`${prefix}-interactive`, on);
             if (on)
                 map.getCanvas().setAttribute('tabindex', '0');
             else

@@ -1,5 +1,7 @@
 // The logo and the attribution of a map, read from the elements Mapbox GL JS
-// builds for them, for the embedder to draw (runtime/overlay.h).
+// or MapLibre GL JS builds for them, for the embedder to draw
+// (runtime/overlay.h).  The two libraries build the same elements and name
+// their classes alike: mapboxgl-... and maplibregl-...
 //
 // The model is looked at after every animation frame, after input, and in a
 // task of its own after the tree of the document changed; it is rebuilt when
@@ -10,8 +12,11 @@
     'use strict';
     const {document} = internal;
     const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+    // A selector, or a class, of either library.
+    const either = (selector) => `${selector}, ${selector.replace('mapboxgl-', 'maplibregl-')}`;
+    const marked = (element, name) => element.classList.contains(`mapboxgl-${name}`) || element.classList.contains(`maplibregl-${name}`);
     const cornerOf = (element, fallback) => {
-        for (const corner of corners) if (element.closest(`.mapboxgl-ctrl-${corner}`)) return corner;
+        for (const corner of corners) if (element.closest(either(`.mapboxgl-ctrl-${corner}`))) return corner;
         return fallback;
     };
     // Not hidden by the inline style of the element or of an ancestor.  (What
@@ -46,10 +51,10 @@
     const find = () => {
         if (foundAt === internal.treeVersion) return found;
         foundAt = internal.treeVersion;
-        const logo = document.querySelector('a.mapboxgl-ctrl-logo');
-        const attribution = document.querySelector('.mapboxgl-ctrl-attrib');
+        const logo = document.querySelector(either('a.mapboxgl-ctrl-logo'));
+        const attribution = document.querySelector(either('.mapboxgl-ctrl-attrib'));
         found = {
-            logo, attribution, inner: attribution?.querySelector('.mapboxgl-ctrl-attrib-inner'),
+            logo, attribution, inner: attribution?.querySelector(either('.mapboxgl-ctrl-attrib-inner')),
             logoCorner: logo ? cornerOf(logo, 'bottom-left') : 'bottom-left',
             attributionCorner: attribution ? cornerOf(attribution, 'bottom-right') : 'bottom-right'
         };
@@ -63,14 +68,14 @@
         return {
             logo: {
                 visible: !!logo && shown(logo), corner: logoCorner,
-                compact: !!logo && logo.classList.contains('mapboxgl-compact'), href: logo ? hrefOf(logo) : ''
+                compact: !!logo && marked(logo, 'compact'), href: logo ? hrefOf(logo) : ''
             },
             attribution: {
                 // The style sheet hides a control marked as empty.
-                visible: !!attribution && shown(attribution) && !attribution.classList.contains('mapboxgl-attrib-empty') && items.length > 0,
+                visible: !!attribution && shown(attribution) && !marked(attribution, 'attrib-empty') && items.length > 0,
                 corner: attributionCorner,
-                compact: !!attribution && attribution.classList.contains('mapboxgl-compact'),
-                open: !!attribution && attribution.classList.contains('mapboxgl-compact-show'),
+                compact: !!attribution && marked(attribution, 'compact'),
+                open: !!attribution && marked(attribution, 'compact-show'),
                 items
             }
         };
@@ -93,7 +98,7 @@
         setTimeout(() => { scheduled = false; internal.overlayUpdate(); }, 0);
     };
     internal.overlayToggleAttribution = () => {
-        document.querySelector('.mapboxgl-ctrl-attrib-button')?.click();
+        document.querySelector(either('.mapboxgl-ctrl-attrib-button'))?.click();
         internal.overlayUpdate();
     };
 })

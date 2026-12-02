@@ -237,6 +237,27 @@ if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
     set_tests_properties(bundle.version PROPERTIES PASS_REGULAR_EXPRESSION "^3\\.35\\.0")
 endif()
 
+# MapLibre GL JS (tools/fetch-maplibre.sh), for maps that use no Mapbox service.
+set(MAPLIBRE_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/maplibre-gl-js/npm/dist")
+if(EXISTS "${MAPLIBRE_GL_JS}/maplibre-gl.js")
+    foreach(bundle maplibre-gl maplibre-gl-csp maplibre-gl-dev)
+        add_test(NAME bundle.${bundle} COMMAND mbgl-run ${MAPLIBRE_GL_JS}/${bundle}.js)
+    endforeach()
+    add_test(NAME worker.maplibre-bundle COMMAND mbgl-run --worker ${MAPLIBRE_GL_JS}/maplibre-gl-csp-worker.js)
+    add_test(NAME bundle.maplibre-version COMMAND mbgl-run ${MAPLIBRE_GL_JS}/maplibre-gl.js -e "maplibregl.getVersion()")
+    set_tests_properties(bundle.maplibre-version PROPERTIES PASS_REGULAR_EXPRESSION "^5\\.")
+    # The bundle drawing on a real OpenGL ES context, with tiles from a local server.
+    if(NODE)
+        file(GLOB maplibre_tests CONFIGURE_DEPENDS tests/runtime/maplibre/*.js)
+        foreach(test ${maplibre_tests})
+            get_filename_component(name ${test} NAME_WE)
+            add_test(NAME maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 120000
+                --gl 512x384 ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${MAPLIBRE_GL_JS}/maplibre-gl.js ${test})
+            set_tests_properties(maplibre.${name} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endif()
+endif()
+
 # The tests keep nothing between runs and share nothing with each other or
 # with the user's maps: no compiled scripts and no HTTP responses on disk.
 get_property(all_tests DIRECTORY PROPERTY TESTS)

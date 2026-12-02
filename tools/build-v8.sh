@@ -69,6 +69,11 @@ use_custom_libcxx = false
 # Same heap layout as the V8 measured in Node.
 v8_enable_pointer_compression = false
 v8_enable_sandbox = false
+# V8 with pointer compression brings PartitionAlloc, which by default also
+# takes the place of malloc in whatever it is linked into: the application's
+# own allocations, Qt's and the driver's would go through it, and mallinfo
+# and mallopt would do nothing.  The process keeps its malloc.
+use_partition_alloc_as_malloc = false
 v8_enable_i18n_support = true
 v8_enable_webassembly = true
 # Temporal pulls in a Rust toolchain.

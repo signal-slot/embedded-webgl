@@ -3,7 +3,7 @@
 // The server's base URL is passed to the scripts as __runner.args and is the page URL.
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
-import {gzipSync} from 'node:zlib';
+import {crc32, deflateSync, gzipSync} from 'node:zlib';
 import {readFileSync, existsSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,6 +12,38 @@ const here = dirname(fileURLToPath(import.meta.url));
 const [command, ...args] = process.argv.slice(2);
 const bytes = Uint8Array.from({length: 256}, (v, i) => i);
 let served = 0, unchanged = 0;
+
+// Tiles for the maps with a raster source and terrain (tests/runtime/maplibre).
+// An RGB PNG from a function of the pixel.
+const png = (size, pixel) => {
+    const rows = Buffer.alloc(size * (1 + size * 3));
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) rows.set(pixel(x, y), y * (1 + size * 3) + 1 + x * 3);
+    }
+    const chunk = (type, data) => {
+        const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8);
+        out.writeUInt32BE(data.length, 0);
+        body.copy(out, 4);
+        out.writeUInt32BE(crc32(body), body.length + 4);
+        return out;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(size, 0);
+    header.writeUInt32BE(size, 4);
+    header.set([8, 2, 0, 0, 0], 8);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+};
+// Elevation as Terrain-RGB: a hill 2000 m high at (0, 0), about 0.1 degrees wide.
+const hillHeight = 2000, hillWidth = 0.05;
+const demTile = (z, tx, ty) => png(512, (x, y) => {
+    const n = 2 ** z, lng = (tx + (x + 0.5) / 512) / n * 360 - 180;
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + (y + 0.5) / 512) / n))) * 180 / Math.PI;
+    const metres = hillHeight * Math.exp(-(lng * lng + lat * lat) / (2 * hillWidth * hillWidth));
+    const value = Math.round((metres + 10000) * 10);
+    return [value >> 16 & 255, value >> 8 & 255, value & 255];
+});
+const photoTile = readFileSync(resolve(here, 'files/tiles/quarters.jpg'));
+let tilesServed = {photo: 0, dem: 0};
 
 const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -41,7 +73,14 @@ const server = createServer((request, response) => {
                 return send(304, {ETag: '"v1"', 'Cache-Control': 'max-age=2'});
             }
             return send(200, {'Content-Type': 'application/json', ETag: '"v1"', 'Cache-Control': 'max-age=1'}, JSON.stringify({n: ++served}));
+        case '/tiles/served': return send(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}, JSON.stringify(tilesServed));
         default: {
+            const tile = /^\/tiles\/(photo|dem)\/(\d+)\/(\d+)\/(\d+)\.(jpg|png)$/.exec(url.pathname);
+            if (tile) {
+                tilesServed[tile[1]]++;
+                if (tile[1] === 'photo') return send(200, {'Content-Type': 'image/jpeg'}, photoTile);
+                return send(200, {'Content-Type': 'image/png'}, demTile(Number(tile[2]), Number(tile[3]), Number(tile[4])));
+            }
             // Files for the map tests.
             const file = resolve(here, 'files', `.${url.pathname}`);
             if (file.startsWith(resolve(here, 'files')) && existsSync(file)) {

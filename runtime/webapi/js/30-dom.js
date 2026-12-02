@@ -12,7 +12,7 @@
     // document again only when it has grown.
     internal.domVersion = 0;
     internal.treeVersion = 0; // grows when a node enters or leaves a tree
-    const changed = () => { internal.domVersion++; };
+    const changed = () => { internal.domVersion++; internal.boxesChanged?.(); };
 
     // ------------------------------------------------------------- nodes
     const kids = new WeakMap(); // Node -> child array
@@ -42,11 +42,16 @@
             changed();
             internal.treeChanged?.();
         }
-        appendChild(child) { this.#adopt(child); childrenOf(this).push(child); return child; }
+        // A fragment gives its children instead of itself.
+        appendChild(child) {
+            if (child instanceof DocumentFragment) { for (const c of child.childNodes) this.appendChild(c); return child; }
+            this.#adopt(child); childrenOf(this).push(child); return child;
+        }
         insertBefore(child, reference) {
             if (reference === null || reference === undefined) return this.appendChild(child);
             if (reference.parentNode !== this) throw new DOMException('The node before which the new node is to be inserted is not a child of this node.', 'NotFoundError');
             if (child === reference) return child;
+            if (child instanceof DocumentFragment) { for (const c of child.childNodes) this.insertBefore(c, reference); return child; }
             this.#adopt(child);
             const list = childrenOf(this);
             list.splice(list.indexOf(reference), 0, child);
@@ -118,7 +123,11 @@
 
     // Of an inline style, only what hides an element counts as a change of the
     // document (see `changed` above): a page moves its elements every frame.
-    const styleChanged = (key) => { if (key === 'display' || key === 'visibility' || key === 'cssText') changed(); };
+    // A width or height may change the box of an element (ResizeObserver, js/40-window.js).
+    const styleChanged = (key) => {
+        if (key === 'display' || key === 'visibility' || key === 'cssText') changed();
+        if (key === 'width' || key === 'height' || key === 'cssText') internal.boxesChanged?.();
+    };
     const camel = (name) => name.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
     const dashed = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
     // Inline style: whatever is assigned is stored and returned.  Nothing is computed from it
@@ -242,6 +251,7 @@
         constructor(localName) { super(); this.#localName = localName; }
         get nodeType() { return 1; }
         get localName() { return this.#localName; }
+        get namespaceURI() { return this instanceof SVGElement ? 'http://www.w3.org/2000/svg' : 'http://www.w3.org/1999/xhtml'; }
         get tagName() { return this.#localName.toUpperCase(); }
         get nodeName() { return this.tagName; }
         get id() { return this.getAttribute('id') ?? ''; }
@@ -407,6 +417,7 @@
         }
         createElementNS(namespace, name) { return namespace === 'http://www.w3.org/2000/svg' ? new SVGElement(String(name)) : this.createElement(name); }
         createTextNode(data) { return new Text(data); }
+        createDocumentFragment() { return new DocumentFragment(); }
         getElementById(id) { for (const e of descendants(this)) if (e.id === String(id)) return e; return null; }
         querySelectorAll(selector) { const test = compileSelector(selector); return [...descendants(this)].filter(test); }
         querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
@@ -417,6 +428,14 @@
     // Present so that `'onfullscreenchange' in document` is true, as in current browsers.
     internal.handlerAttribute(Document.prototype, 'fullscreenchange');
     internal.handlerAttribute(Document.prototype, 'visibilitychange');
+
+    class DocumentFragment extends Node {
+        get nodeType() { return 11; }
+        get nodeName() { return '#document-fragment'; }
+        get children() { return childrenOf(this).filter((n) => n instanceof Element); }
+        querySelectorAll(selector) { const test = compileSelector(selector); return [...descendants(this)].filter(test); }
+        querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+    }
 
     class DOMParser {
         parseFromString(text, type) {
@@ -472,7 +491,7 @@
 
     internal.document = new Document();
     Object.assign(globalThis, {Node, Text, Element, HTMLElement, SVGElement, HTMLDivElement, HTMLSpanElement, HTMLButtonElement, HTMLAnchorElement,
-        HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DOMParser, DOMRect, DOMTokenList,
+        HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DocumentFragment, DOMParser, DOMRect, DOMTokenList,
         UIEvent, MouseEvent, WheelEvent, PointerEvent, KeyboardEvent, FocusEvent, TouchEvent, Touch});
     Object.assign(internal, {Node, Element, HTMLCanvasElement, MouseEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent});
 })

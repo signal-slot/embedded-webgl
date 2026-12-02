@@ -96,6 +96,57 @@
         removeListener(listener) { this.removeEventListener('change', listener); }
     }
 
+    // ResizeObserver.  An element's box is its inline size in px or the box of
+    // what it is in, up to the surface (Element#getBoundingClientRect): it
+    // changes with an inline width or height, with the element entering or
+    // leaving the document, and with the surface.  The boxes are compared
+    // after each of those and with every animation frame, and an element is
+    // reported once when it begins to be observed, as in a browser.
+    const resizeObservers = new Set();
+    let boxCheck = 0;
+    const checkBoxes = () => {
+        boxCheck = 0;
+        for (const observer of [...resizeObservers]) observer[deliver]();
+    };
+    const deliver = Symbol('deliver');
+    internal.boxesChanged = () => { if (resizeObservers.size && !boxCheck) boxCheck = setTimeout(checkBoxes, 0); };
+    const boxSize = (width, height) => Object.freeze([Object.freeze({inlineSize: width, blockSize: height})]);
+    class ResizeObserver {
+        #callback;
+        #targets = new Map(); // element -> [width, height] reported last, or null
+        constructor(callback) {
+            if (typeof callback !== 'function') throw new TypeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'.");
+            this.#callback = callback;
+        }
+        observe(target) {
+            if (!(target instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+            if (!this.#targets.has(target)) this.#targets.set(target, null);
+            resizeObservers.add(this);
+            internal.boxesChanged();
+        }
+        unobserve(target) {
+            this.#targets.delete(target);
+            if (!this.#targets.size) resizeObservers.delete(this);
+        }
+        disconnect() {
+            this.#targets.clear();
+            resizeObservers.delete(this);
+        }
+        [deliver]() {
+            const entries = [];
+            for (const [target, last] of this.#targets) {
+                const rect = target.getBoundingClientRect();
+                if (last && last[0] === rect.width && last[1] === rect.height) continue;
+                this.#targets.set(target, [rect.width, rect.height]);
+                entries.push({target, contentRect: rect, borderBoxSize: boxSize(rect.width, rect.height), contentBoxSize: boxSize(rect.width, rect.height),
+                    devicePixelContentBoxSize: boxSize(Math.round(rect.width * env.devicePixelRatio), Math.round(rect.height * env.devicePixelRatio))});
+            }
+            if (!entries.length) return;
+            try { this.#callback.call(this, entries, this); } catch (error) { internal.reportError(error); }
+        }
+    }
+    globalThis.addEventListener('resize', () => internal.boxesChanged());
+
     // Animation frames follow the surface's display; without a surface they come from a timer.
     const requestFrame = internal.requestFrame ?? ((callback) => setTimeout(callback, env.frameInterval));
     let frameId = 0, frameTimer = 0, frameCallbacks = new Map();
@@ -114,6 +165,7 @@
         for (const callback of callbacks.values()) {
             try { callback(time); } catch (error) { internal.reportError(error); }
         }
+        if (resizeObservers.size) checkBoxes();
         // What the frame changed in the logo and the attribution (js/42-overlay.js).
         internal.overlayUpdate?.();
     };
@@ -125,7 +177,7 @@
         window: globalThis, parent: globalThis, top: globalThis, frames: globalThis,
         document: internal.document, location, history, navigator, screen,
         localStorage: new Storage(), sessionStorage: new Storage(), Storage,
-        getComputedStyle, matchMedia: (query) => new MediaQueryList(query), MediaQueryList,
+        getComputedStyle, matchMedia: (query) => new MediaQueryList(query), MediaQueryList, ResizeObserver,
         requestAnimationFrame, cancelAnimationFrame,
         scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0, scrollTo() {}, scroll() {},
         isSecureContext: pageUrl.protocol === 'https:' || pageUrl.hostname === 'localhost',

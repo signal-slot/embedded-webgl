@@ -6,6 +6,7 @@ SoW 6 節の Qt Quick 用アイテムの実装で、ソースは `runtime/quick/
 - 記録日：2026-11-29（5 節と 6 節は 2026-11-30 に更新）
 - 2026-11-28 までは、QtMultiProcessSystem の上で MapLibre と Qt WebEngine の地図と並べて比べる環境が、このリポジトリにあった。
   2026-11-29 に外した。その環境と、そこで測った 3 方式の値は、このリポジトリの履歴にも残していない。
+- MapLibre GL JS も同じアイテムで動く。`library` と `styleSheet` に MapLibre GL JS のファイルを渡す（[compatibility.md](compatibility.md) 6 節）。
 - Qt WebEngine との比較は、`tools/webengine-ref` と `tools/perf/` で行う（[performance.md](performance.md)、[rpi4.md](rpi4.md) 6 節）。
 
 ## 1. API

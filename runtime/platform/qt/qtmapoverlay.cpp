@@ -68,7 +68,10 @@ bool QtMapOverlay::setStyleSheet(const QByteArray &css)
     m_logo.reset();
     m_logoImage = QImage();
     // a.mapboxgl-ctrl-logo{...background-image:url("data:image/svg+xml;charset=utf-8,<percent-encoded SVG>")}
-    const qsizetype rule = css.indexOf("a.mapboxgl-ctrl-logo");
+    // MapLibre GL JS names the rule a.maplibregl-ctrl-logo.
+    qsizetype rule = css.indexOf("a.mapboxgl-ctrl-logo");
+    if (rule < 0)
+        rule = css.indexOf("a.maplibregl-ctrl-logo");
     const qsizetype end = rule < 0 ? -1 : css.indexOf('}', rule);
     qsizetype url = rule < 0 ? -1 : css.indexOf("url(", rule);
     if (url < 0 || end < 0 || url > end)

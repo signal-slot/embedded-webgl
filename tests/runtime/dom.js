@@ -162,3 +162,63 @@ test('localStorage and history', () => {
     history.replaceState(null, '', location.pathname);
     assertEqual(location.href, 'http://localhost/');
 });
+
+test('ResizeObserver reports an element once, and again when its box changes', async () => {
+    const element = document.createElement('div');
+    element.style.width = '120px';
+    element.style.height = '80px';
+    document.body.appendChild(element);
+    const seen = [];
+    const observer = new ResizeObserver((entries, self) => {
+        for (const entry of entries) seen.push([entry.target === element, entry.contentRect.width, entry.contentRect.height, entry.borderBoxSize[0].inlineSize, self === observer]);
+    });
+    observer.observe(element);
+    assertEqual(seen, [], 'not before the script returns');
+    await sleep(30);
+    assertEqual(seen, [[true, 120, 80, 120, true]], 'the first observation');
+    await sleep(60);
+    assertEqual(seen.length, 1, 'nothing while the box stays');
+    element.style.width = '200px';
+    await sleep(30);
+    assertEqual(seen[1], [true, 200, 80, 200, true], 'a new width');
+    element.style.cssText = 'width: 50px; height: 60px';
+    await sleep(30);
+    assertEqual(seen[2], [true, 50, 60, 50, true], 'a new style text');
+    observer.unobserve(element);
+    element.style.width = '10px';
+    await sleep(30);
+    assertEqual(seen.length, 3, 'nothing after unobserve');
+    observer.observe(element);
+    await sleep(30);
+    assertEqual(seen.length, 4, 'observed again');
+    observer.disconnect();
+    element.style.width = '300px';
+    await sleep(30);
+    assertEqual(seen.length, 4, 'nothing after disconnect');
+    element.remove();
+    let threw = false;
+    try { new ResizeObserver(() => {}).observe({}); } catch (error) { threw = error instanceof TypeError; }
+    assert(threw, 'observe() wants an element');
+});
+
+test('DocumentFragment gives its children to the node it is appended to', () => {
+    const fragment = document.createDocumentFragment();
+    assertEqual([fragment.nodeType, fragment.hasChildNodes(), fragment instanceof DocumentFragment], [11, false, true]);
+    const link = document.createElement('a');
+    link.textContent = 'one';
+    fragment.append(link, ' | ', 'two');
+    assertEqual([fragment.childNodes.length, fragment.textContent, fragment.querySelectorAll('a').length], [3, 'one | two', 1]);
+    const inner = document.createDocumentFragment();
+    inner.append('zero ');
+    const parent = document.createElement('div');
+    parent.appendChild(document.createElement('span'));
+    parent.replaceChildren(fragment);
+    parent.insertBefore(inner, parent.firstChild);
+    assertEqual([parent.innerHTML, fragment.childNodes.length, inner.childNodes.length, link.parentNode === parent], ['zero <a>one</a> | two', 0, 0, true]);
+});
+
+test('namespaceURI of HTML and SVG elements', () => {
+    const get = Object.getOwnPropertyDescriptor(Element.prototype, 'namespaceURI').get;
+    assertEqual([get.call(document.createElement('a')), document.createElementNS('http://www.w3.org/2000/svg', 'svg').namespaceURI],
+        ['http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000/svg']);
+});
