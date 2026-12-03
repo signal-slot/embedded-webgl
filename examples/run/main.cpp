@@ -48,6 +48,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QTouchEvent>
+#include <QtGui/qtestsupport_gui.h>
 #include <QWheelEvent>
 #include <QWindow>
 
@@ -285,11 +286,41 @@ int main(int argc, char **argv)
                 const QEventPoint::State state = f[1] == QLatin1String("p") ? QEventPoint::Pressed : f[1] == QLatin1String("r") ? QEventPoint::Released
                     : f[1] == QLatin1String("s") ? QEventPoint::Stationary : QEventPoint::Updated;
                 const QPointF at(f[2].toDouble(), f[3].toDouble());
-                points << QEventPoint(f[0].toInt(), state, at, at);
+                points << QEventPoint(f[0].toInt(), state, at, window ? window->mapToGlobal(at) : at);
             }
             const QEvent::Type qtType = type == "begin" ? QEvent::TouchBegin : type == "end" ? QEvent::TouchEnd
                 : type == "cancel" ? QEvent::TouchCancel : QEvent::TouchUpdate;
-            event = new QTouchEvent(qtType, &touchScreen, Qt::NoModifier, points);
+            // To a window the way Qt delivers the touches of a panel, so that
+            // the points have the position in the window that Qt gives them.
+            // (An event made here has no such position.)
+            if (qtType != QEvent::TouchCancel) {
+                // Without a window of the map, a window that is never shown
+                // takes them and passes them on, as a Qt Quick item does.
+                static QWindow *const hidden = [inputSource] {
+                    struct PassOn : QObject {
+                        QObject *to;
+                        bool eventFilter(QObject *, QEvent *event) override
+                        {
+                            if (event->type() < QEvent::TouchBegin || event->type() > QEvent::TouchEnd)
+                                return false;
+                            QCoreApplication::postEvent(to, event->clone());
+                            return true;
+                        }
+                    };
+                    auto *taker = new QWindow;
+                    auto *passOn = new PassOn;
+                    passOn->to = inputSource;
+                    passOn->setParent(taker);
+                    taker->installEventFilter(passOn);
+                    return taker;
+                }();
+                QWindow *target = window ? window.get() : hidden;
+                // Qt drops the touches of a device that it does not know; this one it knows.
+                static QPointingDevice *const panel = QTest::createTouchDevice();
+                QMetaObject::invokeMethod(target, [target, points] { qt_handleTouchEventv2(target, panel, points, Qt::NoModifier); }, Qt::QueuedConnection);
+            } else {
+                event = new QTouchEvent(qtType, &touchScreen, Qt::NoModifier, points);
+            }
         } else if (kind == "resize") {
             const QSize size(int(number(1)), int(number(2)));
             if (window)

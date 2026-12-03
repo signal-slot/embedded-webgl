@@ -700,8 +700,13 @@ int main(int argc, char **argv)
         CHECK(waitFor([&] { return b->center().longitude() < before - 10; }, 3000), "touch: one finger pans the map",
               QStringLiteral("longitude %1 to %2").arg(before).arg(b->center().longitude()));
 
-        // Two fingers move apart, from 100 to 200: one zoom level.
+        // Two fingers move apart, from 100 to 200: one zoom level.  They are
+        // around the middle of the item, which is not at the corner of the
+        // window, so the centre of the map stays where it is.
+        QTest::qWait(1500); // the pan has come to rest
         before = b->zoomLevel();
+        const QGeoCoordinate held = b->center();
+        const double pixel = 360.0 / (512 * std::pow(2.0, before));
         QTest::touchEvent(s.window, panel).press(0, in(150, 150)).press(1, in(250, 150));
         for (int i = 1; i <= steps; i++) {
             QTest::qWait(30);
@@ -712,6 +717,11 @@ int main(int argc, char **argv)
         QTest::touchEvent(s.window, panel).release(0, in(100, 150)).release(1, in(300, 150));
         CHECK(waitFor([&] { return b->zoomLevel() > before + 0.7; }, 3000), "touch: two fingers moving apart zoom in",
               QStringLiteral("zoom %1 to %2").arg(before).arg(b->zoomLevel()));
+        QTest::qWait(500);
+        CHECK(std::abs(b->center().longitude() - held.longitude()) < 3 * pixel && std::abs(b->center().latitude() - held.latitude()) < 3 * pixel,
+              "touch: the zoom is around the point between the fingers",
+              QStringLiteral("origin of the item (%1, %2), centre moved by (%3, %4) pixels").arg(origin.x()).arg(origin.y())
+                  .arg((b->center().longitude() - held.longitude()) / pixel).arg((b->center().latitude() - held.latitude()) / pixel));
 
         // Two fingers turn by 60 degrees around the middle.
         before = b->bearing();

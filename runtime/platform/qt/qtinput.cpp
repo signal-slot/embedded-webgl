@@ -40,9 +40,10 @@ input::TouchPoint pointOf(const QEventPoint &point)
 {
     input::TouchPoint out;
     out.id = point.id();
-    // For a window the scene is the window.
-    out.x = point.scenePosition().x();
-    out.y = point.scenePosition().y();
+    // The position in the receiver: the window, or the Qt Quick item that
+    // passed its event on (the scene position is that of the whole window).
+    out.x = point.position().x();
+    out.y = point.position().y();
     out.radiusX = point.ellipseDiameters().width() / 2;
     out.radiusY = point.ellipseDiameters().height() / 2;
     out.force = point.pressure();
