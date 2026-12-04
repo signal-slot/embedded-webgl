@@ -14,6 +14,7 @@
 #include "quick/qtquicksurface.h"
 
 #include <QDateTime>
+#include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -411,14 +412,61 @@ private:
             fail(QStringLiteral("cannot prepare the page"));
             return false;
         }
-        const struct {
-            const QByteArray &text;
-            QString name;
-        } scripts[] = {{m_setup.library, m_setup.libraryName}, {m_setup.driver, QStringLiteral("mapdriver.js")}};
-        for (const auto &script : scripts) {
-            const auto result = host.evaluate(std::string_view(script.text.constData(), size_t(script.text.size())), script.name.toStdString());
+        // The library: a classic script that defines its global, or an ES
+        // module (the builds in dist/esm of Mapbox GL JS, MapLibre GL JS from
+        // 6.0 on).  What has import or export statements does not compile as
+        // a classic script; a .mjs file is not tried as one.
+        const QUrl libraryUrl(m_setup.libraryName);
+        bool asModule = libraryUrl.path().endsWith(QLatin1String(".mjs"));
+        if (!asModule) {
+            const auto result = host.evaluate(std::string_view(m_setup.library.constData(), size_t(m_setup.library.size())), m_setup.libraryName.toStdString());
+            if (!result && !QString::fromStdString(result.error().message).startsWith(QLatin1String("SyntaxError"))) {
+                fail(m_setup.libraryName + QStringLiteral(": ") + redacted(QString::fromStdString(result.error().message)));
+                return false;
+            }
+            asModule = !result;
+        }
+        if (asModule) {
+            if (!libraryUrl.isLocalFile()) {
+                fail(QStringLiteral("%1 is an ES module: it has to be a file, so that what it imports can be found beside it").arg(m_setup.libraryName));
+                return false;
+            }
+            // The other modules it imports are read as it goes; this thread waits here for them.
+            bool finished = false;
+            QString error;
+            QEventLoop waiting;
+            host.importModule(libraryUrl.toString().toStdString(), [&](std::expected<mbrt::Value, mbrt::JsError> result) {
+                finished = true;
+                if (!result) {
+                    error = redacted(QString::fromStdString(result.error().message));
+                } else {
+                    // The global the classic build of the same library defines.
+                    static const char define[] = "(function (ns, address) {\n"
+                                                 "    const library = ns.default && ns.default.Map ? ns.default : ns;\n"
+                                                 "    globalThis[typeof library.setAccessToken === 'function' ? 'mapboxgl' : 'maplibregl'] = library;\n"
+                                                 "    globalThis.__libraryUrl = address;\n"
+                                                 "})";
+                    const auto function = host.evaluate(define, "MapboxGLMap");
+                    const mbrt::Value arguments[] = {*result, engine.string(libraryUrl.toString().toStdString())};
+                    if (!function || !function->call({}, arguments))
+                        error = QStringLiteral("cannot define the library");
+                }
+                waiting.quit();
+            });
+            if (!finished)
+                waiting.exec();
+            if (!finished || !error.isEmpty()) {
+                // Not finished: the thread was told to end.
+                if (finished)
+                    fail(m_setup.libraryName + QStringLiteral(": ") + error);
+                return false;
+            }
+        }
+        startupMark("script");
+        {
+            const auto result = host.evaluate(std::string_view(m_setup.driver.constData(), size_t(m_setup.driver.size())), "mapdriver.js");
             if (!result) {
-                fail(script.name + QStringLiteral(": ") + redacted(QString::fromStdString(result.error().message)));
+                fail(QStringLiteral("mapdriver.js: ") + redacted(QString::fromStdString(result.error().message)));
                 return false;
             }
             startupMark("script");

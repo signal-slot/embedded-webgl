@@ -222,3 +222,17 @@ test('namespaceURI of HTML and SVG elements', () => {
     assertEqual([get.call(document.createElement('a')), document.createElementNS('http://www.w3.org/2000/svg', 'svg').namespaceURI],
         ['http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000/svg']);
 });
+
+test('accessors and methods a library may take from the prototypes', () => {
+    // MapLibre GL JS 6 keeps these to clean the HTML of an attribution.
+    const body = Object.getOwnPropertyDescriptor(Document.prototype, 'body').get;
+    const parsed = new DOMParser().parseFromString('<b>bold</b><i>italic</i>', 'text/html');
+    assert(body.call(parsed) === parsed.body && body.call(document) === document.body, 'Document.prototype.body');
+    for (const name of ['documentElement', 'head', 'activeElement'])
+        assert(typeof Object.getOwnPropertyDescriptor(Document.prototype, name).get === 'function', name);
+    const remove = Object.getOwnPropertyDescriptor(Element.prototype, 'remove').value;
+    remove.call(parsed.body.firstChild);
+    assertEqual(parsed.body.innerHTML, '<i>italic</i>');
+    const childNodes = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
+    assertEqual(childNodes.call(parsed.body).length, 1);
+});

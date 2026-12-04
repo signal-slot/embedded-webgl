@@ -31,6 +31,11 @@ struct Environment {
     double screenWidth = 800, screenHeight = 600;
     double frameInterval = 16;                 // milliseconds between animation frames, until a surface drives them
 
+    // What the names of the scripts given to Host::evaluate are relative to,
+    // when they are paths of files and not addresses: a file: address of a
+    // directory, with the slash at its end.  import() in such a script finds
+    // modules relative to the script.  Empty: relative to `url`.
+    std::string scriptBase;
     // For a worker: the name and the script URL it was created with.  `url`
     // stays the address of the page that owns the worker.
     std::string workerName, workerScriptUrl;
@@ -65,6 +70,11 @@ public:
 
     // Evaluates a classic script as one task: microtasks run before this returns.
     std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name);
+
+    // Loads the ES module at `address` (http:, https: or file:) with all it
+    // imports and runs it.  `done` gets its namespace object, or the error,
+    // in a later task.  import() in a script does the same for the script.
+    void importModule(std::string_view address, std::function<void(std::expected<Value, JsError>)> done);
 
     // Runs host code as one task and then the microtask queue.  Everything
     // that calls into JavaScript from the event loop goes through here.
@@ -149,6 +159,8 @@ void installPerformance(Host &host);
 void installTextDecoder(Host &host);
 void installFetch(Host &host);
 void installMessaging(Host &host);
+// ES modules: what the loader written in JavaScript needs of the engine.
+void installModules(Host &host);
 void installWorkers(Host &host);
 // Animation frames driven by the surface; without a surface they come from a timer.
 void installFrames(Host &host);

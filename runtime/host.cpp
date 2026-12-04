@@ -58,6 +58,7 @@ Host::Host(const Platform &platform, const HostOptions &options)
     // The natives the scripts look up on the internal object come first.
     installFetch(*this);
     installMessaging(*this);
+    installModules(*this);
     if (options.kind == HostOptions::Kind::Window)
         installWorkers(*this);
     if (options.kind == HostOptions::Kind::Window && platform.surface) {
@@ -70,6 +71,32 @@ Host::Host(const Platform &platform, const HostOptions &options)
         platform.graphics->install(*this);
     installScripts(*this);
     webApiStartMs = platform.loop.now() - start - engineStartMs;
+}
+
+void Host::importModule(std::string_view address, std::function<void(std::expected<Value, JsError>)> done)
+{
+    runTask([&] {
+        const Value args[] = {m_engine->string(address), m_engine->undefined(), m_engine->boolean(true)};
+        const auto promise = m_internal.get("importModule").call({}, args);
+        if (!promise) {
+            done(std::unexpected(promise.error()));
+            return;
+        }
+        const auto shared = std::make_shared<std::function<void(std::expected<Value, JsError>)>>(std::move(done));
+        const Value handlers[] = {
+            m_engine->function("imported", [shared](CallInfo &call) {
+                (*shared)(call.arg(0));
+                return Value();
+            }),
+            m_engine->function("importFailed", [shared](CallInfo &call) {
+                const Value error = call.arg(0), stack = error.get("stack");
+                (*shared)(std::unexpected(JsError{error.toString(), stack.isString() ? stack.toString() : std::string(), error}));
+                return Value();
+            }),
+        };
+        if (const auto chained = promise->get("then").call(*promise, handlers); !chained)
+            (*shared)(std::unexpected(chained.error()));
+    });
 }
 
 void Host::logMemory(const char *when, double intervalMs)

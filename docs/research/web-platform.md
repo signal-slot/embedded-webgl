@@ -162,6 +162,7 @@ mapboxgl.workerUrl = window.URL.createObjectURL(new Blob([workerBundleString], {
   実際に呼ばれるのは、独自のタイル供給元（`src/source/tile_provider.ts`）を使うときだけで、Streets と Standard では呼ばれなかった。
 - ESM ビルド（`dist/esm/`）は静的な `import` を使うので、こちらを動かすならモジュールのローダーが要る。
   UMD で足りるので、ESM ビルドは対象にしない。
+  （2026-12-04 に改めた。モジュールのローダーを作り、ESM ビルドも、モジュールとしての Worker も動かしている。[compatibility.md](../compatibility.md) 4.4 節。）
 
 ### 3.4 Worker 側の環境
 

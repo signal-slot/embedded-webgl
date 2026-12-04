@@ -224,6 +224,33 @@ void installWorkers(Host &host)
         return Value();
     }));
 
+    // workerStartModule(id, url, mayReadFiles[, source]): the worker loads and runs its script as an ES
+    // module; with `source` it has the text already.
+    host.internal().set("workerStartModule", engine.function("workerStartModule", [workers](CallInfo &call) {
+        const auto it = workers->records.find(uint32_t(call.arg(0).toNumber()));
+        if (it == workers->records.end())
+            return Value();
+        Record &record = it->second;
+        const std::shared_ptr<Shared> shared = record.shared;
+        const bool given = call.arg(3).isString();
+        record.thread->post([shared, url = call.arg(1).toString(), files = call.arg(2).toBoolean(), given, source = given ? call.arg(3).toString() : std::string()] {
+            Host *host = shared->host.get();
+            if (!host || shared->terminated)
+                return;
+            host->log("worker", "module script " + url);
+            host->runTask([&] {
+                const Value args[] = {host->engine().string(url), host->engine().boolean(files), given ? host->engine().string(source) : host->engine().undefined()};
+                if (auto result = host->internal().get("runModuleWorker").call({}, args); !result)
+                    host->reportUncaught(result.error());
+            });
+        });
+        record.started = true;
+        for (const std::shared_ptr<SerializedValue> &message : record.queued)
+            record.thread->post([shared, message] { deliverToWorker(shared, message); });
+        record.queued.clear();
+        return Value();
+    }));
+
     // workerPost(id, value, ...transfer)
     host.internal().set("workerPost", engine.function("workerPost", [workers](CallInfo &call) {
         const auto it = workers->records.find(uint32_t(call.arg(0).toNumber()));

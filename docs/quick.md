@@ -7,6 +7,9 @@ SoW 6 節の Qt Quick 用アイテムの実装で、ソースは `runtime/quick/
 - 2026-11-28 までは、QtMultiProcessSystem の上で MapLibre と Qt WebEngine の地図と並べて比べる環境が、このリポジトリにあった。
   2026-11-29 に外した。その環境と、そこで測った 3 方式の値は、このリポジトリの履歴にも残していない。
 - MapLibre GL JS も同じアイテムで動く。`library` と `styleSheet` に MapLibre GL JS のファイルを渡す（[compatibility.md](compatibility.md) 6 節）。
+- `library` は、1 ファイルのビルド（`mapbox-gl.js`）でも、ES モジュールのビルド（`esm/mapbox-gl.js`、`maplibre-gl.mjs`）でもよい。
+  モジュールのときは、それが import するファイルを隣から読むので、`library` はファイルでなければならない（Qt のリソースからは読めない）。
+  `.mjs` はモジュールとして読み、そのほかは、通常のスクリプトとして構文が通らないときにモジュールとして読む（[compatibility.md](compatibility.md) 4.4 節）。
 - Qt WebEngine との比較は、`tools/webengine-ref` と `tools/perf/` で行う（[performance.md](performance.md)、[rpi4.md](rpi4.md) 6 節）。
 
 ## 1. API

@@ -1,10 +1,14 @@
 // webengine-ref: runs a script written for mbgl-run in Qt WebEngine, as the
 // reference to compare the runtime with (SoW 7).
 //
-//   webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... MAPBOX_GL_DIST_DIR SCRIPT.js
+//   webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... [--module] MAPBOX_GL_DIST_DIR SCRIPT.js
 //
 // The page loads mapbox-gl.css and mapbox-gl.js from the directory and then
-// the script.  tools/webengine-ref/shim.js gives the script `__runner`.
+// the script.  With --module it imports the ES module build (esm/mapbox-gl.js)
+// instead and gives the script the same global through
+// tests/runtime/lib/mapbox-module.js, as mbgl-run --import does.  Chromium
+// does not import modules from files by default; --module turns that on
+// (--allow-file-access-from-files).  tools/webengine-ref/shim.js gives the script `__runner`.
 // The environment variables the script may read are MAPBOX_ACCESS_TOKEN,
 // MAPBOX_STYLE, TOUR_ZOOM and TOUR_PITCH.  Console output goes to stdout with
 // the time since the process started; "memory" lines give the RSS and PSS of
@@ -27,6 +31,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstring>
 #include <functional>
 
 namespace {
@@ -106,6 +111,11 @@ int main(int argc, char **argv)
 {
     processClock.start();
     const qint64 startEpoch = QDateTime::currentMSecsSinceEpoch();
+    bool moduleBuild = false;
+    for (int i = 1; i < argc; ++i)
+        moduleBuild = moduleBuild || !strcmp(argv[i], "--module");
+    if (moduleBuild)
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", qgetenv("QTWEBENGINE_CHROMIUM_FLAGS") + " --allow-file-access-from-files");
     QApplication app(argc, argv);
     QStringList positional, scriptArgs;
     QString frameCsv;
@@ -119,12 +129,14 @@ int main(int argc, char **argv)
             frameCsv = args[++i];
         } else if (args[i] == QLatin1String("--arg") && i + 1 < args.size()) {
             scriptArgs << args[++i];
+        } else if (args[i] == QLatin1String("--module")) {
+            // seen above
         } else {
             positional << args[i];
         }
     }
     if (positional.size() != 2 || size.isEmpty()) {
-        fprintf(stderr, "usage: webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... MAPBOX_GL_DIST_DIR SCRIPT.js\n");
+        fprintf(stderr, "usage: webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... [--module] MAPBOX_GL_DIST_DIR SCRIPT.js\n");
         return 2;
     }
     const QDir dist(positional[0]);
@@ -172,11 +184,22 @@ int main(int argc, char **argv)
             });
         }
     };
+    const QString scriptUrl = QUrl::fromLocalFile(QFileInfo(positional[1]).absoluteFilePath()).toString();
+    // With --module: the module, then the global made of it, then the script, each after the one before.
+    const QString scripts = !moduleBuild ? QStringLiteral("<script src=\"mapbox-gl.js\"></script><script src=\"%1\"></script>").arg(scriptUrl)
+        : QStringLiteral("<script type=\"module\">import * as library from './esm/mapbox-gl.js';\n"
+                         "window.mapboxglModule = library;\n"
+                         "for (const src of ['%1', '%2']) {\n"
+                         "    await new Promise((resolve, reject) => {\n"
+                         "        const script = document.createElement('script');\n"
+                         "        script.src = src; script.onload = resolve; script.onerror = () => reject(new Error('cannot load ' + src));\n"
+                         "        document.body.appendChild(script);\n"
+                         "    });\n"
+                         "}</script>").arg(QUrl::fromLocalFile(QStringLiteral(WEBENGINE_REF_MODULE_GLOBAL)).toString(), scriptUrl);
     const QString html = QStringLiteral(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><link rel=\"stylesheet\" href=\"mapbox-gl.css\">"
         "<style>html, body { margin: 0; height: 100%; overflow: hidden; } body > div { width: 100vw; height: 100vh; }</style></head>"
-        "<body><script src=\"mapbox-gl.js\"></script><script src=\"%1\"></script></body></html>")
-        .arg(QUrl::fromLocalFile(QFileInfo(positional[1]).absoluteFilePath()).toString());
+        "<body>%1</body></html>").arg(scripts);
     page.setHtml(html, QUrl::fromLocalFile(dist.absolutePath() + QLatin1Char('/')));
     view.show();
     QTimer::singleShot(180000, &app, [] {

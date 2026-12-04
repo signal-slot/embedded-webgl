@@ -1,9 +1,9 @@
 // Worker, on the side that creates it.
 // Installed on the main thread only: a worker cannot create workers.
 //
-// The script is always evaluated as a classic script.  Mapbox GL JS asks for
-// {type: 'module'}, but its worker bundle has no import or export statements
-// (docs/research/web-platform.md, 3.3).
+// With {type: 'module'} the worker loads its script as an ES module itself
+// (js/28-modules.js).  A blob exists on this side only, so its text is read
+// here and handed over.
 (function (native, internal) {
     'use strict';
     const {EventTarget, DOMException, MessageEvent, ErrorEvent} = internal;
@@ -24,12 +24,21 @@
                     const handled = !internal.dispatch(this, new ErrorEvent('error', {message, cancelable: true}), true);
                     if (!handled) console.error(`Uncaught error in worker: ${stack || message}`);
                 });
-            // Messages posted before the script has arrived are kept in order by the native side.
+            // Messages posted before the script has run are kept in order: here
+            // until the script is handed over, and in the worker until it has run.
+            const module = options.type === 'module';
+            // A file only when this side runs modules from files itself.
+            const files = internal.localModules === true;
+            if (module && url.protocol !== 'blob:') {
+                internal.workerStartModule(this.#id, url.href, url.protocol !== 'file:' || files);
+                return;
+            }
             fetch(url.href).then((response) => {
                 if (!response.ok) throw new Error(`HTTP status ${response.status}`);
                 return response.text();
             }).then((source) => {
-                internal.workerStart(this.#id, source, url.href);
+                if (module) internal.workerStartModule(this.#id, url.href, files, source);
+                else internal.workerStart(this.#id, source, url.href);
             }, (error) => {
                 internal.dispatch(this, new ErrorEvent('error', {message: `Failed to load worker script ${url.href}: ${error.message}`}), true);
             });

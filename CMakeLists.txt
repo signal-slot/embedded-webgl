@@ -72,6 +72,7 @@ add_library(mbrt STATIC
     runtime/webapi/frames.cpp
     runtime/webapi/fetch.cpp
     runtime/webapi/messaging.cpp
+    runtime/webapi/modules.cpp
     runtime/webapi/globalscope.cpp
     runtime/webapi/input.cpp
     runtime/webapi/overlay.cpp
@@ -163,7 +164,8 @@ target_link_libraries(mbgl-run PRIVATE mbrt-qt-gui v8)
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
 if(Qt6WebEngineWidgets_FOUND)
     add_executable(webengine-ref tools/webengine-ref/main.cpp)
-    target_compile_definitions(webengine-ref PRIVATE WEBENGINE_REF_SHIM="${CMAKE_CURRENT_LIST_DIR}/tools/webengine-ref/shim.js")
+    target_compile_definitions(webengine-ref PRIVATE WEBENGINE_REF_SHIM="${CMAKE_CURRENT_LIST_DIR}/tools/webengine-ref/shim.js"
+        WEBENGINE_REF_MODULE_GLOBAL="${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/mapbox-module.js")
     target_link_libraries(webengine-ref PRIVATE Qt6::WebEngineWidgets)
 endif()
 
@@ -208,6 +210,8 @@ if(NODE)
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/fetch.js)
     add_test(NAME http.cache COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/cache.js)
+    add_test(NAME http.modules COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/modules.js)
 endif()
 set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
 if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
@@ -235,6 +239,36 @@ if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
     endif()
     add_test(NAME bundle.version COMMAND mbgl-run ${MAPBOX_GL_JS}/mapbox-gl.js -e "mapboxgl.version")
     set_tests_properties(bundle.version PROPERTIES PASS_REGULAR_EXPRESSION "^3\\.35\\.0")
+    # The ES module build of the same release: several files that import each
+    # other, parts that are loaded when a style needs them, a module worker.
+    if(EXISTS "${MAPBOX_GL_JS}/esm/mapbox-gl.js")
+        set(module --import mapboxglModule=${MAPBOX_GL_JS}/esm/mapbox-gl.js ${lib}/mapbox-module.js)
+        add_test(NAME module.version COMMAND mbgl-run ${module} -e "mapboxgl.version")
+        set_tests_properties(module.version PROPERTIES PASS_REGULAR_EXPRESSION "3\\.35\\.0")
+        foreach(test ${render_tests})
+            get_filename_component(name ${test} NAME_WE)
+            add_test(NAME module.render.${name} COMMAND mbgl-run --wait --timeout 60000 --gl 256x256 --css ${MAPBOX_GL_JS}/mapbox-gl.css ${lib}/harness.js ${module} ${test})
+            set_tests_properties(module.render.${name} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endif()
+endif()
+
+# MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).
+set(MAPLIBRE_GL_JS_6 "${CMAKE_CURRENT_LIST_DIR}/third_party/maplibre-gl-js/npm6/dist")
+if(EXISTS "${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs")
+    add_test(NAME module.maplibre-version COMMAND mbgl-run --import maplibregl=${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs -e "maplibregl.getVersion()")
+    set_tests_properties(module.maplibre-version PROPERTIES PASS_REGULAR_EXPRESSION "6\\.")
+    if(NODE)
+        file(GLOB maplibre_tests CONFIGURE_DEPENDS tests/runtime/maplibre/*.js)
+        foreach(test ${maplibre_tests})
+            get_filename_component(name ${test} NAME_WE)
+            # From a file it has to be told where its worker is.
+            add_test(NAME module.maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 120000
+                --gl 512x384 ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js --import maplibregl=${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs
+                ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/maplibre-module.js ${test})
+            set_tests_properties(module.maplibre.${name} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endif()
 endif()
 
 # MapLibre GL JS (tools/fetch-maplibre.sh), for maps that use no Mapbox service.

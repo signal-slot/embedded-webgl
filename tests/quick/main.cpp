@@ -27,6 +27,9 @@
 //
 //   mbrt-quick-check --maplibre DIR [life [CYCLES]]
 //
+// --module, with either: the ES module build of the library (dist/esm of
+// Mapbox GL JS, maplibre-gl.mjs) instead of the single file.
+//
 // The same with MapLibre GL JS from DIR (maplibre-gl.js and maplibre-gl.css)
 // in place of Mapbox GL JS: no access token, no map loads and nothing asked
 // of a network.  `life` then leaves out the maps of Mapbox Streets.
@@ -59,6 +62,7 @@ namespace {
 
 int failed = 0;
 QString maplibre; // the directory given with --maplibre
+bool moduleBuild = false; // --module: the ES module build of the library
 
 void check(bool ok, const char *what, const QString &detail = QString())
 {
@@ -235,7 +239,10 @@ void provide(QQmlContext *context)
 {
     const QDir dist = maplibre.isEmpty() ? mapenv::dist() : QDir(maplibre);
     const QString name = maplibre.isEmpty() ? QStringLiteral("mapbox-gl") : QStringLiteral("maplibre-gl");
-    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(dist.absoluteFilePath(name + QStringLiteral(".js"))));
+    // The ES module build: dist/esm of Mapbox GL JS; of MapLibre GL JS the .mjs file, which from 6.0 on is all there is.
+    const QString library = !maplibre.isEmpty() ? (moduleBuild || !dist.exists(name + QStringLiteral(".js")) ? name + QStringLiteral(".mjs") : name + QStringLiteral(".js"))
+        : moduleBuild ? QStringLiteral("esm/") + name + QStringLiteral(".js") : name + QStringLiteral(".js");
+    context->setContextProperty(QStringLiteral("mapLibrary"), QUrl::fromLocalFile(dist.absoluteFilePath(library)));
     context->setContextProperty(QStringLiteral("mapStyleSheet"), QUrl::fromLocalFile(dist.absoluteFilePath(name + QStringLiteral(".css"))));
     context->setContextProperty(QStringLiteral("mapAccessToken"), maplibre.isEmpty() ? qEnvironmentVariable("MAPBOX_ACCESS_TOKEN") : QString());
 }
@@ -431,6 +438,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     QStringList arguments = app.arguments().mid(1);
     arguments.removeAll(QStringLiteral("--own-context"));
+    moduleBuild = arguments.removeAll(QStringLiteral("--module")) > 0;
     if (const qsizetype at = arguments.indexOf(QStringLiteral("--maplibre")); at >= 0 && at + 1 < arguments.size()) {
         maplibre = arguments.at(at + 1);
         arguments.remove(at, 2);
@@ -481,9 +489,12 @@ int main(int argc, char **argv)
           QStringLiteral("(%1, %2)").arg(projected.x()).arg(projected.y()));
     noErrors("two maps: no errors");
 
-    // The attribution (a button at this width) is drawn over the map in its
-    // corner, from what the library built in its document.
+    // What the library built in its document is drawn over the map in its
+    // corners.  MapLibre GL JS always has an attribution (a button at this
+    // width), bottom right.  Mapbox GL JS has none for a style without
+    // sources that name one, as here, and always has its logo, bottom left.
     {
+        const bool logo = maplibre.isEmpty();
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("frame.png"));
         int marked = 0;
@@ -493,12 +504,14 @@ int main(int argc, char **argv)
             const QImage frame = QImage(path).convertToFormat(QImage::Format_ARGB32);
             const double ratio = frame.width() / 400.0;
             marked = 0;
+            const int from = logo ? 0 : int(340 * ratio), to = logo ? int(110 * ratio) : frame.width();
             for (int y = int(260 * ratio); y < frame.height(); y++) {
-                for (int x = int(340 * ratio); x < frame.width(); x++)
+                for (int x = from; x < to; x++)
                     marked += Scene::near(frame.pixelColor(x, y), backgroundB) ? 0 : 1;
             }
             return marked > 50;
-        }, 5000), "overlay: the attribution is drawn in the bottom right corner", QStringLiteral("%1 pixels").arg(marked));
+        }, 5000), logo ? "overlay: the logo is drawn in the bottom left corner" : "overlay: the attribution is drawn in the bottom right corner",
+              QStringLiteral("%1 pixels").arg(marked));
         const QImage frame = QImage(path);
         check(Scene::near(frame.pixelColor(frame.width() / 2, frame.height() * 5 / 6), backgroundB), "overlay: and nothing in the middle below the square");
     }

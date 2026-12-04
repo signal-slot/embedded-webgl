@@ -3,6 +3,11 @@
 // Usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
 //                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links] FILE... [-e EXPRESSION]...
 //
+// --import NAME=MODULE, among the files and in their order, loads an ES
+// module (a file or an address) with all it imports, runs it, and makes its
+// default export, or else its namespace, the global NAME; its address is
+// __runner.imports.NAME.
+//
 // --css names mapbox-gl.css, from which the Mapbox logo is taken; by default
 // it is looked for beside the script files.  --log prints the runtime's own
 // log for the named stages (startup, worker, webgl, net, frame, or all).
@@ -39,7 +44,9 @@
 
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -48,6 +55,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QTouchEvent>
+#include <QUrl>
 #include <QtGui/qtestsupport_gui.h>
 #include <QWheelEvent>
 #include <QWindow>
@@ -100,11 +108,12 @@ int main(int argc, char **argv)
         else if (args[i] == "--profile" && i + 1 < args.size()) profileDirectory = args[++i];
         else if (args[i] == "--frame-csv" && i + 1 < args.size()) frameCsv = args[++i];
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
+        else if (args[i] == "--import" && i + 1 < args.size()) files << QLatin1Char('\x01') + args[++i];
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] FILE... [-e EXPRESSION]...\n");
+                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -118,6 +127,8 @@ int main(int argc, char **argv)
     // --worker gives the scripts the global scope of a worker instead of a window.
     if (!pageUrl.isEmpty())
         options.environment.url = pageUrl.toStdString();
+    // The files are named as they were given: import() in one of them is relative to it.
+    options.environment.scriptBase = QUrl::fromLocalFile(QDir::currentPath() + QLatin1Char('/')).toString().toStdString();
     options.kind = worker ? mbrt::HostOptions::Kind::Worker : mbrt::HostOptions::Kind::Window;
     options.profileDirectory = profileDirectory.toStdString();
     options.measureWebGL = !frameCsv.isEmpty();
@@ -411,9 +422,46 @@ int main(int argc, char **argv)
     runner.set("opened", engine.function("opened", [&](mbrt::CallInfo &call) { return call.engine.string(opened.join(QLatin1Char('\n')).toStdString()); }));
     // --arg VALUE, any number of times: __runner.args is their newline-joined list.
     runner.set("args", engine.string(scriptArgs.join(QLatin1Char('\n')).toStdString()));
+    // __runner.imports: the address of each module given with --import, by its global name.
+    const mbrt::Value imports = engine.object();
+    runner.set("imports", imports);
     engine.global().set("__runner", runner);
 
     for (const QString &name : files) {
+        if (name.startsWith(QLatin1Char('\x01'))) {
+            // --import NAME=MODULE: the module runs before the next file is read.
+            const int equals = int(name.indexOf(QLatin1Char('=')));
+            const QString global = equals > 0 ? name.mid(1, equals - 1) : QString(), module = name.mid(equals + 1);
+            const QString address = module.contains(QLatin1String("://")) ? module : QUrl::fromLocalFile(QFileInfo(module).absoluteFilePath()).toString();
+            const double start = loop.now();
+            bool finished = false, failed = false;
+            QEventLoop waiting;
+            host.importModule(address.toStdString(), [&](std::expected<mbrt::Value, mbrt::JsError> result) {
+                finished = true;
+                if (!result) {
+                    failed = true;
+                    fprintf(stderr, "%s: %s\n%s\n", qPrintable(module), result.error().message.c_str(), result.error().stack.c_str());
+                } else if (!global.isEmpty()) {
+                    imports.set(global.toStdString(), host.engine().string(address.toStdString()));
+                    // The default export when there is one, as `import NAME from` gives it.
+                    const mbrt::Value byDefault = result->get("default");
+                    host.engine().global().set(global.toStdString(), byDefault.isUndefined() ? *result : byDefault);
+                }
+                waiting.quit();
+            });
+            if (!finished) {
+                QTimer::singleShot(timeout > 0 ? timeout : 60000, &waiting, [&] { waiting.exit(1); });
+                if (waiting.exec() != 0) {
+                    fprintf(stderr, "mbgl-run: %s did not load in time\n", qPrintable(module));
+                    return 124;
+                }
+            }
+            if (failed)
+                return 1;
+            if (verbose)
+                fprintf(stderr, "mbgl-run: %s imported in %.1f ms\n", qPrintable(module), loop.now() - start);
+            continue;
+        }
         QFile file(name);
         if (!file.open(QIODevice::ReadOnly)) {
             fprintf(stderr, "mbgl-run: cannot read %s\n", qPrintable(name));

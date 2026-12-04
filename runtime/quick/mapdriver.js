@@ -48,8 +48,18 @@
     if (!library)
         throw new Error('neither mapboxgl nor maplibregl is defined: the library is not Mapbox GL JS or MapLibre GL JS');
     const prefix = globalThis.mapboxgl ? 'mapboxgl' : 'maplibregl';
-    if (config.accessToken && globalThis.mapboxgl)
-        mapboxgl.accessToken = config.accessToken;
+    if (config.accessToken && globalThis.mapboxgl) {
+        // The module build has a function for it; its namespace cannot be assigned to.
+        if (typeof mapboxgl.setAccessToken === 'function') mapboxgl.setAccessToken(config.accessToken);
+        else mapboxgl.accessToken = config.accessToken;
+    }
+    // MapLibre GL JS as a module finds its worker beside itself only when it
+    // came over HTTP.  From a file it is told: the name is the one it would use.
+    if (globalThis.maplibregl && typeof globalThis.__libraryUrl === 'string' && typeof library.setWorkerUrl === 'function'
+        && typeof library.getWorkerUrl === 'function' && !library.getWorkerUrl()) {
+        const dev = globalThis.__libraryUrl.endsWith('-dev.mjs');
+        library.setWorkerUrl(new URL(dev ? 'maplibre-gl-worker-dev.mjs' : 'maplibre-gl-worker.mjs', globalThis.__libraryUrl).href);
+    }
     // Without a size of its own the container is as large as the window (the
     // runtime), or the page's style sheet gives it that size (a web page).
     const container = document.createElement('div');

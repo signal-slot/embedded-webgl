@@ -123,6 +123,8 @@ public:
     void throwTypeError(std::string_view message);
     void throwRangeError(std::string_view message);
     void throwError(std::string_view message);
+    // The same with a value that is at hand: an exception caught before.
+    void throwValue(const Value &exception);
 
     bool threw() const { return m_threw; }
 
@@ -175,6 +177,26 @@ public:
 
     // Evaluates a classic script.
     std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name);
+
+    // ES modules.  The engine compiles, links and runs them; finding and
+    // reading them is the work of the host (runtime/webapi/js/28-modules.js).
+    //
+    // Compiles `source` as the module with the address `url` and returns the
+    // specifiers of its static imports, in the order of the source.
+    std::expected<std::vector<std::string>, JsError> compileModule(std::string_view source, std::string_view url);
+    bool hasModule(std::string_view url) const;
+    // Says which module the module `referrer` means by `specifier`.
+    void resolveModule(std::string_view referrer, std::string_view specifier, std::string_view url);
+    // Links the module with everything it imports, all compiled and resolved
+    // before, and runs it.  The result is a promise that settles when the
+    // module has run; it is the same for every call.
+    std::expected<Value, JsError> evaluateModule(std::string_view url);
+    // The namespace object of a module that was evaluated.
+    Value moduleNamespace(std::string_view url);
+    // What import() calls: function (specifier, referrer) -> promise of the
+    // namespace, where `referrer` is the name of the script or the address
+    // of the module that asks.
+    void setImportHook(const Value &function);
 
     // Runs the microtask queue until it is empty.  The host calls this after
     // every task; the engine never runs microtasks on its own.

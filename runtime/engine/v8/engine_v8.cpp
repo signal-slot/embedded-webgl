@@ -348,6 +348,22 @@ struct Engine::Private {
     // Scripts whose compiled form is written out once they have run for a while.
     std::unordered_map<int, v8::Global<v8::UnboundScript>> uncached;
     int nextUncached = 0;
+    // ES modules by their address, and which address a specifier in a module means.
+    struct ModuleRecord {
+        std::string url;
+        v8::Global<v8::Module> module;
+    };
+    std::unordered_map<std::string, std::unique_ptr<ModuleRecord>> modules;
+    std::unordered_multimap<int, ModuleRecord *> modulesByHash;
+    std::unordered_map<std::string, std::string> moduleResolutions; // "referrer\nspecifier" -> address
+    std::unordered_map<int, v8::Global<v8::UnboundModuleScript>> uncachedModules;
+    v8::Global<v8::Function> importHook;
+    ModuleRecord *recordOf(v8::Local<v8::Module> module);
+    static v8::MaybeLocal<v8::Module> resolveModule(v8::Local<v8::Context> context, v8::Local<v8::String> specifier,
+                                                    v8::Local<v8::FixedArray> attributes, v8::Local<v8::Module> referrer);
+    static v8::MaybeLocal<v8::Promise> importDynamically(v8::Local<v8::Context> context, v8::Local<v8::Data> options, v8::Local<v8::Value> resourceName,
+                                                         v8::Local<v8::String> specifier, v8::Local<v8::FixedArray> attributes);
+    static void initializeImportMeta(v8::Local<v8::Context> context, v8::Local<v8::Module> module, v8::Local<v8::Object> meta);
     v8::Isolate *isolate = nullptr;
     v8::Global<v8::Context> context;
     // Set to false when the isolate goes away, so that Values that outlive
@@ -598,6 +614,13 @@ void CallInfo::throwError(std::string_view message)
     m_threw = true;
 }
 
+void CallInfo::throwValue(const Value &exception)
+{
+    v8::Isolate *isolate = engine.d()->isolate;
+    isolate->ThrowException(local(isolate, exception));
+    m_threw = true;
+}
+
 // ----------------------------------------------------------------- Engine
 
 Value Engine::Private::wrap(v8::Local<v8::Value> value)
@@ -689,6 +712,8 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     d->post = options.post;
     d->isolate->SetMicrotasksPolicy(v8::MicrotasksPolicy::kExplicit);
     d->isolate->SetPromiseRejectCallback(Private::promiseRejected);
+    d->isolate->SetHostImportModuleDynamicallyCallback(Private::importDynamically);
+    d->isolate->SetHostInitializeImportMetaObjectCallback(Private::initializeImportMeta);
     d->isolate->SetCaptureStackTraceForUncaughtExceptions(true, 32);
     v8::Isolate::Scope isolateScope(d->isolate);
     v8::HandleScope scope(d->isolate);
@@ -705,6 +730,10 @@ Engine::~Engine()
 {
     *m_d->alive = false;
     m_d->uncached.clear();
+    m_d->uncachedModules.clear();
+    m_d->modulesByHash.clear();
+    m_d->modules.clear();
+    m_d->importHook.Reset();
     m_d->rejections.clear();
     if (m_d->profiler)
         m_d->profiler->Dispose();
@@ -773,6 +802,178 @@ std::expected<Value, JsError> Engine::evaluate(std::string_view source, std::str
         }, 10000);
     }
     return m_d->wrap(result);
+}
+
+// ------------------------------------------------------------- modules
+
+Engine::Private::ModuleRecord *Engine::Private::recordOf(v8::Local<v8::Module> module)
+{
+    const auto range = modulesByHash.equal_range(module->GetIdentityHash());
+    for (auto it = range.first; it != range.second; ++it) {
+        if (it->second->module == module)
+            return it->second;
+    }
+    return nullptr;
+}
+
+v8::MaybeLocal<v8::Module> Engine::Private::resolveModule(v8::Local<v8::Context> context, v8::Local<v8::String> specifier, v8::Local<v8::FixedArray>,
+                                                          v8::Local<v8::Module> referrer)
+{
+    v8::Isolate *isolate = v8::Isolate::GetCurrent();
+    auto *d = static_cast<Private *>(isolate->GetData(0));
+    const v8::String::Utf8Value text(isolate, specifier);
+    const std::string name(*text ? *text : "", size_t(text.length()));
+    const ModuleRecord *from = d->recordOf(referrer);
+    if (from) {
+        const auto resolved = d->moduleResolutions.find(from->url + "\n" + name);
+        if (resolved != d->moduleResolutions.end()) {
+            const auto found = d->modules.find(resolved->second);
+            if (found != d->modules.end())
+                return found->second->module.Get(isolate);
+        }
+    }
+    isolate->ThrowException(v8::Exception::TypeError(
+        newString(isolate, "The module \"" + name + "\" imported by " + (from ? from->url : std::string("a module")) + " was not loaded")));
+    (void)context;
+    return {};
+}
+
+v8::MaybeLocal<v8::Promise> Engine::Private::importDynamically(v8::Local<v8::Context> context, v8::Local<v8::Data>, v8::Local<v8::Value> resourceName,
+                                                               v8::Local<v8::String> specifier, v8::Local<v8::FixedArray>)
+{
+    v8::Isolate *isolate = v8::Isolate::GetCurrent();
+    auto *d = static_cast<Private *>(isolate->GetData(0));
+    v8::Local<v8::Promise::Resolver> resolver;
+    if (!v8::Promise::Resolver::New(context).ToLocal(&resolver))
+        return {};
+    v8::TryCatch tryCatch(isolate);
+    v8::Local<v8::Value> result;
+    if (d->importHook.IsEmpty()) {
+        resolver->Reject(context, v8::Exception::TypeError(newString(isolate, "import() is not available here"))).Check();
+    } else {
+        v8::Local<v8::Value> args[] = {specifier, resourceName};
+        if (d->importHook.Get(isolate)->Call(context, v8::Undefined(isolate), 2, args).ToLocal(&result))
+            resolver->Resolve(context, result).Check(); // a promise: the result follows it
+        else if (tryCatch.HasCaught() && tryCatch.CanContinue())
+            resolver->Reject(context, tryCatch.Exception()).Check();
+        else
+            return {};
+    }
+    return resolver->GetPromise();
+}
+
+void Engine::Private::initializeImportMeta(v8::Local<v8::Context> context, v8::Local<v8::Module> module, v8::Local<v8::Object> meta)
+{
+    v8::Isolate *isolate = v8::Isolate::GetCurrent();
+    auto *d = static_cast<Private *>(isolate->GetData(0));
+    if (const ModuleRecord *record = d->recordOf(module))
+        meta->CreateDataProperty(context, newString(isolate, "url"), newString(isolate, record->url)).Check();
+}
+
+std::expected<std::vector<std::string>, JsError> Engine::compileModule(std::string_view source, std::string_view url)
+{
+    Private::Scope scope(m_d.get());
+    v8::Isolate *isolate = m_d->isolate;
+    v8::TryCatch tryCatch(isolate);
+    const std::string address(url);
+    v8::Local<v8::Module> module;
+    const auto known = m_d->modules.find(address);
+    if (known != m_d->modules.end()) {
+        module = known->second->module.Get(isolate);
+    } else {
+        const v8::ScriptOrigin origin(newString(isolate, url), 0, 0, false, -1, v8::Local<v8::Value>(), false, false, true);
+        const bool cache = source.size() >= codecache::smallest && !m_d->codeCacheDirectory.empty();
+        // Not the key of the same text compiled as a classic script.
+        const std::string key = cache ? codecache::key(source) + "-m" : std::string();
+        const codecache::Data data = cache ? codecache::load(m_d->codeCacheDirectory, key) : codecache::Data();
+        v8::ScriptCompiler::Source compiled(
+            newString(isolate, source), origin,
+            data ? new v8::ScriptCompiler::CachedData(data->bytes, int(data->size), v8::ScriptCompiler::CachedData::BufferNotOwned) : nullptr);
+        if (!v8::ScriptCompiler::CompileModule(isolate, &compiled, data ? v8::ScriptCompiler::kConsumeCodeCache : v8::ScriptCompiler::kNoCompileOptions)
+                 .ToLocal(&module))
+            return std::unexpected(m_d->error(scope.context, tryCatch));
+        const bool refused = data && compiled.GetCachedData() && compiled.GetCachedData()->rejected;
+        if (refused)
+            codecache::forget(key);
+        auto record = std::make_unique<Private::ModuleRecord>();
+        record->url = address;
+        record->module.Reset(isolate, module);
+        m_d->modulesByHash.emplace(module->GetIdentityHash(), record.get());
+        m_d->modules.emplace(address, std::move(record));
+        if (cache && (!data || refused) && m_d->post) {
+            // As for a classic script: later, with the functions compiled while it ran.
+            const int id = m_d->nextUncached++;
+            m_d->uncachedModules[id].Reset(isolate, module->GetUnboundModuleScript());
+            m_d->post([d = m_d.get(), alive = m_d->alive, id, key] {
+                if (!*alive)
+                    return;
+                Private::Scope scope(d);
+                const auto found = d->uncachedModules.find(id);
+                if (found == d->uncachedModules.end())
+                    return;
+                const std::unique_ptr<v8::ScriptCompiler::CachedData> made(v8::ScriptCompiler::CreateCodeCache(found->second.Get(d->isolate)));
+                d->uncachedModules.erase(found);
+                if (made && made->length > 0)
+                    codecache::store(d->codeCacheDirectory, key, made->data, size_t(made->length));
+            }, 10000);
+        }
+    }
+    std::vector<std::string> specifiers;
+    v8::Local<v8::FixedArray> requests = module->GetModuleRequests();
+    for (int i = 0; i < requests->Length(); ++i) {
+        const v8::String::Utf8Value text(isolate, requests->Get(i).As<v8::ModuleRequest>()->GetSpecifier());
+        specifiers.emplace_back(*text ? *text : "", size_t(text.length()));
+    }
+    return specifiers;
+}
+
+bool Engine::hasModule(std::string_view url) const
+{
+    return m_d->modules.contains(std::string(url));
+}
+
+void Engine::resolveModule(std::string_view referrer, std::string_view specifier, std::string_view url)
+{
+    m_d->moduleResolutions[std::string(referrer) + "\n" + std::string(specifier)] = std::string(url);
+}
+
+std::expected<Value, JsError> Engine::evaluateModule(std::string_view url)
+{
+    Private::Scope scope(m_d.get());
+    v8::Isolate *isolate = m_d->isolate;
+    v8::TryCatch tryCatch(isolate);
+    const auto found = m_d->modules.find(std::string(url));
+    if (found == m_d->modules.end())
+        return std::unexpected(JsError{"TypeError: the module " + std::string(url) + " was not loaded", {}, {}});
+    v8::Local<v8::Module> module = found->second->module.Get(isolate);
+    if (module->GetStatus() == v8::Module::kErrored)
+        return std::unexpected(m_d->error(scope.context, module->GetException()));
+    v8::Local<v8::Value> result;
+    if (!module->InstantiateModule(scope.context, Private::resolveModule).FromMaybe(false) || !module->Evaluate(scope.context).ToLocal(&result))
+        return std::unexpected(m_d->error(scope.context, tryCatch));
+    return m_d->wrap(result);
+}
+
+Value Engine::moduleNamespace(std::string_view url)
+{
+    Private::Scope scope(m_d.get());
+    const auto found = m_d->modules.find(std::string(url));
+    if (found == m_d->modules.end())
+        return Value();
+    v8::Local<v8::Module> module = found->second->module.Get(m_d->isolate);
+    if (module->GetStatus() < v8::Module::kInstantiated)
+        return Value();
+    return m_d->wrap(module->GetModuleNamespace());
+}
+
+void Engine::setImportHook(const Value &function)
+{
+    Private::Scope scope(m_d.get());
+    v8::Local<v8::Value> value = local(m_d->isolate, function);
+    if (value->IsFunction())
+        m_d->importHook.Reset(m_d->isolate, value.As<v8::Function>());
+    else
+        m_d->importHook.Reset();
 }
 
 void Engine::runMicrotasks()

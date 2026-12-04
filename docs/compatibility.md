@@ -151,7 +151,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | WebGL 2 | Mapbox GL JS が使うメソッドと拡張。データの外を読み書きさせない検証 | タイマーの問い合わせ、transform feedback、サンプラーオブジェクト、圧縮テクスチャ、ピクセルアンパックバッファ、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
 | Canvas 2D | パス、塗り、線、グラデーション、クリップ、合成、テキスト、画素の読み書き、`drawImage` | 影、`filter`、パターン、`arcTo`、`roundRect`、当たり判定、SVG パス文字列からの `Path2D`、`convertToBlob`、`OffscreenCanvas` の WebGL |
 | 画像 | PNG、JPEG、WebP、GIF のデコード。`createImageBitmap`、`<img>` | ほかの形式（SVG を含む）。`createImageBitmap` のオプションは `imageOrientation` だけ |
-| Worker | `Worker`、`postMessage`、structured clone、`ArrayBuffer` と `ImageBitmap` の移転 | `MessagePort` の移転、`SharedArrayBuffer` の共有。モジュールの Worker は通常のスクリプトとして評価する |
+| Worker | `Worker`、`postMessage`、structured clone、`ArrayBuffer` と `ImageBitmap` の移転 | `MessagePort` の移転、`SharedArrayBuffer` の共有。モジュールの Worker（`{type: 'module'}`）は、ES モジュールとして評価する（4.4 節） |
 | `MessageChannel` | 同じスコープの中での通信 | 別のスレッドへのポートの受け渡し |
 | エラー | `error`、`unhandledrejection` のイベント | `unhandledrejection` の `promise`（つねに `null`）、`rejectionhandled` |
 | `matchMedia` | `resolution` の問い合わせ | ほかのメディア特性（つねに不一致）。変化の通知 |
@@ -182,17 +182,99 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | X11（`xcb`） | 未確認。Phase 0 で OpenGL ES のコンテキストを作れることだけ確かめた |
 | ウィンドウなし（`offscreen`） | 確認済み。自動試験はこの形で動く |
 
+### 4.4 ES モジュール
+
+ライブラリが ES モジュールとして配られている場合も、そのまま読み込める（2026-12-04）。
+Mapbox GL JS の `dist/esm/`（17 ファイルに分かれ、Standard スタイル用などの部分は使うときに読む）と、MapLibre GL JS の 6.0 以降（`.mjs` だけを配る）がこれに当たる。
+
+| 動くもの | 確かめ方 |
+| --- | --- |
+| `import` 文と `export` 文、互いに import し合うモジュール、トップレベルの `await` | `ctest` の `runtime.modules` |
+| `import()`（モジュールの中と、通常のスクリプトの中）、`import.meta.url` | 同上 |
+| モジュールの Worker（ファイル、HTTP、blob）。スクリプトが動く前に送ったメッセージは、動いたあとに順に届く | 同上と `http.modules` |
+| HTTP から取るモジュール | `ctest` の `http.modules` |
+| Mapbox GL JS 3.35.0 のモジュール版 | `ctest` の `module.version`、`module.render.*`（1 ファイル版と同じ描画の試験）。`mbrt-quick-check --module`（74 項目） |
+| MapLibre GL JS 6.20.0 | `ctest` の `module.maplibre-version`、`module.maplibre.terrain`。`mbrt-quick-check --maplibre DIR`（75 項目） |
+
+決まりと、できないことは次のとおりである。
+
+- **モジュールの場所**は、`http:`、`https:`、`file:` のアドレスで決まる。
+  `file:` のモジュールを読めるのは、組み込む側（`Host::importModule`）、組み込む側が渡したスクリプト、それ自身が `file:` のモジュール、そのページが作った blob だけである。
+  ネットワークから来たモジュールは、この機械のファイルを import できない。
+  `fetch` は、今までどおり `file:` を読まない。
+- `import x from 'パッケージ名'` の形（相対でも絶対でもない指定）は、エラーになる。インポートマップはない。
+- JSON や CSS のモジュール（`with {type: 'json'}`）は、読めない。
+- 応答の `Content-Type` は見ない。ブラウザは、JavaScript の型でない応答をモジュールとして実行しない。
+- モジュールの名前空間には代入できない（言語の決まり）。
+  `mapboxgl.accessToken = …` の代わりに、モジュール版は `setAccessToken(…)` を持つ。`MapboxGLMap` はどちらにも対応している。
+  `mbgl-run` の試験では、`tests/runtime/lib/mapbox-module.js` が 1 ファイル版と同じ形のグローバルを作る。
+- 1 ファイル版の Worker（blob）も、ライブラリが求めるとおりモジュールとして評価するようになった。
+
+1 ファイル版とモジュール版を、開発機で交互に 7 回ずつ起動して比べた（2026-12-04。Mapbox GL JS 3.35.0、Streets、1080×1080、`tools/perf/module-start.js`）。
+ランタイム（`mbgl-run`）と、比較用の Qt WebEngine（`tools/webengine-ref`、`--module` でモジュール版）の両方で測った。
+時間はプロセスの開始からで、メモリは読み込みの 3 秒後の値である。負荷平均は 3 から 4 だった。
+
+| | ランタイム、1 ファイル版 | ランタイム、モジュール版 | WebEngine、1 ファイル版 | WebEngine、モジュール版 |
+| --- | --- | --- | --- | --- |
+| スクリプトが動くまで | 111〜144 ms | 107〜127 ms | 394〜446 ms | 346〜372 ms |
+| 最初の描画まで | 196〜241 ms | 211〜245 ms | 462〜503 ms | 401〜445 ms |
+| 読み込みの完了まで | 833〜987 ms | 833〜1,095 ms | 1,458〜1,657 ms | 1,370〜1,570 ms |
+| メモリ（PSS。WebEngine は全プロセスの合計） | 286〜293 MB | 270〜274 MB | 540〜556 MB | 526〜538 MB |
+| メインのヒープ（使用中） | 27.1〜28.1 MB | 23.5〜25.2 MB | 測っていない | 測っていない |
+
+- **メモリ**は、どちらでも 16 MB ほど減った。モジュール版は、使わない部分（Standard スタイル用など）を読まない。
+- **ランタイムの起動時間**には、ばらつきを超える差がなかった。ランタイムは、コンパイルした結果をディスクに保存していて、2 回目以降はどちらの版もそれを読む。差が出ないのはそのためと考えているが、保存のない状態では比べていない。
+- **WebEngine の起動時間**は、モジュール版が 50 ms ほど短かった。この参照プログラムは、実行のたびにキャッシュのない状態から始める。
+- ランタイムは HTTP の応答を保存していて、WebEngine の参照プログラムは保存していない。読み込みの完了までの時間は、2 つの間では比べられない。
+
+Raspberry Pi 4 でも、同じ 4 通りを交互に 5 回ずつ測った（2026-12-04、圧縮ありの V8、eglfs）。
+試験の 46 本は、ボードの上で 2 つのビルド（圧縮あり、圧縮なし）とも通り、`mbrt-quick-check` は `--module` と MapLibre GL JS 6.20.0 で 75 項目とも通った。
+
+| | ランタイム、1 ファイル版 | ランタイム、モジュール版 | WebEngine、1 ファイル版 | WebEngine、モジュール版 |
+| --- | --- | --- | --- | --- |
+| スクリプトが動くまで | 667〜747 ms | 722〜763 ms | 1,263〜1,377 ms | 1,146〜1,175 ms |
+| 最初の描画まで | 824〜904 ms | 906〜944 ms | 1,464〜1,569 ms | 1,338〜1,376 ms |
+| 読み込みの完了まで | 5.36〜5.48 秒 | 5.50〜5.74 秒 | 7.12〜7.45 秒 | 7.15〜7.38 秒 |
+| メモリ（PSS。WebEngine は全プロセスの合計） | 324〜332 MB | 304〜330 MB | 498〜509 MB | 483〜500 MB |
+| メインのヒープ（使用中） | 28.4〜28.9 MB | 24.1〜25.6 MB | 測っていない | 測っていない |
+
+- **ランタイムでは、モジュール版のほうが最初の描画までが 70 ms ほど遅かった。** 開発機では見えなかった差である。
+  モジュール版は 1 つのファイルの代わりに複数のファイルを読み、Worker も自分でモジュールを読む。どこに時間がかかっているかは、調べていない。
+- WebEngine では、開発機と同じく、モジュール版のほうが 110 ms ほど早かった。
+- メモリは、ランタイムでは 5 回のうち 4 回で 8〜25 MB 少なく、1 回は差がなかった。WebEngine では 10 MB ほど少なかった。
+- どちらの版でも、最初の描画まではランタイムのほうが WebEngine より 400 ms 以上早い。
+
+走っている間の値も比べた（2026-12-04。Streets の走行 60 秒、1080×1080、[rpi4.md](rpi4.md) 9.1 節と同じ計測）。
+起動は 1 回で、そのあとは何時間も走るので、選ぶときの基準はこちらである。
+
+| | 1 ファイル版 | モジュール版 |
+| --- | --- | --- |
+| Raspberry Pi 4、ランタイム、毎秒のフレーム数（3 回） | 43.0、43.4、43.5 | 43.3、43.3、43.3 |
+| 同、CPU | 147〜149% | 147〜149% |
+| 同、メモリ（PSS） | 299、309、309 MB | 298、304、307 MB |
+| 同、スクリプトの時間（1 フレーム、中央値） | 12.6〜13.0 ms | 12.6〜12.8 ms |
+| Raspberry Pi 4、WebEngine、毎秒のフレーム数（2 回） | 33.8、33.9 | 33.6、33.8 |
+| 同、メモリ（PSS、全プロセス） | 558、577 MB | 546、548 MB |
+| 開発機、ランタイム、毎秒のフレーム数（3 回。画面の周期の 60 で頭打ち） | 59.6〜59.9 | 59.5〜59.8 |
+| 同、メモリ（PSS） | 281、281、284 MB | 269、272、281 MB |
+| 同、CPU 時間（50 秒間） | 19.7〜20.2 秒 | 19.9〜21.1 秒 |
+
+走っている間は、速さにもメモリにも、ばらつきを超える差がなかった。
+1 時間を超える走行では、モジュール版を確かめていない。
+
 ## 6. MapLibre GL JS
 
 Mapbox のサービスを使わない地図（自前のタイルだけを使い、ネットワークにつながない機器など）のために、MapLibre GL JS も動かせるようにした（2026-12-03）。
 ランタイムは、読み込まれたライブラリが Mapbox GL JS か MapLibre GL JS かを区別しない。違いが出るのは、次の 2 か所だけである。
 
-- **Qt Quick のアイテム**：`library` に `maplibre-gl.js`、`styleSheet` に `maplibre-gl.css` を渡す。
+- **Qt Quick のアイテム**：`library` に `maplibre-gl.js`（6.0 以降は `maplibre-gl.mjs`）、`styleSheet` に `maplibre-gl.css` を渡す。
   アイテムのページ（`mapdriver.js`）は、`mapboxgl` があればそれを、なければ `maplibregl` を使う。`accessToken` は要らない。
 - **ロゴと帰属表示**：両方のライブラリのクラス名（`mapboxgl-…` と `maplibregl-…`）を読む。
   MapLibre GL JS は、既定ではロゴを出さず、ソースの `attribution` を帰属表示に出す。
 
-MapLibre GL JS は `tools/fetch-maplibre.sh` で取る（リポジトリには入れていない）。対象は 5.24.1 である。
+MapLibre GL JS は `tools/fetch-maplibre.sh` で取る（リポジトリには入れていない）。対象は 5.24.1（1 ファイル）と 6.20.0（ES モジュール、4.4 節）である。
+6.0 以降は、ファイルから読まれたときに Worker の場所を自分では決めない（HTTP から読まれたときだけ、自分の隣を探す）。
+`MapboxGLMap` は、ライブラリの隣の `maplibre-gl-worker.mjs` を `setWorkerUrl` で教える。
 
 | 確かめたこと | 条件 |
 | --- | --- |
@@ -209,7 +291,7 @@ WebGL 2 の関数は、足していない。上の試験の範囲では、MapLib
 
 確かめていないこと、できないことは次のとおりである。
 
-- **6.0 以降は動かせない。** 6.0 からは ES モジュール（`.mjs`）だけが配られていて、ランタイムはモジュールを読み込めない。
+- 6.20.0 で確かめたのは、5.24.1 と同じ地形の試験（`module.maplibre.terrain`）と Qt Quick のアイテムの確認だけである。
 - ベクタータイルのスタイル、文字（グリフ）、シンボル、地球表示、`hillshade`、`color-relief`、立体の建物は、MapLibre GL JS では確かめていない。
 - Chrome の描画との画素の比較は、MapLibre GL JS ではしていない。
 - 性能（毎秒のフレーム数、メモリ）は、MapLibre GL JS では測っていない。

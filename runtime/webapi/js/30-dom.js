@@ -249,6 +249,8 @@
         #style = null;
         #localName;
         constructor(localName) { super(); this.#localName = localName; }
+        // Element.prototype has it of its own, as in a browser.
+        remove() { super.remove(); }
         get nodeType() { return 1; }
         get localName() { return this.#localName; }
         get namespaceURI() { return this instanceof SVGElement ? 'http://www.w3.org/2000/svg' : 'http://www.w3.org/1999/xhtml'; }
@@ -390,13 +392,21 @@
 
     // ---------------------------------------------------------- document
     class Document extends Node {
+        #documentElement; #head; #body; #active;
         constructor() {
             super();
-            this.documentElement = this.appendChild(this.createElement('html'));
-            this.head = this.documentElement.appendChild(this.createElement('head'));
-            this.body = this.documentElement.appendChild(this.createElement('body'));
-            this.activeElement = this.body;
+            this.#documentElement = this.appendChild(this.createElement('html'));
+            this.#head = this.#documentElement.appendChild(this.createElement('head'));
+            this.#body = this.#documentElement.appendChild(this.createElement('body'));
+            this.#active = this.#body;
         }
+        // Accessors of the prototype, as in a browser: a library may take them from there.
+        get documentElement() { return this.#documentElement; }
+        get head() { return this.#head; }
+        get body() { return this.#body; }
+        get activeElement() { return this.#active; }
+        // Not in a browser, where focus moves it: the input layer and focus() set it.
+        set activeElement(element) { this.#active = element; }
         get nodeType() { return 9; }
         get nodeName() { return '#document'; }
         get baseURI() { return internal.location?.href ?? 'about:blank'; }

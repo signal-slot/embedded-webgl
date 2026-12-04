@@ -23,7 +23,30 @@
         port: scriptUrl.port, pathname: scriptUrl.pathname, search: scriptUrl.search, hash: scriptUrl.hash, toString() { return scriptUrl.href; }});
 
     // Called by the native side with each message from the creating thread.
-    internal.deliverMessage = (data) => { internal.dispatch(globalThis, new internal.MessageEvent('message', {data}), true); };
+    // While a module script is on its way, the messages wait for it.
+    let held = null;
+    internal.deliverMessage = (data) => {
+        if (held) held.push(data);
+        else internal.dispatch(globalThis, new internal.MessageEvent('message', {data}), true);
+    };
+    // The script of a module worker: loaded and run here, then the messages that came meanwhile.
+    // `source`: its text, when the creating side had to read it (a blob).
+    internal.runModuleWorker = (address, mayReadFiles, source) => {
+        held = [];
+        const release = () => {
+            const waiting = held;
+            held = null;
+            for (const data of waiting) internal.deliverMessage(data);
+        };
+        const url = internal.parseURL(address);
+        const allowed = url && (url.protocol !== 'file:' || mayReadFiles);
+        (!allowed ? Promise.reject(new TypeError(`Failed to load worker script ${address}`))
+            : source === undefined ? internal.importModule(address, undefined, true) : internal.importModuleSource(source, address, mayReadFiles))
+            .then(release, (error) => {
+                release();
+                native.reportError(error);
+            });
+    };
 
     const define = (values) => {
         for (const key of Object.keys(values)) Object.defineProperty(globalThis, key, {value: values[key], writable: true, configurable: true, enumerable: true});
