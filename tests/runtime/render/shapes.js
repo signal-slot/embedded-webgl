@@ -39,8 +39,8 @@ const style = {
 // Creates a map, lets `whileLoading` change it at `load`, and reads the pixel
 // under each of `places` from the last frame drawn before the library checks
 // the token: after every frame, until the error that follows the check.
-const drawn = (places, whileLoading) => new Promise((resolve) => {
-    const map = new mapboxgl.Map({container, style, center: [0, 0], zoom: 1, fadeDuration: 0, attributionControl: false});
+const drawn = (places, whileLoading, mapStyle = style) => new Promise((resolve) => {
+    const map = new mapboxgl.Map({container, style: mapStyle, center: [0, 0], zoom: 1, fadeDuration: 0, attributionControl: false});
     const errors = [];
     let result = null, checked = false;
     const read = (x, y) => { const gl = map.painter.context.gl, p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return Array.from(p); };
@@ -116,4 +116,20 @@ test('camera, paint and size changes made while loading are drawn', async () => 
     assertEqual(pixels.centre, [0, 255, 0, 255], 'the centre of the drawing buffer');
     assertEqual(pixels.background, [255, 255, 255, 255], 'the new background colour');
     second.map.remove();
+});
+
+// Pages hand over files the user picked as blob: URLs, and the library reads
+// a GeoJSON source given by URL in its worker: the worker must see an address
+// the window made.
+test('a GeoJSON source given as a blob: URL of the page is drawn', async () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(style.sources.shapes.data)], {type: 'application/json'}));
+    const fromBlob = {...style, sources: {shapes: {type: 'geojson', data: url}}};
+    container.style.width = `${size}px`; // the test before made it narrower
+    const third = await drawn({square: [5, 5], circle: [-30, 30], background: [35, -30]}, null, fromBlob);
+    assertEqual(third.errorsBefore, [], 'map errors before the token is checked');
+    assertEqual(third.pixels.square, [255, 0, 0, 255], 'inside the square');
+    assertEqual(third.pixels.circle, [255, 255, 0, 255], 'the circle');
+    assertEqual(third.pixels.background, [0x20, 0x40, 0x60, 255], 'background');
+    third.map.remove();
+    URL.revokeObjectURL(url);
 });

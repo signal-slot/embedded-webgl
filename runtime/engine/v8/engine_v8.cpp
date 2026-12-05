@@ -1323,7 +1323,11 @@ MemoryUsage Engine::memoryUsage() const
 {
     v8::HeapStatistics statistics;
     m_d->isolate->GetHeapStatistics(&statistics);
-    return {statistics.used_heap_size(), statistics.total_physical_size(), statistics.external_memory(), statistics.malloced_memory()};
+    v8::HeapCodeStatistics code;
+    m_d->isolate->GetHeapCodeAndMetadataStatistics(&code);
+    return {statistics.used_heap_size(),         statistics.total_physical_size(),     statistics.external_memory(),
+            statistics.malloced_memory(),        code.external_script_source_size(),  code.bytecode_and_metadata_size(),
+            code.code_and_metadata_size()};
 }
 
 void Engine::terminate()

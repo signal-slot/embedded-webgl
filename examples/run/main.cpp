@@ -10,7 +10,7 @@
 //
 // --css names mapbox-gl.css, from which the Mapbox logo is taken; by default
 // it is looked for beside the script files.  --log prints the runtime's own
-// log for the named stages (startup, worker, webgl, net, frame, or all).
+// log for the named stages (startup, worker, module, webgl, net, frame, or all).
 // --profile DIR writes a CPU profile of the window and of every worker there
 // (<name>.cpuprofile, for Chrome DevTools).  --frame-csv FILE writes one row
 // per animation frame: its start, the time in the page's callbacks, the time

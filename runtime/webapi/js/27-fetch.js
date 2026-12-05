@@ -251,7 +251,8 @@
         if (url.protocol === 'blob:') {
             const blob = internal.resolveObjectURL(url.href);
             if (!blob || state.method !== 'GET') { reject(new TypeError('Failed to fetch')); return; }
-            resolve(makeResponse(200, 'OK', url.href, false, new Headers({'content-type': blob.type, 'content-length': String(blob.size)}), internal.blobBytes(blob).slice()));
+            const bytes = new Uint8Array(blob.bytes);
+            resolve(makeResponse(200, 'OK', url.href, false, new Headers({'content-type': blob.type, 'content-length': String(bytes.length)}), bytes));
             return;
         }
         if (url.protocol === 'data:') {

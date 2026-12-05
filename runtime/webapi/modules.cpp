@@ -3,6 +3,7 @@
 
 #include "host.h"
 
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -10,6 +11,15 @@
 namespace mbrt {
 
 namespace {
+
+// The last part of an address, for the log: the rest may hold what is not for a log.
+std::string shortName(const std::string &url)
+{
+    const size_t end = url.find_first_of("?#");
+    const std::string path = url.substr(0, end);
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
 
 // The exception the engine caught, as it was; a message when there is none.
 void rethrow(CallInfo &call, const JsError &error)
@@ -28,8 +38,15 @@ void installModules(Host &host)
     const Value internal = host.internal();
 
     // moduleCompile(source, url) -> the specifiers of its static imports, one per line
-    internal.set("moduleCompile", engine.function("moduleCompile", [](CallInfo &call) {
-        const auto specifiers = call.engine.compileModule(call.arg(0).toString(), call.arg(1).toString());
+    internal.set("moduleCompile", engine.function("moduleCompile", [&host](CallInfo &call) {
+        const double start = host.loop().now();
+        const std::string source = call.arg(0).toString(), url = call.arg(1).toString();
+        const auto specifiers = call.engine.compileModule(source, url);
+        if (host.onLog) {
+            char text[64];
+            snprintf(text, sizeof text, ": %zu bytes compiled in %.1f ms", source.size(), host.loop().now() - start);
+            host.log("module", shortName(url) + text);
+        }
         if (!specifiers) {
             rethrow(call, specifiers.error());
             return Value();
@@ -48,8 +65,16 @@ void installModules(Host &host)
         return Value();
     }));
     // moduleEvaluate(url) -> a promise that settles when the module has run
-    internal.set("moduleEvaluate", engine.function("moduleEvaluate", [](CallInfo &call) {
-        auto result = call.engine.evaluateModule(call.arg(0).toString());
+    internal.set("moduleEvaluate", engine.function("moduleEvaluate", [&host](CallInfo &call) {
+        const double start = host.loop().now();
+        const std::string url = call.arg(0).toString();
+        auto result = call.engine.evaluateModule(url);
+        if (host.onLog) {
+            // Up to the first await of the graph; what follows runs in later tasks.
+            char text[64];
+            snprintf(text, sizeof text, ": linked and run in %.1f ms", host.loop().now() - start);
+            host.log("module", shortName(url) + text);
+        }
         if (!result) {
             rethrow(call, result.error());
             return Value();
@@ -65,7 +90,8 @@ void installModules(Host &host)
     }));
     // moduleReadFile(path) -> the text of a file of this machine.  The loader
     // decides who may ask; page scripts do not reach this.
-    internal.set("moduleReadFile", engine.function("moduleReadFile", [](CallInfo &call) {
+    internal.set("moduleReadFile", engine.function("moduleReadFile", [&host](CallInfo &call) {
+        const double start = host.loop().now();
         const std::string path = call.arg(0).toString();
         std::ifstream file(path, std::ios::binary);
         if (!file) {
@@ -73,7 +99,13 @@ void installModules(Host &host)
             return Value();
         }
         const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        return call.engine.string(text);
+        Value string = call.engine.string(text);
+        if (host.onLog) {
+            char line[64];
+            snprintf(line, sizeof line, ": %zu bytes read in %.1f ms", text.size(), host.loop().now() - start);
+            host.log("module", shortName(path) + line);
+        }
+        return string;
     }));
 }
 

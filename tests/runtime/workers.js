@@ -161,3 +161,54 @@ test('a buffer made in a worker outlives the worker', async () => {
     assertEqual([view.length, view[0], view[view.length - 1]], [1 << 20, 7, 7]);
     globalThis.keptFromWorker = buffer; // still alive when the runtime shuts down
 });
+
+// A blob: URL can be read in every scope of the window, as in a browser: a
+// page may hand Mapbox GL JS a GeoJSON source as a blob: URL, and the library
+// fetches it in a worker.
+test('a worker reads blob: URLs the window made, by fetch and by import()', async () => {
+    const text = URL.createObjectURL(new Blob(['from the window'], {type: 'text/plain'}));
+    const module = URL.createObjectURL(new Blob(['export default 42;'], {type: 'text/javascript'}));
+    for (const type of ['classic', 'module']) {
+        const worker = spawn(() => {
+            self.onmessage = async (e) => {
+                const response = await fetch(e.data.text);
+                const imported = await import(e.data.module);
+                self.postMessage({text: await response.text(), type: response.headers.get('content-type'), value: imported.default});
+            };
+        }, {type});
+        worker.postMessage({text, module});
+        assertEqual((await next(worker)).data, {text: 'from the window', type: 'text/plain', value: 42}, type);
+        worker.terminate();
+    }
+    URL.revokeObjectURL(text);
+    URL.revokeObjectURL(module);
+});
+
+test('the window reads a blob: URL a worker made, until the worker ends', async () => {
+    const worker = spawn(() => { self.onmessage = () => self.postMessage(URL.createObjectURL(new Blob([new Uint8Array([1, 2, 3])]))); });
+    worker.postMessage(0);
+    const url = (await next(worker)).data;
+    assertEqual([...new Uint8Array(await (await fetch(url)).arrayBuffer())], [1, 2, 3]);
+    worker.terminate();
+    await sleep(100);
+    let failed = false;
+    await fetch(url).catch(() => { failed = true; });
+    assert(failed, 'gone with the worker that made it');
+});
+
+test('a blob: URL revoked in the window cannot be read in a worker', async () => {
+    const url = URL.createObjectURL(new Blob(['soon gone']));
+    URL.revokeObjectURL(url);
+    const worker = spawn(() => { self.onmessage = (e) => fetch(e.data).then(() => self.postMessage('read'), () => self.postMessage('failed')); });
+    worker.postMessage(url);
+    assertEqual((await next(worker)).data, 'failed');
+    worker.terminate();
+});
+
+test('what is read from a blob: URL is a copy: changing it does not change the blob', async () => {
+    const url = URL.createObjectURL(new Blob([new Uint8Array([5, 6])]));
+    const first = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    first[0] = 9;
+    assertEqual([...new Uint8Array(await (await fetch(url)).arrayBuffer())], [5, 6]);
+    URL.revokeObjectURL(url);
+});

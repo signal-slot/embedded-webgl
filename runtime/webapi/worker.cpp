@@ -130,8 +130,19 @@ void installWorkers(Host &host)
                 // The log of a worker is part of the log of its window.
                 if (workers->host.onLog) {
                     const std::string name = options.environment.workerName.empty() ? "worker" : "worker " + options.environment.workerName;
-                    self.onLog = [toParent, workers, name](std::string_view category, const std::string &message) {
-                        toParent([workers, category = std::string(category), text = name + ": " + message](Record &) { workers->host.log(category, text); });
+                    self.onLog = [toParent, workers, name, &self](std::string_view category, const std::string &message) {
+                        // The window takes it when it is free, which may be long after: say how long.
+                        const double at = self.loop().timeOrigin() + self.loop().now();
+                        toParent([workers, at, category = std::string(category), text = name + ": " + message](Record &) {
+                            const double late = workers->host.loop().timeOrigin() + workers->host.loop().now() - at;
+                            if (late < 1.0) {
+                                workers->host.log(category, text);
+                                return;
+                            }
+                            char suffix[48];
+                            snprintf(suffix, sizeof suffix, " (%.1f ms before this line)", late);
+                            workers->host.log(category, text + suffix);
+                        });
                     };
                     char text[96];
                     snprintf(text, sizeof text, "started: engine %.1f ms, Web APIs %.1f ms", self.engineStartMs, self.webApiStartMs);

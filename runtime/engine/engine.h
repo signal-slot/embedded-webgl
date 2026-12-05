@@ -166,6 +166,10 @@ struct MemoryUsage {
     size_t heapTotal = 0; // reserved for the JavaScript heap
     size_t external = 0;  // outside the heap but kept alive by it: ArrayBuffers, images
     size_t malloced = 0;  // allocated by the engine for itself, outside the heap
+    // Parts of heapUsed: the texts of scripts, and compiled code with what describes it.
+    size_t sources = 0;
+    size_t bytecode = 0;
+    size_t code = 0; // bytecode included
 };
 
 class Engine {

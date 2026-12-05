@@ -73,6 +73,7 @@ add_library(mbrt STATIC
     runtime/webapi/fetch.cpp
     runtime/webapi/messaging.cpp
     runtime/webapi/modules.cpp
+    runtime/webapi/objecturls.cpp
     runtime/webapi/globalscope.cpp
     runtime/webapi/input.cpp
     runtime/webapi/overlay.cpp

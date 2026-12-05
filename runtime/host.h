@@ -9,8 +9,11 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace mbrt {
@@ -41,6 +44,27 @@ struct Environment {
     std::string workerName, workerScriptUrl;
 };
 
+// The blob: URLs that URL.createObjectURL made, with the bytes of their
+// blobs.  A window and its workers share one: an address one of them made
+// can be read in all of them, as in a browser.
+class ObjectUrls {
+public:
+    struct Entry {
+        std::shared_ptr<const std::vector<uint8_t>> bytes;
+        std::string type;
+        const void *owner = nullptr; // the Host that made it
+    };
+    void add(const std::string &url, Entry entry);
+    void remove(const std::string &url);
+    std::optional<Entry> find(const std::string &url) const;
+    // Removes what `owner` made: a worker's addresses end with the worker.
+    void forget(const void *owner);
+
+private:
+    mutable std::mutex m_mutex;
+    std::unordered_map<std::string, Entry> m_entries;
+};
+
 struct HostOptions {
     // A window has a document; a worker does not.
     enum class Kind { Window, Worker };
@@ -57,6 +81,9 @@ struct HostOptions {
     // driver together (Host::webgl).  Reading the clock twice per call adds
     // some tens of nanoseconds to each, so the time is an upper bound.
     bool measureWebGL = false;
+
+    // Shared by a window and its workers.  A window makes its own when this is null.
+    std::shared_ptr<ObjectUrls> objectUrls;
 };
 
 class Host {
@@ -89,7 +116,7 @@ public:
     void reportUncaught(const JsError &error);
 
     // A line of the runtime's own log: what happened at which stage.
-    // Categories: "startup", "worker", "webgl", "net", "frame".  Null (the
+    // Categories: "startup", "worker", "module", "webgl", "net", "frame".  Null (the
     // default) turns the log off.  Lines of a worker arrive on the thread of
     // the window that owns it.
     std::function<void(std::string_view category, const std::string &message)> onLog;
@@ -159,6 +186,8 @@ void installPerformance(Host &host);
 void installTextDecoder(Host &host);
 void installFetch(Host &host);
 void installMessaging(Host &host);
+// The blob: URLs of URL.createObjectURL (HostOptions::objectUrls).
+void installObjectUrls(Host &host);
 // ES modules: what the loader written in JavaScript needs of the engine.
 void installModules(Host &host);
 void installWorkers(Host &host);

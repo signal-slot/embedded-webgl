@@ -207,7 +207,6 @@
     }
 
     const records = new WeakMap(); // URL -> record
-    const objectUrls = new Map();  // blob: URL -> Blob
     let objectUrlCount = 0;
     class URL {
         #params = null;
@@ -226,10 +225,12 @@
         static createObjectURL(blob) {
             if (!(blob instanceof Blob)) throw new TypeError("Failed to execute 'createObjectURL' on 'URL': parameter 1 is not of type 'Blob'.");
             const url = `blob:${internal.origin()}/${(++objectUrlCount).toString(16).padStart(8, '0')}-${Math.random().toString(16).slice(2, 14)}`;
-            objectUrls.set(url, blob);
+            // Kept natively, where the window and its workers all find it.
+            const record = blobs.get(blob);
+            internal.objectUrlAdd(url, record.bytes, record.type);
             return url;
         }
-        static revokeObjectURL(url) { objectUrls.delete(String(url)); }
+        static revokeObjectURL(url) { internal.objectUrlRevoke(String(url)); }
         get href() { return serialize(records.get(this)); }
         set href(v) { const r = parse(v, null); if (!r) throw new TypeError('Invalid URL'); records.set(this, r); this.#params = null; }
         get origin() { return origin(records.get(this)); }
@@ -265,7 +266,8 @@
         toString() { return this.href; }
         toJSON() { return this.href; }
     }
-    internal.resolveObjectURL = (url) => objectUrls.get(String(url)) ?? null;
+    // -> {bytes: ArrayBuffer of its own, type}, or null; in any scope of the window.
+    internal.resolveObjectURL = (url) => internal.objectUrlFind(String(url));
     internal.parseURL = (input, base) => { try { return new URL(input, base); } catch (e) { return null; } };
     // The origin object URLs are minted for.  The window replaces this.
     internal.origin = () => 'null';

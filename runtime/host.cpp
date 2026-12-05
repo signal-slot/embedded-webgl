@@ -25,6 +25,8 @@ Host::Host(const Platform &platform, const HostOptions &options)
     : m_platform(platform), m_options(options)
 {
     const double start = platform.loop.now();
+    if (!m_options.objectUrls)
+        m_options.objectUrls = std::make_shared<ObjectUrls>();
     EngineOptions engineOptions = withLoop(options.engine, platform.loop);
     engineOptions.cpuProfile = engineOptions.cpuProfile || !options.profileDirectory.empty();
     m_engine = Engine::create(engineOptions);
@@ -58,6 +60,7 @@ Host::Host(const Platform &platform, const HostOptions &options)
     // The natives the scripts look up on the internal object come first.
     installFetch(*this);
     installMessaging(*this);
+    installObjectUrls(*this);
     installModules(*this);
     if (options.kind == HostOptions::Kind::Window)
         installWorkers(*this);
@@ -103,9 +106,11 @@ void Host::logMemory(const char *when, double intervalMs)
 {
     if (onLog) {
         const MemoryUsage memory = m_engine->memoryUsage();
-        char text[192];
-        snprintf(text, sizeof text, "%s: heap %.1f MB used of %.1f MB, %.1f MB in buffers outside the heap, %.1f MB of the engine's own", when,
-                 memory.heapUsed / 1048576.0, memory.heapTotal / 1048576.0, memory.external / 1048576.0, memory.malloced / 1048576.0);
+        char text[256];
+        snprintf(text, sizeof text,
+                 "%s: heap %.1f MB used of %.1f MB (code %.1f MB, of it bytecode %.1f MB; script texts %.1f MB), %.1f MB in buffers outside the heap, %.1f MB of the engine's own",
+                 when, memory.heapUsed / 1048576.0, memory.heapTotal / 1048576.0, memory.code / 1048576.0, memory.bytecode / 1048576.0,
+                 memory.sources / 1048576.0, memory.external / 1048576.0, memory.malloced / 1048576.0);
         std::string line = text;
         for (const auto &report : memoryReports)
             line += "; " + report();
@@ -135,6 +140,7 @@ void Host::logMemory(const char *when, double intervalMs)
 Host::~Host()
 {
     logMemory("at the end");
+    m_options.objectUrls->forget(this);
     if (!m_options.profileDirectory.empty()) {
         // window.cpuprofile, or worker-<name>.cpuprofile with what is not a letter or a digit replaced.
         std::string name = m_options.kind == HostOptions::Kind::Window ? "window" : "worker-" + m_options.environment.workerName;
