@@ -489,3 +489,17 @@ test('bufferSubData changes a part of a buffer that was drawn from, and keeps th
     gl.deleteProgram(p);
     noError();
 });
+
+test('reading the canvas as an image leaves no error and no changed state', () => {
+    gl.clearColor(0, 1, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    noError();
+    assert(canvas.toDataURL().startsWith('data:image/png'), 'toDataURL');
+    noError();
+    // The row length and skip parameters are always zero (pixelStorei refuses other values).
+    for (const name of ['PACK_ROW_LENGTH', 'PACK_SKIP_PIXELS', 'PACK_SKIP_ROWS', 'UNPACK_ROW_LENGTH', 'UNPACK_SKIP_ROWS',
+        'UNPACK_SKIP_PIXELS', 'UNPACK_IMAGE_HEIGHT', 'UNPACK_SKIP_IMAGES']) {
+        assertEqual(gl.getParameter(gl[name]), 0, name);
+    }
+    noError();
+});

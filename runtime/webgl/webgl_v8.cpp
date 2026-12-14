@@ -2677,6 +2677,10 @@ METHOD(getParameter)
     case UNPACK_PREMULTIPLY_ALPHA_WEBGL: return result.Set(c->premultiply);
     case UNPACK_COLORSPACE_CONVERSION_WEBGL: return result.Set(uint32_t(BROWSER_DEFAULT_WEBGL));
     case GL_MAX_VERTEX_ATTRIBS: return result.Set(c->maxAttributes);
+    // pixelStorei() refuses any other value for these.
+    case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS: case GL_UNPACK_IMAGE_HEIGHT:
+    case GL_UNPACK_SKIP_IMAGES: case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS:
+        return result.Set(0);
     case GL_COMPRESSED_TEXTURE_FORMATS: return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, nullptr, 0));
 
     case GL_VERSION: case GL_SHADING_LANGUAGE_VERSION: {
