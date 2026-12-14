@@ -175,6 +175,14 @@ public:
     // Called for uncaught exceptions and unhandled rejections.  Defaults to
     // printing through onConsole at Error level.
     std::function<void(const JsError &)> onUncaught;
+    // The page locked the pointer (Element.requestPointerLock), or the lock
+    // ended.  While it is locked the embedder hides the pointer, keeps it on
+    // its surface if it can, and sends the motion of the mouse as
+    // input::Mouse with `relative` set.  The lock is granted before this is
+    // called: an embedder that cannot do any of this does nothing, and the
+    // page still gets movementX/movementY from the positions it is sent.
+    // Called on the thread of the Host, from inside a task.
+    std::function<void(bool locked)> onPointerLock;
 
     // Runs `cleanup` when the Host is destroyed, before its engine goes away.
     // Cleanups run in reverse order of registration.
@@ -211,6 +219,8 @@ void installModules(Host &host);
 void installWorkers(Host &host);
 // Loading a page from its HTML document (Host::loadPage); windows only.
 void installPage(Host &host);
+// What the input of a window asks of the embedder (Host::onPointerLock); windows only.
+void installInput(Host &host);
 // Animation frames driven by the surface; without a surface they come from a timer.
 void installFrames(Host &host);
 // WebGL 2; only with a surface.

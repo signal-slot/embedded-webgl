@@ -390,6 +390,15 @@ private:
         };
         live.input.setDevicePixelRatio(m_setup.devicePixelRatio);
         live.input.openUrl = [this](const QUrl &url) { notify([url](MapboxGLMap *item) { emit item->linkActivated(url); }); };
+        // A page that locks the pointer: the item hides its cursor.  The motion is counted from the positions the item gets.
+        live.input.pointerLockChanged = [this](bool locked) {
+            notify([locked](MapboxGLMap *item) {
+                if (locked)
+                    item->setCursor(Qt::BlankCursor);
+                else
+                    item->unsetCursor();
+            });
+        };
 
         // __config and __bridge.post(data) for the driver.
         ewgl::Engine &engine = host.engine();

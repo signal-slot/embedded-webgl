@@ -46,7 +46,8 @@ bool mouse(Host &host, const Mouse &event)
     static const char *const types[] = {"move", "down", "up", "leave"};
     Engine &engine = host.engine();
     const Value args[] = {engine.string(types[int(event.type)]), engine.number(event.x), engine.number(event.y), engine.number(event.button),
-        engine.number(event.buttons), engine.number(event.modifiers), engine.number(event.clickCount)};
+        engine.number(event.buttons), engine.number(event.modifiers), engine.number(event.clickCount), engine.boolean(event.relative),
+        engine.number(event.movementX), engine.number(event.movementY)};
     return call(host, "mouse", args);
 }
 
@@ -94,4 +95,23 @@ void setVisible(Host &host, bool visible)
     call(host, "visible", args);
 }
 
+void pointerLockLost(Host &host)
+{
+    call(host, "pointerLockLost", {});
+}
+
 } // namespace ewgl::input
+
+namespace ewgl {
+
+void installInput(Host &host)
+{
+    // pointerLock(locked): the page took or gave back the pointer (js/41-input.js).
+    host.internal().set("pointerLock", host.engine().function("pointerLock", [&host](CallInfo &call) {
+        if (host.onPointerLock)
+            host.onPointerLock(call.arg(0).toBoolean());
+        return Value();
+    }));
+}
+
+} // namespace ewgl

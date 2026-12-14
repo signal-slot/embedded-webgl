@@ -276,7 +276,8 @@
     let loaded = false;
     internal.loadPage = async (address) => {
         if (loaded) throw new Error('This window has loaded a page already. Another page needs another window: make a new view.');
-        const url = internal.parseURL(String(address));
+        // The embedder may give an address relative to where its scripts are (Environment::scriptBase).
+        const url = internal.parseURL(String(address), native.environment.scriptBase || undefined);
         if (!url || !/^(https?|file|data):$/.test(url.protocol)) {
             throw new TypeError(`Failed to load the page '${address}': a page has an http:, https:, file: or data: address.`);
         }

@@ -299,6 +299,9 @@ int main(int argc, char **argv)
     //   ('touch', 'begin' | 'update' | 'end' | 'cancel', "id:state:x:y,...") with state p(ressed), u(pdated), s(tationary), r(eleased)
     //   ('resize', width, height)
     //   ('leave')
+    //   ('motion', dx, dy, buttons, modifiers): the mouse moved while the page has the pointer locked
+    //   ('focus', true | false): the window gained or lost the keyboard focus
+    //   ('unlock'): the embedder took the locked pointer back
     runner.set("input", engine.function("input", [&, inputSource](ewgl::CallInfo &call) {
         const std::string kind = call.arg(0).toString();
         const auto number = [&](size_t index) { return call.arg(index).isUndefined() ? 0.0 : call.arg(index).toNumber(); };
@@ -383,11 +386,28 @@ int main(int argc, char **argv)
                 event = new QResizeEvent(size, QSize());
         } else if (kind == "leave") {
             event = new QEvent(QEvent::Leave);
+        } else if (kind == "motion") {
+            // What a window that keeps the pointer sends; no Qt event says it.  In a later task, as the events.
+            ewgl::input::Mouse motion;
+            motion.relative = true;
+            motion.movementX = number(1);
+            motion.movementY = number(2);
+            motion.buttons = unsigned(number(3));
+            motion.modifiers = unsigned(number(4));
+            QMetaObject::invokeMethod(inputSource, [&host, motion] { ewgl::input::mouse(host, motion); }, Qt::QueuedConnection);
+        } else if (kind == "focus") {
+            event = new QFocusEvent(call.arg(1).toBoolean() ? QEvent::FocusIn : QEvent::FocusOut);
+        } else if (kind == "unlock") {
+            QMetaObject::invokeMethod(inputSource, [&host] { ewgl::input::pointerLockLost(host); }, Qt::QueuedConnection);
         }
         if (event)
             QCoreApplication::postEvent(inputSource, event);
         return ewgl::Value();
     }));
+    // __runner.pointerLock(): whether the page has the pointer, as the window was last told.
+    static bool pointerLocked = false;
+    input.pointerLockChanged = [](bool locked) { pointerLocked = locked; };
+    runner.set("pointerLock", engine.function("pointerLock", [](ewgl::CallInfo &call) { return call.engine.boolean(pointerLocked); }));
     // __runner.mark(label): a row in the --frame-csv file that names the frames after it.
     runner.set("mark", engine.function("mark", [&, frames](ewgl::CallInfo &call) {
         if (frames)

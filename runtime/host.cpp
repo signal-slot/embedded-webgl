@@ -65,6 +65,7 @@ Host::Host(const Platform &platform, const HostOptions &options)
     if (options.kind == HostOptions::Kind::Window) {
         installWorkers(*this);
         installPage(*this);
+        installInput(*this);
     }
     if (options.kind == HostOptions::Kind::Window && platform.surface) {
         installFrames(*this);
