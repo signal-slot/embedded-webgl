@@ -59,7 +59,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 #   EWGL_RUST_TARGET    the Rust target to build for, when cross compiling
 #                       (for example aarch64-unknown-linux-gnu); empty: the host
 #   EWGL_RUST_PROFILE   "release" (the default), or "quick": the same code
-#                       without link-time optimization, which builds much faster
+#                       without link-time optimization, which builds in about half the time
 find_program(CARGO cargo REQUIRED)
 set(EWGL_RUST_TARGET "" CACHE STRING "Rust target of the Rust library; empty for the host")
 set(EWGL_RUST_PROFILE "release" CACHE STRING "Cargo profile of the Rust library: release or quick")

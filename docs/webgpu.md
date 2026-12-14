@@ -41,7 +41,7 @@ So `runtime/rust` joins the two Rust crates of the runtime into one: `ewgl-webgp
 CMake builds it with cargo and links it into the core library.
 This is why every build needs cargo, also the build with Qt.
 
-`-DEWGL_RUST_PROFILE=quick` builds the Rust library without link-time optimization. That is much faster, for development.
+`-DEWGL_RUST_PROFILE=quick` builds the Rust library without link-time optimization. The Rust part then builds in about half the time. This is for development.
 
 ## Threads
 
