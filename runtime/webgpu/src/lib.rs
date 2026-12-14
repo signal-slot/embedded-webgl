@@ -34,16 +34,18 @@
 //
 // OpenGL ES.  A device of wgpu's OpenGL backend draws in a context that
 // the runtime made for the page (egl.rs).  The context is current on the
-// thread of the page inside ewgpu_call() and ewgpu_context_free() only.
+// thread of the page inside ewgpu_call(), ewgpu_present() and
+// ewgpu_context_free() only; when they return, the context that was current
+// before is current again.
 //
 // Rules of the C interface (ewgl_webgpu.h; keep the two in step):
 // - nothing unwinds into C++: a panic ends the call as an internal error;
 // - a text of a result belongs to the context and is valid until its next call.
 
 mod adapter;
+mod bgra;
 mod convert;
 mod desc;
-mod bgra;
 mod egl;
 mod ops;
 mod pass;
@@ -201,7 +203,7 @@ pub type ShareFunction = unsafe extern "C" fn(user: *mut std::ffi::c_void, share
 
 /// The OpenGL ES context of a page, and the adapter of wgpu that draws in it.
 pub(crate) struct Gl {
-    pub context: Arc<egl::GlContext>,
+    pub context: std::rc::Rc<egl::GlContext>,
     /// None when only the context is needed (frames of a Vulkan device go
     /// through it to the surface), or when wgpu cannot use the context.
     pub adapter: Option<wgpu::Adapter>,
@@ -279,7 +281,7 @@ impl Context {
                 made = egl::GlContext::new(None);
             }
             match made {
-                Ok(context) => self.gl = Some(Gl { context: Arc::new(context), adapter: None, adapter_tried: false }),
+                Ok(context) => self.gl = Some(Gl { context: std::rc::Rc::new(context), adapter: None, adapter_tried: false }),
                 Err(message) => eprintln!("ewgl: webgpu: no OpenGL ES context: {message}"),
             }
         }

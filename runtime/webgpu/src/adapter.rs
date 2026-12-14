@@ -11,7 +11,8 @@
 
 use crate::desc;
 use crate::egl::GlContext;
-use std::sync::{Arc, OnceLock};
+use std::rc::Rc;
+use std::sync::OnceLock;
 use wgpu::{Features, Limits};
 
 pub struct Shared {
@@ -96,7 +97,7 @@ pub fn shared() -> Option<&'static Shared> {
 ///
 /// The context must be current now, and whenever the adapter or anything
 /// made from it is used or dropped.
-pub fn gl_adapter(shared: &Shared, context: &Arc<GlContext>) -> Option<wgpu::Adapter> {
+pub fn gl_adapter(shared: &Shared, context: &Rc<GlContext>) -> Option<wgpu::Adapter> {
     let options = wgpu::GlBackendOptions::default();
     // SAFETY: the context is current (the caller's promise).  The function
     // addresses are those of the context's driver.

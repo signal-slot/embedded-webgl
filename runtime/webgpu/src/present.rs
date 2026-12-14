@@ -26,7 +26,7 @@ use crate::{Context, Object, get};
 use glow::HasContext as _;
 use std::ffi::c_void;
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::rc::Rc;
 
 /// What present() answers (ewgl_webgpu.h, ewgpu_frame).
 #[repr(C)]
@@ -209,13 +209,17 @@ impl Context {
         }
         let size = (i32::try_from(texture.width()).ok()?, i32::try_from(texture.height()).ok()?);
 
-        let context: Arc<GlContext> = self.gl()?.context.clone();
+        let context: Rc<GlContext> = self.gl()?.context.clone();
         let _current = context.enter();
         if self.presenter.is_none() {
             // Only once: a presenter that failed stays, and says so.
             let mut presenter = Presenter::new(&context).ok()?;
             if !context.shared {
                 presenter.fail("the surface has no EGL context to share textures with");
+            }
+            // For tests and for measuring: the way that every machine has.
+            if std::env::var("EWGL_WEBGPU_PRESENT").is_ok_and(|value| value == "copy") {
+                presenter.fail("EWGL_WEBGPU_PRESENT=copy");
             }
             self.presenter = Some(presenter);
         }

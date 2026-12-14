@@ -25,6 +25,7 @@
 
 use khronos_egl as egl;
 use std::ffi::c_void;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 type Egl = egl::DynamicInstance<egl::EGL1_4>;
@@ -166,7 +167,7 @@ impl GlContext {
 
     /// Makes the context current on this thread until the guard is dropped.
     /// Guards may nest.
-    pub fn enter(self: &Arc<Self>) -> Current {
+    pub fn enter(self: &Rc<Self>) -> Current {
         let egl = &self.egl;
         let before = egl.get_current_context();
         if before == Some(self.context) {
@@ -205,7 +206,7 @@ struct Before {
 
 /// The context is current while this lives (GlContext::enter()).
 pub struct Current {
-    gl: Arc<GlContext>,
+    gl: Rc<GlContext>,
     /// What was current before; None when the context was current already.
     before: Option<Before>,
 }
