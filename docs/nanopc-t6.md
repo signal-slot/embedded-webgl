@@ -59,25 +59,17 @@ strip した `ewgl-run-native` は 46.7 MB だった。
 | --- | --- | --- | --- |
 | three.js の場面、WebGLRenderer | 1280×720 | 19.0 ms | 20.3 ms |
 | 同じ | 1920×1080 | 19.4 ms | 20.4 ms |
-| 同じ場面、WebGPURenderer | 1280×720 | 46.2 ms | 55.4 ms |
-| 同じ | 1920×1080 | 46.0 ms | 57.8 ms |
-| <https://norio.github.io/tokyo-platform/>（WebGPU） | 1280×720 | 59.8 ms | 77.6 ms |
+| 同じ場面、WebGPURenderer | 1280×720 | 25.3 ms | 26.7 ms |
+| 同じ | 1920×1080 | 27.0 ms | 29.1 ms |
+| <https://norio.github.io/tokyo-platform/>（WebGPU） | 1280×720 | 54.7 ms と 59.6 ms（2 回） | 59.3 ms と 62.6 ms |
 
 場面は、光の当たる結び目（7680 三角形）と箱 200 個と格子である。
 
 - **WebGL は毎秒 51 フレームほどで、大きさを変えても同じだった。**
   three.js の `render()` は 2.3 ms で終わる。残りは、画面のない描画先がフレームを渡す側の時間で、どこで決まるかは調べていない。
-- **WebGPU は WebGL の 2.4 倍ほど遅い。** このボードでは wgpu が OpenGL ES で描く（`docs/webgpu.md`）。
-  `render()` に 29.5 ms かかる。内訳は次のとおりである。
-
-  | 処理 | 1 フレームの回数 | 時間 |
-  | --- | --- | --- |
-  | `GPUQueue.writeBuffer()` | 403 | 9.2 ms |
-  | `GPUQueue.submit()` | 2 | 5.8 ms |
-  | そのほかの WebGPU の呼び出し | | 0.8 ms |
-  | three.js の JavaScript（差から求めた値） | | 約 14 ms |
-
-  three.js の WebGPURenderer は、物体 1 個につきバッファを 2 回書く。wgpu はその 1 回ごとに一時バッファを作る。
+- **WebGPU は WebGL より 3 割ほど遅い。** このボードでは wgpu が OpenGL ES で描く（`docs/webgpu.md`）。
+  `render()` は 9.2 ms で、WebGLRenderer の 2 から 4 ms より長い。
+  はじめは 113.9 ms だった。何を直したかは、下の「これまでの変化」にある。
 - **東京のページは読み込めて動くが、絵が欠ける。**
   「ready」まで 20.6 秒。駅名の看板、広告、木が描かれない。
   ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためである（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
@@ -92,8 +84,13 @@ strip した `ewgl-run-native` は 46.7 MB だった。
 | フレームを CPU を通して写す（`e2a23f0`） | 113.9 ms | 74.9 ms |
 | GPU の上で写す（`915fbc0`） | 59.9 ms | 56.7 ms |
 | OpenGL ES のコンテキストを呼び出しごとに切り替えない（`ee3c25b`） | 46.2 ms | 59.8 ms |
+| 小さな `writeBuffer()` をまとめて送る（`6475d5d`） | 25.3 ms | 54.7 ms、59.6 ms |
 
-東京のページの 56.7 ms と 59.8 ms の差は、1 回ずつの計測なので、意味があるとは言えない。
+東京のページは、あとの 2 つの変更では変わらない。同じ版を 2 回測っても 5 ms ほど違う。
+このページでは、WebGPU の呼び出しの時間のうち `GPUQueue.submit()` がいちばん長い。`ee3c25b` で測ると、839 回で 4.7 秒（1 回 5.6 ms）で、次に長い処理の 5 倍以上だった。
+
+`ee3c25b` の時点の `render()` 29.5 ms の内訳は、`writeBuffer()` 403 回が 9.2 ms、`submit()` 2 回が 5.8 ms、そのほかの WebGPU の呼び出しが 0.8 ms だった。
+three.js の WebGPURenderer は物体 1 個につきバッファを 2 回書き、wgpu はその 1 回ごとに一時バッファを作っていた。
 
 ## 5. 確かめていないこと
 
