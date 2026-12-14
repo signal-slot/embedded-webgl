@@ -11,7 +11,7 @@
 | OS | Armbian 26.8.10（Debian 13 trixie）、カーネル 6.18.55、glibc 2.41 |
 | GPU | Mali-G610 MC4、カーネルのドライバは panthor |
 | OpenGL ES | Mesa 25.0.7 の Panfrost、OpenGL ES 3.1 |
-| Vulkan | ドライバなし（ローダーだけが入っている） |
+| Vulkan | ドライバなし（ローダーだけが入っている）。5 節で、Mesa の PanVK をインストールせずに使った |
 | フォント | 1 つも入っていない |
 
 ## 2. ビルド
@@ -76,7 +76,7 @@ strip した `ewgl-run-native` は 46.7 MB だった。
 - **東京のページは読み込めて、毎秒 26 フレームほどで動くが、絵が欠ける。**
   「ready」まで 20.5 秒。駅名の看板、広告、木が描かれない。
   ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためである（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
-  このページを正しく描くには Vulkan のドライバが要る。
+  Vulkan のドライバを使うと描かれる（5 節）。
 
 ### これまでの変化
 
@@ -99,9 +99,37 @@ WebGLRenderer の同じ場面は 19.0 ms から 16.8 ms になった。
 `ee3c25b` の時点の `render()` 29.5 ms の内訳は、`writeBuffer()` 403 回が 9.2 ms、`submit()` 2 回が 5.8 ms、そのほかの WebGPU の呼び出しが 0.8 ms だった。
 three.js の WebGPURenderer は物体 1 個につきバッファを 2 回書き、wgpu はその 1 回ごとに一時バッファを作っていた。
 
-## 5. 確かめていないこと
+## 5. Vulkan のドライバ（PanVK）を使う
+
+ボードには Vulkan のローダーはあるが、ドライバがない。Mesa の Vulkan ドライバ（PanVK）を、インストールせずに使った。
+
+```sh
+cd /tmp/vk
+apt-get download mesa-vulkan-drivers          # 落とすだけで、入れない（25.0.7-2+deb13u1）
+dpkg-deb -x mesa-vulkan-drivers_*.deb .
+sed 's#"library_path": *"[^"]*"#"library_path": "/tmp/vk/usr/lib/aarch64-linux-gnu/libvulkan_panfrost.so"#' \
+    usr/share/vulkan/icd.d/panfrost_icd.json > panfrost.json
+export VK_DRIVER_FILES=/tmp/vk/panfrost.json
+```
+
+これでランタイムは Vulkan で WebGPU を動かす（`EWGL_WEBGPU_BACKEND=vulkan` で固定して確かめた）。
+
+| 内容 | 結果 |
+| --- | --- |
+| WebGPU の試験 15 本 | 15 本とも通った |
+| フレームの渡し方 | Vulkan と OpenGL ES で共有する画像（dma-buf）。渡す時間は 0.39 ms |
+| 物体 200 個の場面、WebGPURenderer、1280×720 | 16.8 ms（上限）。`render()` は 7.9 ms |
+| 物体 1000 個の場面、同じ | 27.6 ms。`render()` は 21.0 ms |
+| 東京のページ、1280×720 | 43.9 ms と 43.6 ms（2 回）。「ready」まで 34.2 秒。エラーなし |
+
+- **東京のページが、看板、広告、木も含めて描かれる。** OpenGL ES 経由で欠けていたものが出る。
+- 開発機（NVIDIA）の絵と比べると、床に落ちる影がない。ページが負荷に合わせて画質を下げたのか、ドライバの違いなのかは調べていない。
+- 看板の文字は出ない。ボードにフォントがないためである（3 節）。
+- フレームは OpenGL ES 経由（38 ms）より遅い。ただし、OpenGL ES 経由は描く内容が欠けているので、同じ仕事の比較ではない。
+
+## 6. 確かめていないこと
 
 - 画面に出すこと（KMS、Wayland）と、Slint や Flutter への組み込み。
-- Vulkan のドライバ（Mesa の PanVK）を入れた場合。
+- Vulkan のドライバをパッケージとして入れた場合（5 節は `/tmp` に展開して使った）。
 - 音を鳴らすこと。
 - HTTP サーバーを使う試験と、地図（Mapbox GL JS、MapLibre GL JS）。
