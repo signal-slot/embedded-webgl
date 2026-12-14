@@ -574,6 +574,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # The library as a global, from a classic script.
     add_test(NAME three.scene COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-scene.png ${three}/scene.js)
+    # The renderer on the WebGL stand-in: no GPU and no display (also what zephyr/three-hello runs).
+    set(null_gl_files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/null-gl.js ${three}/null-gl.js)
+    add_test(NAME three.null-gl COMMAND ewgl-run --wait --timeout 60000 --import THREE=${THREE_JS}/build/three.module.js ${null_gl_files})
+    add_test(NAME native.three.null-gl COMMAND ewgl-run-native --wait --timeout 60000 --import THREE=${THREE_JS}/build/three.module.js ${null_gl_files})
     # The library and its addons by their bare names, through the import map.
     add_test(NAME three.addons COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
