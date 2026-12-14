@@ -70,6 +70,7 @@ Host::Host(const Platform &platform, const HostOptions &options)
     }
     if (options.kind == HostOptions::Kind::Window) {
         installWebGPU(*this);
+        installWebAudio(*this);
         installOverlay(*this);
     }
     if (platform.graphics)

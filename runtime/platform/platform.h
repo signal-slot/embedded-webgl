@@ -12,6 +12,7 @@ namespace ewgl {
 
 class ThreadFactory;
 class Surface;
+class AudioOutput;
 class Host;
 
 // The Web APIs that are implemented on the platform's own painting and image
@@ -31,6 +32,9 @@ struct Platform {
     ThreadFactory *threads = nullptr;
     Surface *surface = nullptr;
     Graphics *graphics = nullptr;
+    // The audio device (platform/audio.h).  Null: Web Audio is there all the
+    // same, and no AudioContext is heard.
+    AudioOutput *audio = nullptr;
 };
 
 // A thread with an event loop of its own, for a worker.

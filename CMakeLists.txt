@@ -53,8 +53,8 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # The parts of the runtime that are written in Rust: WebGPU (runtime/webgpu, on
-# wgpu) and the graphics of the adapter without Qt (runtime/platform/native/graphics:
-# Canvas 2D, images).  Cargo builds them into the build directory as one static
+# wgpu), Web Audio (runtime/webaudio) and the graphics of the adapter without
+# Qt (runtime/platform/native/graphics: Canvas 2D, images).  Cargo builds them into the build directory as one static
 # library (runtime/rust): a program can hold only one Rust static library.
 #   EWGL_RUST_TARGET    the Rust target to build for, when cross compiling
 #                       (for example aarch64-unknown-linux-gnu); empty: the host
@@ -72,7 +72,8 @@ if(EWGL_RUST_TARGET)
     set(rust_out "${rust_cargo_dir}/${EWGL_RUST_TARGET}/${EWGL_RUST_PROFILE}")
 endif()
 set(rust_lib "${rust_out}/libewgl_rust.a")
-set(rust_crates ${rust_dir} ${CMAKE_CURRENT_LIST_DIR}/runtime/webgpu ${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics)
+set(rust_crates ${rust_dir} ${CMAKE_CURRENT_LIST_DIR}/runtime/webgpu ${CMAKE_CURRENT_LIST_DIR}/runtime/webaudio
+    ${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics)
 set(rust_sources ${rust_dir}/Cargo.lock)
 foreach(crate ${rust_crates})
     file(GLOB sources CONFIGURE_DEPENDS "${crate}/src/*.rs")
@@ -126,6 +127,8 @@ add_library(ewgl STATIC
     runtime/webgl/pixels.cpp
     runtime/webgl/webgl_v8.cpp
     runtime/webgpu/webgpu.cpp
+    runtime/webaudio/nullsink.cpp
+    runtime/webaudio/webaudio.cpp
 )
 # V8 is built without RTTI; these files use V8 classes directly.
 set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
@@ -133,7 +136,7 @@ target_include_directories(ewgl PUBLIC runtime)
 target_compile_options(ewgl PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
 target_include_directories(ewgl SYSTEM PRIVATE "${V8_ROOT}/include")
-# WebGPU is in the Rust library.
+# WebGPU and Web Audio are in the Rust library.
 target_link_libraries(ewgl PUBLIC ewgl-rust)
 # With the headers of V8's own ICU the engine maps the ICU data instead of
 # letting V8 read all of it (runtime/engine/v8/engine_v8.cpp).

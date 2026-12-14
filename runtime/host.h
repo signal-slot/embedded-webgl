@@ -91,6 +91,13 @@ struct HostOptions {
 
     // Shared by a window and its workers.  A window makes its own when this is null.
     std::shared_ptr<ObjectUrls> objectUrls;
+
+    // Web Audio.  False: no AudioContext is heard.  Each plays into a sink
+    // without a device, and its time runs as with one (platform/audio.h).
+    bool audioOutput = true;
+    // More than 0: the first so many seconds of what each AudioContext
+    // plays are kept for Host::audioCapture.  For tests.
+    double audioCaptureSeconds = 0;
 };
 
 class Host {
@@ -123,7 +130,7 @@ public:
     void reportUncaught(const JsError &error);
 
     // A line of the runtime's own log: what happened at which stage.
-    // Categories: "startup", "worker", "module", "webgl", "net", "frame".  Null (the
+    // Categories: "startup", "worker", "module", "webgl", "net", "frame", "audio".  Null (the
     // default) turns the log off.  Lines of a worker arrive on the thread of
     // the window that owns it.
     std::function<void(std::string_view category, const std::string &message)> onLog;
@@ -154,6 +161,16 @@ public:
     double engineStartMs = 0, webApiStartMs = 0;
     // Of the Web APIs: the scripts of the runtime that took longest to evaluate, "name ms, ...".
     std::string webApiScripts;
+
+    // What an AudioContext of the page has played so far, frame after frame
+    // with the channels side by side (HostOptions::audioCaptureSeconds).
+    struct AudioCapture {
+        double sampleRate = 0;
+        int channels = 0;
+        std::vector<float> samples;
+    };
+    // One entry for each AudioContext that exists, in the order they were made.
+    std::function<std::vector<AudioCapture>()> audioCapture;
 
     // The logo and attribution the map asks to be shown changed (overlay.h).
     std::function<void(const struct MapOverlay &)> onOverlayChanged;
@@ -204,6 +221,8 @@ void installFrames(Host &host);
 void installWebGL(Host &host);
 // WebGPU (runtime/webgpu); windows only.  A surface is needed only to show frames.
 void installWebGPU(Host &host);
+// Web Audio (runtime/webaudio); windows only.  Without Platform::audio no context is heard.
+void installWebAudio(Host &host);
 // The model of the logo and attribution for the embedder (overlay.h); windows only.
 void installOverlay(Host &host);
 // The Web APIs written in JavaScript: events, URL, and for a window the DOM.

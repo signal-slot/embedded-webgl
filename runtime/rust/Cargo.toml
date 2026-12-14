@@ -5,6 +5,7 @@
 #   ewgl-graphics   Canvas 2D and images of the adapter without Qt
 #                   (../platform/native/graphics)
 #   ewgl-webgpu     WebGPU (../webgpu)
+#   ewgl-webaudio   Web Audio (../webaudio)
 #
 # The top-level CMakeLists.txt builds it with cargo and links it into every
 # program and library of the runtime.
@@ -20,6 +21,7 @@ crate-type = ["staticlib"]
 [dependencies]
 ewgl-graphics = { path = "../platform/native/graphics" }
 ewgl-webgpu = { path = "../webgpu" }
+ewgl-webaudio = { path = "../webaudio" }
 
 [profile.release]
 opt-level = 3

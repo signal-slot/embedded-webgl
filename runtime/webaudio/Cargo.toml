@@ -1,0 +1,17 @@
+# Web Audio for the runtime: the audio graph and all signal processing
+# behind the JavaScript classes of js/37-webaudio.js.  ewgl_webaudio.h is its
+# C interface, and webaudio.cpp the code that uses it.  Built as a part of
+# the one Rust library of the runtime (../rust); on its own this crate is
+# built only for `cargo test`.
+[package]
+name = "ewgl-webaudio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# decodeAudioData: the containers and codecs a page is likely to use.
+# Pure Rust, MPL-2.0.  Opus has no decoder there.
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "adpcm", "mp3", "ogg", "vorbis", "flac", "aac", "isomp4"] }
+
+[workspace]
