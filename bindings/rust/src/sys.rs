@@ -27,6 +27,7 @@ pub struct ewgl_view_options {
     pub on_console: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char)>,
     pub on_error: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
     pub egl_use_current: c_int,
+    pub on_pointer_lock: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
 }
 
 #[repr(C)]
@@ -54,11 +55,14 @@ unsafe extern "C" {
     pub fn ewgl_free(memory: *mut c_void);
     pub fn ewgl_view_run_script(view: *mut ewgl_view, source: *const c_char, name: *const c_char);
     pub fn ewgl_view_import_module(view: *mut ewgl_view, address: *const c_char, global_name: *const c_char);
+    pub fn ewgl_view_load_page(view: *mut ewgl_view, address: *const c_char);
     pub fn ewgl_view_post_message(view: *mut ewgl_view, json: *const c_char);
     pub fn ewgl_view_take_frame(view: *mut ewgl_view, frame: *mut ewgl_frame) -> c_int;
     pub fn ewgl_view_scene_rendered(view: *mut ewgl_view);
     pub fn ewgl_view_grab(view: *mut ewgl_view, width: *mut c_int, height: *mut c_int) -> *mut u8;
     pub fn ewgl_view_mouse(view: *mut ewgl_view, kind: c_int, x: c_double, y: c_double, button: c_int, buttons: c_uint, modifiers: c_uint, click_count: c_int);
+    pub fn ewgl_view_mouse_motion(view: *mut ewgl_view, delta_x: c_double, delta_y: c_double, buttons: c_uint, modifiers: c_uint);
+    pub fn ewgl_view_pointer_lock_lost(view: *mut ewgl_view);
     pub fn ewgl_view_wheel(view: *mut ewgl_view, x: c_double, y: c_double, delta_x: c_double, delta_y: c_double, buttons: c_uint, modifiers: c_uint);
     pub fn ewgl_view_key(view: *mut ewgl_view, down: c_int, key: *const c_char, code: *const c_char, key_code: c_int, location: c_int, repeat: c_int, modifiers: c_uint);
     pub fn ewgl_view_touch(

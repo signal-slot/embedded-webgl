@@ -1,6 +1,7 @@
 // Starts a local HTTP server, runs ewgl-run against it and exits with its code.
 // Usage: node run.mjs EWGL_RUN [ewgl-run arguments...]
 // The server's base URL is passed to the scripts as __runner.args and is the page URL.
+// "{base}" in an argument stands for that address: `--page {base}/pages/order.html`.
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {crc32, deflateSync, gzipSync} from 'node:zlib';
@@ -81,6 +82,21 @@ const server = createServer((request, response) => {
                 if (tile[1] === 'photo') return send(200, {'Content-Type': 'image/jpeg'}, photoTile);
                 return send(200, {'Content-Type': 'image/png'}, demTile(Number(tile[2]), Number(tile[3]), Number(tile[4])));
             }
+            // The documents of the page tests (tests/page), as a web server sends them.
+            // ?delay=MS answers late, ?charset=NAME names an encoding in the Content-Type, ?status=CODE answers with that status.
+            if (url.pathname.startsWith('/pages/')) {
+                const file = resolve(here, '../../page', `.${url.pathname.slice('/pages'.length)}`);
+                if (!file.startsWith(resolve(here, '../../page')) || !existsSync(file)) return send(404, {'Content-Type': 'text/html'}, '<p>not found</p>');
+                const types = {html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', png: 'image/png', css: 'text/css'};
+                const charset = url.searchParams.get('charset');
+                const type = (types[file.split('.').pop()] ?? 'application/octet-stream') + (charset ? `; charset=${charset}` : '');
+                const answer = () => send(Number(url.searchParams.get('status') ?? 200), {'Content-Type': type, 'Cache-Control': 'no-store'}, readFileSync(file));
+                const delay = Number(url.searchParams.get('delay') ?? 0);
+                if (delay) setTimeout(answer, delay);
+                else answer();
+                return undefined;
+            }
+            if (url.pathname === '/to-page') return send(302, {Location: `/pages/${url.searchParams.get('name')}`});
             // Files for the map tests.
             const file = resolve(here, 'files', `.${url.pathname}`);
             if (file.startsWith(resolve(here, 'files')) && existsSync(file)) {
@@ -93,6 +109,6 @@ const server = createServer((request, response) => {
 });
 server.listen(0, '127.0.0.1', () => {
     const base = `http://127.0.0.1:${server.address().port}`;
-    const child = spawn(command, ['--url', `${base}/page/index.html?q=1#frag`, '--arg', base, ...args], {stdio: 'inherit'});
+    const child = spawn(command, ['--url', `${base}/page/index.html?q=1#frag`, '--arg', base, ...args.map((arg) => arg.replaceAll('{base}', base))], {stdio: 'inherit'});
     child.on('exit', (code, signal) => { server.closeAllConnections(); server.close(); process.exit(signal ? 1 : code); });
 });

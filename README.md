@@ -58,6 +58,12 @@ The libraries are not part of this repository:
     build/ewgl-run --window 800x600 --wait --timeout 0 \
         --import THREE=third_party/three/npm/build/three.module.js tests/three/scene.js
 
+A page from its HTML document, as a browser loads it (its scripts run by
+the rules of HTML; `docs/compatibility.md` 4.5 says what is left out):
+
+    build/ewgl-run --window 800x600 --wait --timeout 0 --page https://example.org/page.html
+    build/ewgl-run --window 800x600 --wait --timeout 0 --page path/to/index.html
+
 ## Test
 
     cd build && ctest

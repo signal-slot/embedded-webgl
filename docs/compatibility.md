@@ -147,7 +147,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | API | 実装した範囲 | 実装していないもの |
 | --- | --- | --- |
 | DOM | 要素の木、属性、クラス、インラインのスタイルの保持、イベントの配送、`querySelector`（単純なセレクタ） | レイアウト、CSS の解釈、当たり判定。要素の大きさは、インラインの `px` 指定か、表示先の大きさになる |
-| HTML の解析 | 帰属表示に現れる断片 | 文書全体、スクリプト、エンティティの一部 |
+| HTML の解析 | 文書全体と断片（`innerHTML`、`DOMParser`）。範囲は 4.5 節 | 書式要素の入れ子の修復、表の中の誤った内容の移動など（4.5 節） |
 | WebGL 2 | Mapbox GL JS が使うメソッドと拡張。データの外を読み書きさせない検証 | タイマーの問い合わせ、transform feedback、サンプラーオブジェクト、圧縮テクスチャ、ピクセルアンパックバッファ、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
 | Canvas 2D | パス、塗り、線、グラデーション、クリップ、合成、テキスト、画素の読み書き、`drawImage` | 影、`filter`、パターン、`arcTo`、`roundRect`、当たり判定、SVG パス文字列からの `Path2D`、`convertToBlob`、`OffscreenCanvas` の WebGL |
 | 画像 | PNG、JPEG、WebP、GIF のデコード。`createImageBitmap`、`<img>` | ほかの形式（SVG を含む）。`createImageBitmap` のオプションは `imageOrientation` と `premultiplyAlpha` だけ |
@@ -165,7 +165,10 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 - 総称ファミリ（`sans-serif`）で選ばれる書体は、Chrome と違うことがある。
 - グリフと輪郭のアンチエイリアスは、Chrome と 1 段階ほど違う。
 - 構造化複製で、JS で書かれたクラスのオブジェクト（`OffscreenCanvas` など）は、エラーにならず空のオブジェクトになる。
-- ドラッグのあとの `click` を含め、イベントの順序はブラウザに合わせてあるが、`pointer` 系のイベントは配送しない。
+- ドラッグのあとの `click` を含め、イベントの順序はブラウザに合わせてある。
+  マウスとタッチは、ポインターイベント（`pointerdown` など）としても配送する。ポインターのキャプチャ（`setPointerCapture`）もある。
+  レイアウトがないので当たり判定はなく、ポインターの下にあるのは、ページが描画しているキャンバスか `body` である。
+- `error` イベント（`window.onerror`）の `filename`、`lineno`、`colno` は、つねに空と 0 である。場所は `event.error.stack` にある。
 - `URL.createObjectURL` で作った URL は、1 つのウィンドウとそのワーカーの間で読める。別の `MapboxGLMap`（別のウィンドウ）が作った URL は、オリジンが同じでも読めない。ブラウザでは、同じオリジンの別の文書からも読める。
 
 ## 5. 環境
@@ -200,7 +203,8 @@ Mapbox GL JS の `dist/esm/`（17 ファイルに分かれ、Standard スタイ�
   `file:` のモジュールを読めるのは、組み込む側（`Host::importModule`）、組み込む側が渡したスクリプト、それ自身が `file:` のモジュール、そのページが作った blob だけである。
   ネットワークから来たモジュールは、この機械のファイルを import できない。
   `fetch` は、今までどおり `file:` を読まない。
-- `import x from 'パッケージ名'` の形（相対でも絶対でもない指定）は、エラーになる。インポートマップはない。
+- `import x from 'パッケージ名'` の形（相対でも絶対でもない指定）は、インポートマップが名前を与えていなければエラーになる。
+  インポートマップは、組み込む側が渡すもの（`--import-map`、`ewgl_view_options.import_map`）と、文書の `<script type="importmap">`（4.5 節）である。
 - JSON や CSS のモジュール（`with {type: 'json'}`）は、読めない。
 - 応答の `Content-Type` は見ない。ブラウザは、JavaScript の型でない応答をモジュールとして実行しない。
 - モジュールの名前空間には代入できない（言語の決まり）。
@@ -306,6 +310,121 @@ Raspberry Pi 4 でも、同じ 4 通りを交互に 5 回ずつ測った（2026-
 
 走っている間は、速さにもメモリにも、ばらつきを超える差がなかった。
 1 時間を超える走行では、モジュール版を確かめていない。
+
+### 4.5 ページを HTML 文書から読み込む
+
+ページを、その HTML 文書のアドレスから読み込める（2026-12-14）。
+ブラウザがそのアドレスへ移動したときと同じように、文書がウィンドウの `document` になり、`location` がそのアドレスになり、文書のスクリプトが HTML の標準の順に動く。
+
+| 入口 | 書き方 |
+| --- | --- |
+| `ewgl-run`、`ewgl-run-native` | `--page ADDRESS`（アドレスか、ファイルのパス） |
+| C | `ewgl_view_load_page(view, address)` |
+| Rust | `View::load_page`、Slint では `WebGlView::load_page` |
+| Flutter | `WebGLController.loadPage` |
+| C++ | `Host::loadPage` |
+
+Qt Quick の `MapboxGLMap` は地図のための部品で、ページを読み込む入口はない。
+
+**ほかの指定との関係**は次のとおりである。
+
+- `--page` は、ファイルや `--import` と同じ並びの中の 1 つの段である。
+  `--page` より前のファイルは、文書を読む前に、起動時の空の文書の中で動く。
+  `--page` より後のファイルは、ウィンドウの `load` イベントのあとに動く。
+  C、Rust、Flutter でも同じで、`load_page` の前に渡したスクリプトとモジュールが先に動き、後に渡したものは `load` のあとに動く。
+- `--url`（`ewgl_view_options.url`）は、ページを読み込むまでの `location` である。読み込んだあとは、文書のアドレスになる。
+- `--import-map`（`ewgl_view_options.import_map`）は、ページが最初に持つインポートマップである。
+  文書の `<script type="importmap">` は、標準の規則でこれに足される。すでにある規則と、すでに解決に使われた名前は変わらない。
+- `--worker` とは一緒に使えない。Worker には文書がない。
+- 1 つのウィンドウ（1 つの view）が読み込めるページは 1 つである。2 度目の読み込みはエラーになる。別のページには、別の view を作る。
+
+**動くもの**は次のとおりである。括弧の中は、確かめている `ctest` の試験である（`tests/page`）。
+試験はどれも、ファイルから読む場合（`page.*`）と、試験用の HTTP サーバーから読む場合（`http.page.*`）を、2 つのランナーの両方で確かめる。
+
+- アドレスは `http:`、`https:`、`file:`、`data:`。リダイレクトのあとのアドレスが `location` になる（`http.page.redirect`）。
+- 文字の符号化は、BOM、応答の `Content-Type`、文書の先頭 1024 バイトの `<meta charset>`（`http-equiv` の形を含む）の順で決まり、どれもなければ UTF-8 である（`page.charset-*`、`http.page.charset`）。
+  復号できるのは、UTF-8、UTF-16LE、UTF-16BE、windows-1252（`ISO-8859-1` などの別名を含む）である。
+- 文書の木。DOCTYPE、コメント、省略された `<html>`、`<head>`、`<body>`、省略できる終了タグ（`<p>`、`<li>`、`<dd>`、`<dt>`、`<option>`、`<tr>`、`<td>` など）、`<tbody>` の補い、内容を持たない要素（`<br>`、`<img>` など）、`<script>`、`<style>`、`<title>`、`<textarea>` の中の文字、文字参照（名前つきの 2231 個と数値）、SVG と MathML（属性と要素の名前の大文字小文字、`/>`、`<foreignObject>`）（`page.parsing`、`page.implied`、`page.implied-head`）。
+- スクリプトの順序（`page.order`、`page.slow`）。
+  インラインの通常のスクリプトはその場で動き、`src` のある通常のスクリプトは、届いて動くまで解析を止める。
+  `defer` のスクリプトと `type="module"` のスクリプト（インラインも外部も）は、解析のあとに文書の順で動く。
+  `async` のスクリプトは、届いたときに動く。
+  `nomodule` のスクリプト、JavaScript でない `type` のスクリプト、`for`/`event` が `window`/`onload` でないスクリプトは動かない（`page.errors`）。
+- `document.currentScript`、`document.readyState`（`loading`、`interactive`、`complete`）、`readystatechange`、`DOMContentLoaded`、`load`、`pageshow` の順序（`page.events`）。
+  `load` は、`async` のスクリプトと、文書の `<img>` の読み込みを待つ。
+- `<script type="importmap">`（複数あれば足し合わせる）と、インラインのモジュールの `import.meta.url`（`page.importmap`）。
+- `<base href>`。スクリプト、モジュール、`import()`、`<img>`、`fetch`、`Worker` の相対アドレスの基準になる。`location` は変わらない（`page.base`）。
+- スクリプトが文書に足した `<script>` 要素。インラインは挿入のときに動き、`src` つきは届いたときに動く。`async = false` にしたものは、挿入の順に動く（`page.dynamic`）。これは、ページを読み込まない場合にも働く。
+- イベントハンドラの属性（`onclick="…"`、`<body onload="…">`）と、要素、文書、ウィンドウの `onclick` などのプロパティ（`page.handlers`）。
+- `<canvas>` の `width` と `height` の属性。
+- エラー（`page.errors`、`page.missing`、`page.no-document`、`http.page.status`）。
+  例外と構文エラーは、ウィンドウの `error` イベントになり、後ろのスクリプトは動く。
+  届かなかったスクリプトは、その要素の `error` イベントになる。ウィンドウの `error` イベントにはならない。
+  どちらも、組み込む側にエラーとして伝わる（ランナーは終了コード 1、C では `on_error`）。
+  文書そのものが読めなかったときは、何も読み込まず、同じ経路でエラーを伝える。
+
+**ブラウザと違うところ、実装していないもの**は次のとおりである。
+
+- **`document.write()`、`document.writeln()`、`document.open()` は、`NotSupportedError` を投げる。**
+  解析は、文書の全体を受け取ってから始まる。解析の途中に文字を差し込む仕組みはない。
+- **新しいページは、新しいグローバルオブジェクトを作らない。**
+  `--page` の前に動かしたスクリプトが作ったグローバル変数は、ページから見える。履歴（`history`）、`location` への代入による移動、`<iframe>`、フォームの送信はない。
+- **サーバーがエラーの状態（404 など）で返した文書は、読み込まない。** ブラウザは、その応答の本体を表示する。
+- **届かなかったスクリプトを、組み込む側にエラーとして伝える。** ブラウザは、コンソールに書くだけである。
+- `<link rel="stylesheet">` と `<style>` は、木に残るだけで、何も読み込まず、何にも効かない（CSS の解釈がない）。`load` を待たせることもない。
+- `<link rel="modulepreload">`、`<link rel="preload">` は無視する。先読みをしないだけで、結果は変わらない。
+- スクリプトの `integrity`、`crossorigin`、`referrerpolicy`、`fetchpriority`、`blocking` の属性は見ない。
+- 外部のスクリプトの `Content-Type` は見ない。
+- Shift_JIS、EUC-JP など、上に挙げた以外の符号化の文書は、警告を出して UTF-8 として読む。
+- HTML の解析のうち、次のものはない。
+  書式要素（`<b>`、`<i>`、`<a>` など）の入れ子が崩れているときの修復（adoption agency algorithm と、書式要素の開き直し）。
+  表の中に置かれた誤った内容を表の前へ移すこと（foster parenting）。
+  `<template>` の内容を別の断片に入れること（子として木に入る）。
+  `<select>`、`<form>`、`<frameset>` に固有の規則。
+  解析エラーの報告。
+  正しく入れ子になった文書は、ブラウザと同じ木になる。
+- `window.onerror` を含む `error` イベントの `filename` と `lineno` は空である（4.3 節）。スタックトレースの行は、文書の中の行である。
+- `load` イベントは、`document` には届かない（標準どおり）。`load` のあとの `pageshow` の `persisted` は、つねに `false` である。
+
+**実際のページ**として、three.js の WebGPU レンダラを使う 1 つの公開ページ（`index.html` に、インラインの通常のスクリプト、`<style>`、`<script type="module" crossorigin src>`、`modulepreload` がある）を、手を加えずに `--page` で読み込んだ（2026-12-14、開発機、`ewgl-run-native --gl 1280x720`）。
+ページは、読み込みの終わりに自分で `body` に付けるクラスを付けるところまで進んだ（`load` イベントから約 38 秒後。`ewgl-run --gl 1280x720` でも同じで、約 41 秒後）。
+そこまでにログに出たエラーは、WebGPU の検証エラーだけだった（OpenGL の上の WebGPU の制限。[webgpu.md](webgpu.md)）。文書の読み込みとスクリプトの実行からのエラーはなかった。
+このページはクリックのあとに Web Audio を使う。Web Audio はまだないので、クリックのあとは `AudioContext is not defined` で止まる。
+音の出ない代用品を `--page` の前のファイルとして与える実験では、クリックでキャンバスがポインターをロックし、移動量が届き、Escape でロックが解けた。
+
+### 4.6 Pointer Lock
+
+[Pointer Lock](https://w3c.github.io/pointerlock/) を実装した（2026-12-14）。
+確かめているのは、`ctest` の `runtime.pointerlock`、`native.runtime.pointerlock`、`capi.view`、`slint.three`、`flutter.three` である。
+
+- `Element.requestPointerLock()` は Promise を返す。
+  利用者の操作（ボタンかキーを押すこと）から 5 秒以内でなければ、`NotAllowedError` で失敗する。直前のロックを `document.exitPointerLock()` で自分から解いたページは、操作なしでもう一度ロックできる。
+  文書の中にない要素と、フォーカスのないウィンドウでは、`WrongDocumentError` で失敗する。
+  失敗のときは、`document` に `pointerlockerror` が届く。
+- `{unadjustedMovement: true}` は `NotSupportedError` で失敗する。組み込む側が送る移動量が、OS の加速を受けているかどうかを、ランタイムは知らない。`false` は受け付ける。
+- `document.pointerLockElement`、`document.exitPointerLock()`、`pointerlockchange`。`pointerlockchange` は、Promise が解決する前に届く。
+- ロックの間、マウスのイベント（`mousemove`、`mousedown`、`wheel` など）とポインターイベントは、ロックした要素に届く。
+  `clientX`、`clientY`、`screenX`、`screenY` は、ロックが始まったときの位置のままである。動いた量は `movementX`、`movementY` に入る。
+  動いた量が 0 の移動は、イベントにならない。
+  `mouseover` などの出入りのイベントは起きない。ポインターのキャプチャは解かれ、ロックの間の `setPointerCapture` は `InvalidStateError` を投げる。
+- `movementX`、`movementY` は、ロックしていないときも、前の位置からの差として入る。
+- ロックは、要素が文書から外れたとき、Escape キーが押されたとき、ウィンドウがフォーカスを失ったとき、表示されなくなったとき、組み込む側がポインターを取り戻したと伝えたときに終わる。
+  ロックを終わらせた Escape の `keydown` と `keyup` は、ページに届かない。
+
+**組み込む側の役割**は、ロックの間、カーソルを隠し、できればポインターを表示先の中に留め、マウスの移動量を位置なしで送ることである。
+ランタイムは、組み込む側の返事を待たずにロックを与える。
+移動量を送れない組み込み側が位置を送り続けても、ランタイムは位置の差を `movementX`、`movementY` にする。その場合は、隠れたポインターが表示先の端に着いたところで動きが止まる。
+
+| 組み込み | ロックの通知 | カーソル | 移動量 |
+| --- | --- | --- | --- |
+| C++（`Host`） | `Host::onPointerLock` | 組み込む側が隠す | `input::Mouse` の `relative`、`movementX`、`movementY`。終了の通知は `input::pointerLockLost` |
+| C | `on_pointer_lock` | 組み込む側が隠す | `ewgl_view_mouse_motion`。終了の通知は `ewgl_view_pointer_lock_lost` |
+| Qt（`QtInput`、`ewgl-run` のウィンドウ） | 自動 | ウィンドウのカーソルを隠す | X11、Windows、macOS では、ポインターをウィンドウの中央へ戻し続けるので、端で止まらない。Wayland では、Qt にポインターを動かす手段がないので、位置の差になり、端で止まる |
+| Qt Quick（`MapboxGLMap`） | 自動 | アイテムのカーソルを隠す | 位置の差。中央へは戻さない |
+| Slint（`WebGLView`） | `WebGlView::on_pointer_lock` | 隠す（`mouse-cursor: none`） | 位置の差。Slint には、ポインターを留める手段も、位置なしの移動量を得る手段もない |
+| Flutter（`WebGLView`） | `WebGLController.pointerLocked` | 隠す（`SystemMouseCursors.none`） | 位置の差。Flutter にも、同じ手段がない |
+
+`movementX`、`movementY` に OS の加速がかかるかどうかは、組み込む側が送る値で決まる。
 
 ## 6. MapLibre GL JS
 

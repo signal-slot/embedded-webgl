@@ -8,7 +8,10 @@
     'use strict';
     const {DOMException, Blob, URL} = internal;
     const env = native.environment;
-    const baseURL = () => internal.location?.href ?? env.url;
+    // What a relative address means: in a window, what the document says (its address, or its <base href>).
+    const baseURL = () => internal.baseURL?.() ?? env.url;
+    // Where the requests come from: the address of the page.
+    const pageURL = () => internal.location?.href ?? env.url;
 
     // ------------------------------------------------------------ Headers
     const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -218,7 +221,7 @@
     const refererFor = (state, target) => {
         const policy = state.referrerPolicy || 'strict-origin-when-cross-origin';
         if (policy === 'no-referrer' || state.referrer === '') return null;
-        const source = internal.parseURL(state.referrer === 'about:client' ? baseURL() : state.referrer);
+        const source = internal.parseURL(state.referrer === 'about:client' ? pageURL() : state.referrer);
         if (!source || !/^https?:$/.test(source.protocol)) return null;
         const full = `${source.origin}${source.pathname}${source.search}`, origin = `${source.origin}/`;
         const sameOrigin = source.origin === target.origin, downgrade = source.protocol === 'https:' && target.protocol === 'http:';
@@ -232,7 +235,7 @@
         default: return sameOrigin ? full : downgrade ? null : origin;
         }
     };
-    const pageOrigin = () => internal.parseURL(baseURL())?.origin ?? 'null';
+    const pageOrigin = () => internal.parseURL(pageURL())?.origin ?? 'null';
 
     const dataResponse = (url) => {
         const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url.href.replace(/#.*$/, ''));

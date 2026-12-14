@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<title>Scripts that fail</title>
+<script>
+    // tests/page/errors.js checks what is noted here.
+    window.seen = {ran: [], windowErrors: [], elementEvents: [], rejections: []};
+    addEventListener('error', (event) => {
+        // Where it was thrown: the first "file:line" of the stack.
+        const where = /([^/\s(]+):(\d+):\d+\)?$/m.exec(event.error?.stack ?? '');
+        seen.windowErrors.push({message: event.message, name: event.error?.name ?? null, where: where ? `${where[1]}:${where[2]}` : null});
+        event.preventDefault(); // this page expects them
+    });
+    addEventListener('unhandledrejection', (event) => { seen.rejections.push(String(event.reason)); event.preventDefault(); });
+    window.elementEvent = (element, event) => seen.elementEvents.push(`${event.type} ${element.id}`);
+</script>
+<script id="throws">seen.ran.push('throws'); throw new RangeError('thrown by an inline script');</script>
+<script id="after-throw">seen.ran.push('after-throw');</script>
+<script id="syntax">seen.ran.push('syntax'); this is not JavaScript</script>
+<script id="external-throws" src="files/throws.js" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="module-throws" type="module" onerror="elementEvent(this, event)">
+    seen.ran.push('module-throws');
+    throw new TypeError('thrown by a module');
+</script>
+<script id="module-syntax" type="module">seen.ran.push('module-syntax'); import {</script>
+<script id="nomodule" nomodule>seen.ran.push('nomodule');</script>
+<script id="nomodule-module" type="module" nomodule>seen.ran.push('nomodule-module');</script>
+<script id="data" type="application/json">{"not": "run"}</script>
+<script id="unknown" type="text/x-shader">seen.ran.push('unknown');</script>
+<script id="template" type="text/template" src="files/log.js"></script>
+<script id="vbscript" language="vbscript">seen.ran.push('vbscript');</script>
+<script id="typed" type=" Text/JavaScript ">seen.ran.push('typed');</script>
+<script id="legacy" language="JavaScript1.2">seen.ran.push('legacy');</script>
+<script id="empty-type" type="">seen.ran.push('empty-type');</script>
+<script id="for-other" for="button" event="onclick">seen.ran.push('for-other');</script>
+<script id="for-window" for="window" event="onload()">seen.ran.push('for-window');</script>
+<script id="last" type="module">seen.ran.push('last');</script>
+</head>
+<body></body>
+</html>

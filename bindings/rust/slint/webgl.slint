@@ -18,6 +18,8 @@
 // For the Rust side (embedded_webgl::slint_view!); an application does not use it itself.
 export global WebGL {
     in property <image> frame;
+    // The page has the pointer (Element.requestPointerLock()): the view hides the cursor.
+    in property <bool> pointer-locked;
     // kind: 0 move, 1 down, 2 up, 3 leave.  button: 0 left, 1 middle, 2 right.
     // modifiers: 1 shift + 2 control + 4 alt + 8 meta.  Positions in logical pixels.
     callback pointer(kind: int, x: float, y: float, button: int, modifiers: int);
@@ -61,6 +63,7 @@ export component WebGLView inherits Rectangle {
         changed has-focus => { WebGL.focused(self.has-focus); }
 
         area := TouchArea {
+            mouse-cursor: WebGL.pointer-locked ? MouseCursor.none : MouseCursor.default;
             changed has-hover => {
                 if !self.has-hover && !self.pressed {
                     WebGL.pointer(3, self.mouse-x / 1px, self.mouse-y / 1px, 0, 0);

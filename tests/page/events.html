@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+<title>readyState, currentScript, and the events of loading</title>
+<script id="first">
+    // tests/page/events.js checks what is noted here.
+    window.seen = {events: []};
+    const note = (target, type) => target.addEventListener(type, (event) => seen.events.push(
+        `${type} at ${event.target === document ? 'document' : event.target === window ? 'window' : event.target.nodeName} (${document.readyState})`));
+    note(document, 'readystatechange');
+    note(document, 'DOMContentLoaded');
+    note(window, 'DOMContentLoaded'); // it bubbles to the window
+    note(window, 'load');
+    note(document, 'load');           // the load event of the window is not sent to the document
+    note(window, 'pageshow');
+    document.onreadystatechange = () => { seen.handler = (seen.handler ?? 0) + 1; };
+
+    seen.first = {
+        readyState: document.readyState,
+        currentScript: document.currentScript.id,
+        body: document.body,                           // not parsed yet
+        head: document.head.nodeName,
+        later: document.getElementById('later'),       // not parsed yet
+        scripts: document.scripts.length,
+        // What a script starts does not run before the script has ended.
+        microtask: 'not yet',
+    };
+    Promise.resolve().then(() => { seen.first.microtask = 'ran'; seen.microtaskCurrentScript = document.currentScript; });
+    setTimeout(() => { seen.timerAt = document.readyState; seen.timerSawLater = document.getElementById('later') !== null; }, 0);
+</script>
+<script id="second">
+    seen.second = {microtaskOfFirst: seen.first.microtask, currentScript: document.currentScript.id, scripts: document.scripts.length};
+</script>
+<script id="external" src="files/current.js"></script>
+<script id="deferred" defer src="files/current.js"></script>
+<script id="module" type="module">
+    seen.module = {currentScript: document.currentScript, readyState: document.readyState, self: typeof this};
+</script>
+</head>
+<body>
+<p id="before">before</p>
+<script id="in-body">
+    seen.inBody = {
+        readyState: document.readyState, currentScript: document.currentScript.id, body: document.body.nodeName,
+        before: document.getElementById('before') !== null, later: document.getElementById('later') !== null,
+        // The script element is the last node of the document so far.
+        last: document.body.lastChild.id,
+    };
+    document.addEventListener('DOMContentLoaded', () => { seen.currentScriptInEvent = document.currentScript; });
+</script>
+<p id="later">later</p>
+</body>
+</html>

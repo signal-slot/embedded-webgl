@@ -3,12 +3,12 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
+//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet (the store of HTTP
 // responses on disk among them).  __runner has quit,
-// env, engine, args, imports, screenshot, frame and input.
+// env, engine, args, imports, screenshot, frame, input and pointerLock.
 //
 // --gl gives the scripts a surface of that size to draw on with WebGL.
 // Nothing is shown, and no window system is needed where the OpenGL ES
@@ -151,6 +151,51 @@ bool writePng(const std::string &path, const ewgl::EglSurface::Image &image)
     return bool(out.flush());
 }
 
+// The key of __runner.input('key', ...): `code` is a key code of Qt, as
+// ewgl-run takes it, so that one test serves both runners.  Letters, digits
+// and the keys a test presses are known; another key is "Unidentified".
+ewgl::input::Key keyOf(bool down, int code, const std::string &text, unsigned modifiers)
+{
+    struct Named {
+        int qt;
+        const char *key;
+        const char *code;
+        int keyCode;
+        int location;
+    };
+    static const Named named[] = {
+        {0x01000000, "Escape", "Escape", 27, 0}, {0x01000001, "Tab", "Tab", 9, 0}, {0x01000003, "Backspace", "Backspace", 8, 0},
+        {0x01000004, "Enter", "Enter", 13, 0}, {0x01000007, "Delete", "Delete", 46, 0}, {0x01000012, "ArrowLeft", "ArrowLeft", 37, 0},
+        {0x01000013, "ArrowUp", "ArrowUp", 38, 0}, {0x01000014, "ArrowRight", "ArrowRight", 39, 0}, {0x01000015, "ArrowDown", "ArrowDown", 40, 0},
+        {0x01000020, "Shift", "ShiftLeft", 16, 1}, {0x01000021, "Control", "ControlLeft", 17, 1}, {0x01000023, "Alt", "AltLeft", 18, 1},
+        {0x20, " ", "Space", 32, 0},
+    };
+    ewgl::input::Key out;
+    out.down = down;
+    out.modifiers = modifiers;
+    for (const Named &entry : named) {
+        if (entry.qt != code)
+            continue;
+        out.key = entry.key;
+        out.code = entry.code;
+        out.keyCode = entry.keyCode;
+        out.location = entry.location;
+        return out;
+    }
+    if (code >= 'A' && code <= 'Z') {
+        out.key = !text.empty() ? text : std::string(1, char(modifiers & ewgl::input::Shift ? code : code + 32));
+        out.code = std::string("Key") + char(code);
+        out.keyCode = code;
+    } else if (code >= '0' && code <= '9') {
+        out.key = std::string(1, char(code));
+        out.code = std::string("Digit") + char(code);
+        out.keyCode = code;
+    } else {
+        out.key = text.empty() ? "Unidentified" : text;
+    }
+    return out;
+}
+
 // "id:state:x:y,..." of __runner.input('touch', ...): the points, and which of them changed.
 void parseTouches(const std::string &text, ewgl::input::Touch &out)
 {
@@ -175,7 +220,7 @@ void parseTouches(const std::string &text, ewgl::input::Touch &out)
 }
 
 struct Step {
-    enum class Kind { File, Import, Expression };
+    enum class Kind { File, Import, Page, Expression };
     Kind kind;
     std::string text;
 };
@@ -204,6 +249,7 @@ int main(int argc, char **argv)
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
+        else if (arg == "--page" && more) steps.push_back({Step::Kind::Page, argv[++i]});
         else if (arg == "-e" && more) expressions.push_back(argv[++i]);
         else if (arg.starts_with("--")) {
             fprintf(stderr, "ewgl-run-native: unknown option %s\n", arg.c_str());
@@ -215,7 +261,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -308,7 +354,10 @@ int main(int argc, char **argv)
     //   ('touch', 'begin' | 'update' | 'end' | 'cancel', "id:state:x:y,...") with state p(ressed), u(pdated), s(tationary), r(eleased)
     //   ('resize', width, height)
     //   ('leave')
-    // The keys of ewgl-run are Qt's key codes; there is no 'key' here.
+    //   ('key', 'press' | 'release', Qt key code, text, modifiers): the codes of ewgl-run, for the keys in keyOf() above
+    //   ('motion', dx, dy, buttons, modifiers): the mouse moved while the page has the pointer locked
+    //   ('focus', true | false): the window gained or lost the keyboard focus
+    //   ('unlock'): the embedder took the locked pointer back
     runner.set("input", engine.function("input", [&](ewgl::CallInfo &call) {
         const std::string kind = call.arg(0).toString();
         const auto number = [&](size_t index) { return call.arg(index).isUndefined() ? 0.0 : call.arg(index).toNumber(); };
@@ -340,6 +389,23 @@ int main(int argc, char **argv)
                 : type == "cancel" ? ewgl::input::Touch::Type::Cancel : ewgl::input::Touch::Type::Move;
             parseTouches(call.arg(2).toString(), event);
             send = [&host, event] { ewgl::input::touch(host, event); };
+        } else if (kind == "key") {
+            const ewgl::input::Key event = keyOf(call.arg(1).toString() != "release", int(number(2)),
+                                                 call.arg(3).isUndefined() ? std::string() : call.arg(3).toString(), unsigned(number(4)));
+            send = [&host, event] { ewgl::input::key(host, event); };
+        } else if (kind == "motion") {
+            ewgl::input::Mouse event;
+            event.relative = true;
+            event.movementX = number(1);
+            event.movementY = number(2);
+            event.buttons = unsigned(number(3));
+            event.modifiers = unsigned(number(4));
+            send = [&host, event] { ewgl::input::mouse(host, event); };
+        } else if (kind == "focus") {
+            const bool focused = call.arg(1).toBoolean();
+            send = [&host, focused] { ewgl::input::setFocus(host, focused); };
+        } else if (kind == "unlock") {
+            send = [&host] { ewgl::input::pointerLockLost(host); };
         } else if (kind == "resize") {
             const double width = number(1), height = number(2);
             send = [&host, width, height] { ewgl::input::resize(host, width, height, host.options().environment.devicePixelRatio); };
@@ -350,6 +416,10 @@ int main(int argc, char **argv)
         loop.postFromAnyThread(std::move(send));
         return ewgl::Value();
     }));
+    // __runner.pointerLock(): whether the page has the pointer, as the embedder was last told.
+    static bool pointerLocked = false;
+    host.onPointerLock = [](bool locked) { pointerLocked = locked; };
+    runner.set("pointerLock", engine.function("pointerLock", [](ewgl::CallInfo &call) { return call.engine.boolean(pointerLocked); }));
     std::string joined;
     for (const std::string &value : scriptArgs)
         joined += (joined.empty() ? "" : "\n") + value;
@@ -386,6 +456,22 @@ int main(int argc, char **argv)
                         host.engine().global().set(global, byDefault.isUndefined() ? *result : byDefault);
                     }
                     advance();
+                });
+                return;
+            }
+            if (step.kind == Step::Kind::Page) {
+                // --page ADDRESS: the next step runs after the `load` event of the page.
+                const bool isAddress = step.text.find("://") != std::string::npos || step.text.starts_with("data:");
+                loading = true;
+                host.loadPage(isAddress ? step.text : fileUrl(step.text), [&, page = step.text](std::expected<void, ewgl::JsError> result) {
+                    loading = false;
+                    if (!result) {
+                        fprintf(stderr, "%s: %s\n", page.c_str(), result.error().message.c_str());
+                        loop.quit(1);
+                        return;
+                    }
+                    // Not inside the task that ended the load: the next step is a task of its own.
+                    loop.postFromAnyThread(advance);
                 });
                 return;
             }

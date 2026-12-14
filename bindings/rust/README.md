@@ -60,6 +60,42 @@ size. The page and the application talk with messages:
 | page to application | `embedder.postMessage(value)` | `view.on_message(...)` gets JSON text |
 | application to page | `addEventListener('message', e => e.data)` | `view.post_message(json)` |
 
+### A page from its HTML document
+
+`view.load_page(address)` loads a document as a browser does: `http:`,
+`https:`, `file:` or `data:`, or an address relative to `base_url`. The
+document becomes the page's document, `location` its address, and its
+scripts run by the rules of HTML (classic, `defer`, `async`, modules, import
+maps). Scripts and modules given before `load_page` run first; those given
+after it run when the page's `load` event was dispatched. A view loads one
+page. `docs/compatibility.md` 4.5 (Japanese) lists what is left out:
+`document.write`, style sheets, `<iframe>`, forms and history among them.
+
+```rust
+view.load_page("https://example.org/page.html");
+```
+
+### Pointer lock
+
+A page may lock the pointer (`element.requestPointerLock()`), as a game does
+that turns its camera with the mouse.
+
+- `WebGLView` hides the mouse cursor while the page has the pointer.
+- The page gets `movementX` and `movementY` from the positions Slint
+  reports, at the place where the lock began.
+- Escape, the loss of the focus, and `view.pointer_lock_lost()` end the
+  lock. `view.on_pointer_lock(...)` tells the application of both changes.
+
+What is missing: Slint has no way to keep the pointer inside the window
+(a pointer grab or a warp), and none to get the motion of the mouse without
+a position. So the motion stops when the hidden pointer reaches an edge of
+the view, and the pointer can leave the window. A page that needs endless
+turning works only as far as the pointer can move.
+
+With the plain `View` (no Slint), the application does this itself:
+`Callbacks::on_pointer_lock` says when to hide the pointer, and
+`View::mouse_motion` takes the motion from a toolkit that has it.
+
 ## Example
 
 ```sh

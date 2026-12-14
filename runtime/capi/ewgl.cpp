@@ -89,7 +89,7 @@ struct ewgl_view {
         ewgl::Host host;
         ewgl::Value deliver; // (json): dispatches the message event
         ewgl::Value load;    // (address, global name or null, done): imports a module
-        int loading = 0;     // modules being imported; scripts wait for them
+        int loading = 0;     // modules being imported and pages being loaded; scripts wait for them
         std::vector<std::function<void()>> waiting; // what runs when they are loaded
     };
 
@@ -182,6 +182,10 @@ bool ewgl_view::begin(Live &live)
             fprintf(stderr, "[%s] %s\n", level >= ewgl::LogLevel::Error ? "error" : level >= ewgl::LogLevel::Warn ? "warn" : "log", line.c_str());
     };
     host.onUncaught = [this](const ewgl::JsError &error) { fail(error.message, error.stack); };
+    host.onPointerLock = [this](bool locked) {
+        if (options.on_pointer_lock)
+            options.on_pointer_lock(options.user_data, locked);
+    };
 
     ewgl::Engine &engine = host.engine();
     const ewgl::Value post = engine.function("postMessage", [this](ewgl::CallInfo &call) {
@@ -327,6 +331,18 @@ void ewgl_view_import_module(ewgl_view *view, const char *address, const char *g
     });
 }
 
+void ewgl_view_load_page(ewgl_view *view, const char *address)
+{
+    view->postInOrder([view, address = text(address)](ewgl_view::Live &live) {
+        ++live.loading;
+        live.host.loadPage(address, [view, &live, address](std::expected<void, ewgl::JsError> result) {
+            if (!result)
+                view->fail(result.error().message, result.error().stack);
+            ewgl_view::loaded(live);
+        });
+    });
+}
+
 void ewgl_view_post_message(ewgl_view *view, const char *json)
 {
     view->postInOrder([view, json = text(json)](ewgl_view::Live &live) {
@@ -393,6 +409,23 @@ void ewgl_view_mouse(ewgl_view *view, int type, double x, double y, int button, 
     event.modifiers = modifiers;
     event.clickCount = click_count > 0 ? click_count : 1;
     view->post([event](ewgl_view::Live &live) { ewgl::input::mouse(live.host, event); });
+}
+
+void ewgl_view_mouse_motion(ewgl_view *view, double delta_x, double delta_y, unsigned buttons, unsigned modifiers)
+{
+    ewgl::input::Mouse event;
+    event.type = ewgl::input::Mouse::Type::Move;
+    event.relative = true;
+    event.movementX = delta_x;
+    event.movementY = delta_y;
+    event.buttons = buttons;
+    event.modifiers = modifiers;
+    view->post([event](ewgl_view::Live &live) { ewgl::input::mouse(live.host, event); });
+}
+
+void ewgl_view_pointer_lock_lost(ewgl_view *view)
+{
+    view->post([](ewgl_view::Live &live) { ewgl::input::pointerLockLost(live.host); });
 }
 
 void ewgl_view_wheel(ewgl_view *view, double x, double y, double delta_x, double delta_y, unsigned buttons, unsigned modifiers)

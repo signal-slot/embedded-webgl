@@ -20,7 +20,7 @@
         const generation = ++state.generation;
         state.bitmap = null;
         state.complete = false;
-        const url = internal.parseURL(value, globalThis.location.href);
+        const url = internal.parseURL(value, internal.document.baseURI);
         state.src = url ? url.href : value;
         const settle = (type, bitmap) => {
             if (generation !== state.generation) return false; // src was assigned again
@@ -29,22 +29,29 @@
             image.dispatchEvent(new Event(type));
             return true;
         };
-        state.loading = fetch(state.src)
-            .then((response) => {
+        // A page that is a file of this machine shows the images that are files; fetch() does not read files.
+        const fromFile = url?.protocol === 'file:' && internal.location.protocol === 'file:' && internal.pageReadFile;
+        const arrived = fromFile
+            ? Promise.resolve().then(() => new Blob([internal.pageReadFile(decodeURIComponent(url.pathname))]))
+            : fetch(state.src).then((response) => {
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 return response.blob();
-            })
+            });
+        state.loading = arrived
             .then((blob) => createImageBitmap(blob))
             .then((bitmap) => { settle('load', bitmap); }, (error) => { settle('error', null); throw error; });
         // Reported through the error event; decode() hands out the rejection itself.
         state.loading.catch(() => {});
+        // The window's `load` event waits for the images of the document (js/43-page.js).
+        internal.delayLoadEvent?.(state.loading);
     };
     const size = (image, name, natural) => {
         const attribute = Number.parseInt(image.getAttribute(name) ?? '', 10);
         return attribute >= 0 ? attribute : natural;
     };
     const accessors = {
-        src: {get() { return stateOf(this).src; }, set(value) { load(this, stateOf(this), String(value)); }},
+        // The attribute is what counts, as in a browser: <img src="..."> in a document loads too.
+        src: {get() { return stateOf(this).src; }, set(value) { this.setAttribute('src', value); }},
         currentSrc: {get() { return stateOf(this).src; }},
         complete: {get() { return stateOf(this).complete; }},
         naturalWidth: {get() { return stateOf(this).bitmap?.width ?? 0; }},
@@ -52,6 +59,16 @@
         width: {get() { return size(this, 'width', this.naturalWidth); }, set(value) { this.setAttribute('width', String(value >>> 0)); }},
         height: {get() { return size(this, 'height', this.naturalHeight); }, set(value) { this.setAttribute('height', String(value >>> 0)); }}
     };
+    internal.onAttribute('img', 'src', (image) => {
+        const value = image.getAttribute('src');
+        const state = stateOf(image);
+        if (value !== null && value !== '') load(image, state, value);
+        else {
+            // Without an address there is no image, and nothing that is on its way counts.
+            state.generation++;
+            Object.assign(state, {src: '', bitmap: null, complete: true, loading: null});
+        }
+    });
     for (const key of Object.keys(accessors)) Object.defineProperty(HTMLImageElement.prototype, key, {...accessors[key], configurable: true, enumerable: true});
     for (const key of ['crossOrigin', 'alt', 'decoding', 'loading', 'referrerPolicy']) {
         Object.defineProperty(HTMLImageElement.prototype, key, {value: key === 'crossOrigin' ? null : '', writable: true, configurable: true, enumerable: true});
@@ -61,8 +78,6 @@
         if (state.loading) return state.loading.then(() => undefined);
         return Promise.reject(new internal.DOMException('The source image cannot be decoded.', 'EncodingError'));
     };
-    internal.handlerAttribute(HTMLImageElement.prototype, 'load');
-    internal.handlerAttribute(HTMLImageElement.prototype, 'error');
 
     // The loaded bitmap of an <img>; null while there is none; undefined for anything else.
     internal.imageElementBitmap = (value) => (value instanceof HTMLImageElement ? (states.get(value)?.bitmap ?? null) : undefined);

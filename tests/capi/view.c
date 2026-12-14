@@ -1,7 +1,9 @@
 /* The C interface, used from C: a view without a scene draws with WebGL,
  * talks with the application in both directions, takes input, and reports
- * errors.  Usage: view [ICU_DATA_FILE].  Exits with 77 when the machine has
- * no OpenGL ES 3. */
+ * errors; the page can lock the pointer; a view loads a page from its HTML
+ * document.  Usage: view [ICU_DATA_FILE [PAGE_FILE]], with PAGE_FILE the
+ * path of tests/page/order.html.  Exits with 77 when the machine has no
+ * OpenGL ES 3. */
 
 #include "capi/ewgl.h"
 
@@ -13,11 +15,13 @@
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
-static char messages[16][256];
+static char messages[32][256];
 static int message_count;
 static char last_error[256];
 static int updates;
 static int failures;
+static int pointer_locked = -1; /* what on_pointer_lock last said */
+static int pointer_lock_calls;
 
 static void on_update(void *user)
 {
@@ -31,7 +35,7 @@ static void on_message(void *user, const char *json)
 {
     (void)user;
     pthread_mutex_lock(&mutex);
-    if (message_count < 16)
+    if (message_count < 32)
         snprintf(messages[message_count++], sizeof messages[0], "%s", json);
     pthread_cond_broadcast(&arrived);
     pthread_mutex_unlock(&mutex);
@@ -45,6 +49,15 @@ static void on_error(void *user, const char *message, const char *stack)
     snprintf(last_error, sizeof last_error, "%s", message);
     printf("# error: %s\n", message);
     pthread_cond_broadcast(&arrived);
+    pthread_mutex_unlock(&mutex);
+}
+
+static void on_pointer_lock(void *user, int locked)
+{
+    (void)user;
+    pthread_mutex_lock(&mutex);
+    pointer_locked = locked;
+    ++pointer_lock_calls;
     pthread_mutex_unlock(&mutex);
 }
 
@@ -93,6 +106,7 @@ int main(int argc, char **argv)
     options.on_update = on_update;
     options.on_message = on_message;
     options.on_error = on_error;
+    options.on_pointer_lock = on_pointer_lock;
 
     char *error = NULL;
     ewgl_view *view = ewgl_view_create(&options, &error);
@@ -123,7 +137,7 @@ int main(int argc, char **argv)
         "canvas.width = innerWidth * devicePixelRatio; canvas.height = innerHeight * devicePixelRatio;\n"
         "document.body.appendChild(canvas);\n"
         "const gl = canvas.getContext('webgl2');\n"
-        "canvas.addEventListener('pointerdown', (e) => embedder.postMessage(['pointerdown', e.clientX, e.clientY, e.button]));\n"
+        "canvas.addEventListener('pointerdown', (e) => embedder.postMessage(['pointerdown', e.clientX, e.clientY, e.button]), {once: true});\n"
         "addEventListener('keydown', (e) => embedder.postMessage(['keydown', e.key, e.code, e.shiftKey]));\n"
         "addEventListener('wheel', (e) => embedder.postMessage(['wheel', e.deltaY]));\n"
         "addEventListener('resize', () => embedder.postMessage(['resize', innerWidth, innerHeight, devicePixelRatio]));\n",
@@ -194,6 +208,46 @@ int main(int argc, char **argv)
         "canvas2d.js");
     expect_message(9, "[true,true,\"image/png\",5,3]");
 
+    /* Pointer lock: the page asks in a pointerdown listener, the application is told, and the
+     * motion it sends arrives as movementX and movementY at the position where the lock began. */
+    ewgl_view_run_script(view,
+        "addEventListener('pointerdown', () => canvas.requestPointerLock().catch((error) => embedder.postMessage(['refused', error.name])), {once: true});\n"
+        "document.addEventListener('pointerlockchange', () => embedder.postMessage(['lock', document.pointerLockElement === canvas]));\n"
+        "addEventListener('mousemove', (e) => { if (document.pointerLockElement) embedder.postMessage(['move', e.target === canvas, e.movementX, e.movementY, e.clientX, e.clientY]); });\n",
+        "lock.js");
+    ewgl_view_mouse(view, EWGL_MOUSE_DOWN, 12, 9, 0, 1, 0, 1);
+    ewgl_view_mouse(view, EWGL_MOUSE_UP, 12, 9, 0, 0, 0, 1);
+    expect_message(10, "[\"lock\",true]");
+    pthread_mutex_lock(&mutex);
+    check(pointer_locked == 1 && pointer_lock_calls == 1, "on_pointer_lock was called with 1");
+    pthread_mutex_unlock(&mutex);
+    ewgl_view_mouse_motion(view, 7, -2.5, 0, 0);
+    expect_message(11, "[\"move\",true,7,-2.5,12,9]");
+    /* An application that cannot send motion sends positions: the motion is counted from them. */
+    ewgl_view_mouse(view, EWGL_MOUSE_MOVE, 20, 4, 0, 0, 0, 1);
+    expect_message(12, "[\"move\",true,8,-5,12,9]");
+    ewgl_view_pointer_lock_lost(view);
+    expect_message(13, "[\"lock\",false]");
+    pthread_mutex_lock(&mutex);
+    check(pointer_locked == 0 && pointer_lock_calls == 2, "on_pointer_lock was called with 0 when the application took the pointer back");
+    pthread_mutex_unlock(&mutex);
+    /* Motion that is still on its way when the lock has ended is dropped. */
+    ewgl_view_mouse_motion(view, 100, 100, 0, 0);
+    /* Escape ends a lock too, and so does the loss of the focus. */
+    ewgl_view_run_script(view, "canvas.requestPointerLock();", "lock-again.js");
+    expect_message(14, "[\"lock\",true]");
+    ewgl_view_key(view, 1, "Escape", "Escape", 27, 0, 0, 0);
+    ewgl_view_key(view, 0, "Escape", "Escape", 27, 0, 0, 0);
+    expect_message(15, "[\"lock\",false]");
+    ewgl_view_run_script(view, "canvas.requestPointerLock();", "lock-third.js");
+    expect_message(16, "[\"lock\",true]");
+    ewgl_view_set_focus(view, 0);
+    expect_message(17, "[\"lock\",false]");
+    ewgl_view_set_focus(view, 1);
+    pthread_mutex_lock(&mutex);
+    check(pointer_locked == 0 && pointer_lock_calls == 6, "on_pointer_lock was called for each change");
+    pthread_mutex_unlock(&mutex);
+
     /* Destroying a view that still animates and has timers. */
     ewgl_view_run_script(view, "(function tick() { requestAnimationFrame(tick); })(); setInterval(() => {}, 1);", "busy.js");
     ewgl_view_destroy(view);
@@ -205,7 +259,57 @@ int main(int argc, char **argv)
     check(view != NULL, "a second view can be made");
     if (view) {
         ewgl_view_run_script(view, "embedder.postMessage('second');", "second.js");
-        expect_message(10, "\"second\"");
+        expect_message(18, "\"second\"");
+
+        /* A page from its HTML document.  The script before the call runs in the document the view
+         * starts with; the one after it runs when the page is loaded. */
+        ewgl_view_run_script(view, "embedder.postMessage(['before', document.readyState, document.title]);", "before.js");
+        ewgl_view_load_page(view, "data:text/html,<!doctype html><title>From data</title><body class=made>"
+                                  "<script>addEventListener('load', () => embedder.postMessage(['load', document.readyState]));"
+                                  "embedder.postMessage(['script', document.readyState, document.body.className, document.currentScript.localName]);</script>"
+                                  "<script type=module>embedder.postMessage(['module', document.readyState]);</script>"
+                                  "<p id=p>text");
+        ewgl_view_run_script(view, "embedder.postMessage(['after', document.readyState, document.title, document.getElementById('p').textContent,"
+                                   " location.protocol]);", "after.js");
+        expect_message(19, "[\"before\",\"complete\",\"\"]");
+        expect_message(20, "[\"script\",\"loading\",\"made\",\"script\"]");
+        expect_message(21, "[\"module\",\"interactive\"]");
+        expect_message(22, "[\"load\",\"complete\"]");
+        expect_message(23, "[\"after\",\"complete\",\"From data\",\"text\",\"data:\"]");
+        /* A view loads one page. */
+        pthread_mutex_lock(&mutex);
+        last_error[0] = 0;
+        pthread_mutex_unlock(&mutex);
+        ewgl_view_load_page(view, "data:text/html,<title>Another</title>");
+        ewgl_view_run_script(view, "embedder.postMessage(document.title);", "title.js");
+        expect_message(24, "\"From data\"");
+        pthread_mutex_lock(&mutex);
+        check(strstr(last_error, "loaded a page already") != NULL, "a second page in the same view is refused and reported");
+        pthread_mutex_unlock(&mutex);
+        ewgl_view_destroy(view);
+    }
+
+    /* A page from a file, and a document that does not exist. */
+    view = ewgl_view_create(&options, NULL);
+    check(view != NULL, "a third view can be made");
+    if (view) {
+        pthread_mutex_lock(&mutex);
+        last_error[0] = 0;
+        pthread_mutex_unlock(&mutex);
+        ewgl_view_load_page(view, "file:///no/such/directory/page.html");
+        ewgl_view_run_script(view, "embedder.postMessage('after the page that does not exist');", "missing.js");
+        expect_message(25, "\"after the page that does not exist\"");
+        pthread_mutex_lock(&mutex);
+        check(strstr(last_error, "Failed to load the page file:///no/such/directory/page.html") != NULL, "a document that cannot be read is reported");
+        pthread_mutex_unlock(&mutex);
+        if (argc > 2) {
+            /* That failure loaded nothing: the view can still load its page. */
+            char address[1024];
+            snprintf(address, sizeof address, "file://%s", argv[2]);
+            ewgl_view_load_page(view, address);
+            ewgl_view_run_script(view, "embedder.postMessage([location.protocol, document.title, log[0], log[log.length - 1]]);", "file.js");
+            expect_message(26, "[\"file:\",\"The order of scripts\",\"inline 1\",\"load\"]");
+        }
         ewgl_view_destroy(view);
     }
 

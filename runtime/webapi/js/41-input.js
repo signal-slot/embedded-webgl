@@ -7,21 +7,32 @@
 // The mouse and each touch are also pointers (https://w3c.github.io/pointerevents/):
 // a pointer event is dispatched before the mouse or touch event it belongs
 // to, and an element can capture a pointer.
+//
+// Pointer Lock (https://w3c.github.io/pointerlock/): while an element has
+// the lock, the mouse events go to it, their position stays where the lock
+// began, and movementX/movementY carry the motion.  The embedder is told to
+// hide the pointer and to send motion without a position
+// (Host::onPointerLock, input::Mouse::relative); one that goes on sending
+// positions still works, as far as the pointer can move on its surface.
 // Installed in windows.
 (function (native, internal) {
     'use strict';
     const {Event, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent, Element, DOMException, document} = internal;
+    const Document = document.constructor;
+    // The runtime's own timers do not go through what the page assigns to these names.
+    const {setTimeout, performance} = globalThis;
     const env = native.environment;
     const SHIFT = 1, CONTROL = 2, ALT = 4, META = 8;
     const keys = (modifiers) => ({shiftKey: !!(modifiers & SHIFT), ctrlKey: !!(modifiers & CONTROL), altKey: !!(modifiers & ALT), metaKey: !!(modifiers & META)});
 
     const pointerTarget = () => {
         const canvas = internal.surfaceCanvas;
-        return canvas && canvas.isConnected ? canvas : document.body;
+        // While a document is being parsed it may have no body yet.
+        return canvas && canvas.isConnected ? canvas : document.body ?? document.documentElement ?? document;
     };
     const focusable = (element) => {
         for (let e = element; e && e.hasAttribute; e = e.parentElement) if (e.hasAttribute('tabindex')) return e;
-        return document.body;
+        return document.body ?? element;
     };
     const setActive = (element) => {
         const old = document.activeElement;
@@ -40,7 +51,8 @@
 
     let hovered = null;          // the element the pointer is over
     const pressed = new Map();   // button -> the element it went down on
-    let last = {x: 0, y: 0};
+    let last = {x: 0, y: 0};     // where the events say the mouse is: frozen while the pointer is locked
+    let reported = null;         // where the embedder last said it is; null before its first event
     const mouseEvent = (type, x, y, button, buttons, modifiers, extra) => new MouseEvent(type, {
         bubbles: true, cancelable: true, composed: true, view: globalThis, clientX: x, clientY: y, screenX: x, screenY: y, button, buttons,
         ...keys(modifiers), ...extra});
@@ -95,6 +107,7 @@
             const p = pointers.get(Number(pointerId));
             if (!p) throw noPointer('setPointerCapture');
             if (!this.isConnected) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': The element is not in a document.", 'InvalidStateError');
+            if (locked) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': The pointer is locked.", 'InvalidStateError');
             // Only a pointer that is down can be captured.
             if (p.buttons) pendingCapture.set(p.id, this);
         },
@@ -108,6 +121,70 @@
     for (const [name, value] of Object.entries(captureMethods)) {
         Object.defineProperty(Element.prototype, name, {value, writable: true, configurable: true, enumerable: true});
     }
+
+    // ---- pointer lock
+    let locked = null;           // document.pointerLockElement
+    let windowFocused = true;
+    let activatedAt = -Infinity; // the time of the last input that counts as a gesture of the user
+    let exitedByPage = false;    // the last lock ended with exitPointerLock(): the next needs no gesture
+    let escapeDown = false;      // the Escape that ended the lock is down: its keyup is not for the page either
+    // How long a gesture allows what needs one ("transient activation"); browsers use about five seconds.
+    const activationLifetime = 5000;
+    const activated = () => { activatedAt = performance.now(); };
+    const queueTask = (task) => setTimeout(task, 0);
+    const lockEvent = (type) => internal.dispatch(document, new Event(type), true);
+    // The lock ends: by the page, by the user (Escape), or because the element or the focus went away.
+    const unlock = (byPage) => {
+        if (!locked) return;
+        locked = null;
+        exitedByPage = byPage;
+        internal.pointerLock(false);
+        queueTask(() => lockEvent('pointerlockchange'));
+    };
+    Object.defineProperty(Element.prototype, 'requestPointerLock', {writable: true, configurable: true, enumerable: true, value(options = {}) {
+        const fail = (name, message) => {
+            queueTask(() => lockEvent('pointerlockerror'));
+            return Promise.reject(new DOMException(`Failed to execute 'requestPointerLock' on 'Element': ${message}`, name));
+        };
+        if (!this.isConnected || this.ownerDocument !== document) return fail('WrongDocumentError', 'The element is not in the document of the window.');
+        if (!windowFocused || internal.visibilityState === 'hidden') return fail('WrongDocumentError', 'The window does not have the focus.');
+        if (performance.now() - activatedAt > activationLifetime && !exitedByPage && !locked) {
+            return fail('NotAllowedError', 'A gesture of the user is needed: a press of a key or of a button of the mouse.');
+        }
+        // Whether the motion the embedder sends is adjusted (accelerated) by its system is not known here.
+        if (options?.unadjustedMovement) return fail('NotSupportedError', 'Motion that is not adjusted is not supported.');
+        if (locked === this) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            queueTask(() => {
+                if (!this.isConnected || !windowFocused) {
+                    lockEvent('pointerlockerror');
+                    reject(new DOMException("Failed to execute 'requestPointerLock' on 'Element': The element left the document, or the window lost the focus.",
+                        'WrongDocumentError'));
+                    return;
+                }
+                const had = locked !== null;
+                locked = this;
+                exitedByPage = false;
+                if (!had) {
+                    // Nothing holds the mouse but the lock, and it is over nothing else.
+                    const p = pointers.get(MOUSE);
+                    if (p) releaseCapture(p);
+                    internal.pointerLock(true);
+                }
+                lockEvent('pointerlockchange');
+                resolve();
+            });
+        });
+    }});
+    Object.defineProperties(Document.prototype, {
+        pointerLockElement: {configurable: true, enumerable: true, get() { return this === document ? locked : null; }},
+        exitPointerLock: {writable: true, configurable: true, enumerable: true, value() { if (this === document) unlock(true); }},
+        hasFocus: {writable: true, configurable: true, enumerable: true, value() { return this === document && windowFocused; }},
+    });
+    internal.handlerAttribute(Document.prototype, 'pointerlockchange');
+    internal.handlerAttribute(Document.prototype, 'pointerlockerror');
+    // An element that leaves the document loses the lock (js/30-dom.js).
+    internal.nodeRemoved = () => { if (locked && !locked.isConnected) unlock(false); };
 
     const hover = (target, p) => {
         if (hovered === target) return;
@@ -148,21 +225,34 @@
         // Each pointer event comes before the mouse event of the same input.
         // A page that cancels pointerdown gets no mousedown, mousemove and
         // mouseup until the last button is up again.
-        mouse(type, x, y, button, buttons, modifiers, clickCount) {
+        // `relative`: the event has no position, and (dx, dy) is how far the mouse moved.
+        mouse(type, x, y, button, buttons, modifiers, clickCount, relative = false, dx = 0, dy = 0) {
+            // Motion without a position means something only while the pointer is locked.
+            // The embedder may send some after the lock ended: it learns of the end on another thread.
+            if (relative && !locked) return false;
             if (type === 'leave') {
+                if (locked) return false; // a locked pointer is over its element
                 const p = mousePointer(last.x, last.y, modifiers);
                 p.buttons = buttons;
                 hover(null, p);
                 return false;
             }
+            if (type !== 'move') activated();
+            // How far the mouse moved: what the embedder says, or the way from its last position.
+            const movement = relative ? {movementX: dx, movementY: dy}
+                : type === 'move' && reported ? {movementX: x - reported.x, movementY: y - reported.y} : {movementX: 0, movementY: 0};
+            if (!relative) reported = {x, y};
+            // A locked pointer has no position: a move that moved nothing says nothing.
+            // (A toolkit may repeat the position of the pointer, after a press for example.)
+            if (locked && type === 'move' && movement.movementX === 0 && movement.movementY === 0) return false;
+            if (locked) ({x, y} = last); // the position stays where the lock began
+            else last = {x, y};
             const p = mousePointer(x, y, modifiers);
             const wasDown = p.buttons !== 0;
             p.buttons = buttons;
-            const movement = {movementX: x - last.x, movementY: y - last.y};
-            last = {x, y};
             processCapture(p);
-            const target = targetOf(p);
-            hover(target, p);
+            const target = locked ?? targetOf(p);
+            if (!locked) hover(target, p);
             if (type === 'move') {
                 const prevented = send(target, pointerEvent('pointermove', p, -1, movement));
                 return (!p.preventMouse && send(target, mouseEvent('mousemove', x, y, 0, buttons, modifiers, movement))) || prevented;
@@ -192,19 +282,27 @@
             if (!buttons) {
                 // With the last button up nothing holds the pointer; it is over what is under it again.
                 releaseCapture(p);
-                hover(targetOf(p), p);
+                if (!locked) hover(targetOf(p), p);
             }
             return prevented;
         },
         wheel(x, y, deltaX, deltaY, buttons, modifiers) {
+            if (locked) ({x, y} = last);
             const p = mousePointer(x, y, modifiers);
-            const target = targetOf(p);
-            hover(target, p);
+            const target = locked ?? targetOf(p);
+            if (!locked) hover(target, p);
             return send(target, new WheelEvent('wheel', {bubbles: true, cancelable: true, composed: true, view: globalThis, clientX: x, clientY: y,
                 screenX: x, screenY: y, buttons, deltaX, deltaY, deltaMode: 0, ...keys(modifiers)}));
         },
         key(down, key, code, keyCode, location, repeat, modifiers) {
-            const target = document.activeElement?.isConnected ? document.activeElement : document.body;
+            // Escape ends the lock, as in a browser, and the page does not get that press of the key.
+            if (key === 'Escape' && (down ? locked !== null || escapeDown : escapeDown)) {
+                escapeDown = down;
+                unlock(false);
+                return true;
+            }
+            if (down && key !== 'Escape') activated();
+            const target = (document.activeElement?.isConnected ? document.activeElement : document.body) ?? document;
             return send(target, new KeyboardEvent(down ? 'keydown' : 'keyup', {bubbles: true, cancelable: true, composed: true, view: globalThis,
                 key, code, keyCode, which: keyCode, location, repeat, ...keys(modifiers)}));
         },
@@ -251,6 +349,7 @@
                 touches: all, targetTouches: all.filter((touch) => touch.target === target), changedTouches, ...keys(modifiers)});
             const prevented = send(target.isConnected ? target : fallback, event);
             if (type === 'start' && !prevented) setActive(focusable(target));
+            if (type === 'end') activated();
             return prevented;
         },
         resize(width, height, devicePixelRatio) {
@@ -262,13 +361,22 @@
             return false;
         },
         focus(focused) {
+            windowFocused = focused;
+            // A window without the focus cannot keep the pointer.
+            if (!focused) unlock(false);
             internal.dispatch(globalThis, new Event(focused ? 'focus' : 'blur'), true);
+            return false;
+        },
+        // The embedder could not keep the pointer, or its user took it back.
+        pointerLockLost() {
+            unlock(false);
             return false;
         },
         visible(visible) {
             const state = visible ? 'visible' : 'hidden';
             if ((internal.visibilityState ?? 'visible') === state) return false;
             internal.visibilityState = state;
+            if (!visible) unlock(false);
             internal.dispatch(document, new Event('visibilitychange', {bubbles: true}), true);
             return false;
         }

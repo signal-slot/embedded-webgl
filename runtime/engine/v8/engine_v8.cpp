@@ -351,6 +351,7 @@ struct Engine::Private {
     // ES modules by their address, and which address a specifier in a module means.
     struct ModuleRecord {
         std::string url;
+        std::string metaUrl; // import.meta.url, when it is not `url` (Engine::InlineModule)
         v8::Global<v8::Module> module;
     };
     std::unordered_map<std::string, std::unique_ptr<ModuleRecord>> modules;
@@ -753,15 +754,17 @@ std::string Engine::version() const
     return std::string("V8 ") + v8::V8::GetVersion();
 }
 
-std::expected<Value, JsError> Engine::evaluate(std::string_view source, std::string_view name)
+std::expected<Value, JsError> Engine::evaluate(std::string_view source, std::string_view name, int line)
 {
     Private::Scope scope(m_d.get());
     v8::Isolate *isolate = m_d->isolate;
     v8::TryCatch tryCatch(isolate);
-    v8::ScriptOrigin origin(newString(isolate, name));
+    v8::ScriptOrigin origin(newString(isolate, name), line);
     v8::Local<v8::Script> script;
     v8::Local<v8::Value> result;
-    if (source.size() < codecache::smallest || m_d->codeCacheDirectory.empty()) {
+    // A script inside a document is not kept: what is stored is found by the
+    // text alone, and the same text at another line is another script.
+    if (source.size() < codecache::smallest || m_d->codeCacheDirectory.empty() || line != 0) {
         if (!v8::Script::Compile(scope.context, newString(isolate, source), &origin).ToLocal(&script)
             || !script->Run(scope.context).ToLocal(&result))
             return std::unexpected(m_d->error(scope.context, tryCatch));
@@ -867,10 +870,10 @@ void Engine::Private::initializeImportMeta(v8::Local<v8::Context> context, v8::L
     v8::Isolate *isolate = v8::Isolate::GetCurrent();
     auto *d = static_cast<Private *>(isolate->GetData(0));
     if (const ModuleRecord *record = d->recordOf(module))
-        meta->CreateDataProperty(context, newString(isolate, "url"), newString(isolate, record->url)).Check();
+        meta->CreateDataProperty(context, newString(isolate, "url"), newString(isolate, record->metaUrl.empty() ? record->url : record->metaUrl)).Check();
 }
 
-std::expected<std::vector<std::string>, JsError> Engine::compileModule(std::string_view source, std::string_view url)
+std::expected<std::vector<std::string>, JsError> Engine::compileModule(std::string_view source, std::string_view url, const InlineModule *inlineOf)
 {
     Private::Scope scope(m_d.get());
     v8::Isolate *isolate = m_d->isolate;
@@ -881,8 +884,10 @@ std::expected<std::vector<std::string>, JsError> Engine::compileModule(std::stri
     if (known != m_d->modules.end()) {
         module = known->second->module.Get(isolate);
     } else {
-        const v8::ScriptOrigin origin(newString(isolate, url), 0, 0, false, -1, v8::Local<v8::Value>(), false, false, true);
-        const bool cache = source.size() >= codecache::smallest && !m_d->codeCacheDirectory.empty();
+        const v8::ScriptOrigin origin(newString(isolate, inlineOf ? std::string_view(inlineOf->name) : url), inlineOf ? inlineOf->line : 0, 0, false, -1,
+                                      v8::Local<v8::Value>(), false, false, true);
+        // As for a classic script, a module inside a document is not kept.
+        const bool cache = source.size() >= codecache::smallest && !m_d->codeCacheDirectory.empty() && !inlineOf;
         // Not the key of the same text compiled as a classic script.
         const std::string key = cache ? codecache::key(source) + "-m" : std::string();
         const codecache::Data data = cache ? codecache::load(m_d->codeCacheDirectory, key) : codecache::Data();
@@ -897,6 +902,8 @@ std::expected<std::vector<std::string>, JsError> Engine::compileModule(std::stri
             codecache::forget(key);
         auto record = std::make_unique<Private::ModuleRecord>();
         record->url = address;
+        if (inlineOf)
+            record->metaUrl = inlineOf->metaUrl;
         record->module.Reset(isolate, module);
         m_d->modulesByHash.emplace(module->GetIdentityHash(), record.get());
         m_d->modules.emplace(address, std::move(record));

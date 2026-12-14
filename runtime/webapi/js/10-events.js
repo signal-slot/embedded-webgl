@@ -83,7 +83,7 @@
     }
 
     // The path of an event from its target outwards.  The DOM replaces this.
-    internal.eventPath = (target) => [target];
+    internal.eventPath = (target, type) => [target];
 
     const invoke = (node, event, s, capturePhase) => {
         const list = listeners.get(node);
@@ -107,7 +107,7 @@
     };
     internal.dispatch = (target, event, trusted) => {
         const s = state.get(event);
-        const path = internal.eventPath(target);
+        const path = internal.eventPath(target, s.type);
         s.target = target;
         s.trusted = trusted;
         s.path = path;
@@ -146,7 +146,9 @@
                 const old = slot.get(this);
                 if (old) this.removeEventListener(type, old.listener);
                 if (typeof handler === 'function') {
-                    const listener = (event) => handler.call(this, event);
+                    // A handler that returns false cancels the event.  (For `error` at the global object the
+                    // standard reads the value the other way round; that handler is called with the event here.)
+                    const listener = (event) => { if (handler.call(this, event) === false && !(type === 'error' && this === globalThis)) event.preventDefault(); };
                     slot.set(this, {handler, listener});
                     this.addEventListener(type, listener);
                 } else {

@@ -2,7 +2,18 @@
 //
 // Usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
 //                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links]
-//                 [--import-map FILE] FILE... [-e EXPRESSION]...
+//                 [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
+//
+// --page ADDRESS, among the files and in their order, loads the HTML document
+// at ADDRESS (http:, https:, file:, data:, or the path of a file) as a
+// browser does: the document becomes the window's document, `location` its
+// address, and its scripts run.  The files before --page run before the
+// document is read; the files after it run after the `load` event of the
+// window.  A window loads one page.  With --page:
+//  - --url is the address of the window until the page is loaded;
+//  - --import-map is the import map the page starts with: the import maps of
+//    the document are added to it, and what it defines stays as it is;
+//  - --import works as without --page.
 //
 // --import-map names a JSON file with the page's import map, which gives
 // addresses to bare module names ("three"); relative addresses in it are
@@ -115,11 +126,13 @@ int main(int argc, char **argv)
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
         else if (args[i] == "--import-map" && i + 1 < args.size()) importMapFile = args[++i];
         else if (args[i] == "--import" && i + 1 < args.size()) files << QLatin1Char('\x01') + args[++i];
+        else if (args[i] == "--page" && i + 1 < args.size()) files << QLatin1Char('\x02') + args[++i];
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE]\n"
+                        "                (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -286,6 +299,9 @@ int main(int argc, char **argv)
     //   ('touch', 'begin' | 'update' | 'end' | 'cancel', "id:state:x:y,...") with state p(ressed), u(pdated), s(tationary), r(eleased)
     //   ('resize', width, height)
     //   ('leave')
+    //   ('motion', dx, dy, buttons, modifiers): the mouse moved while the page has the pointer locked
+    //   ('focus', true | false): the window gained or lost the keyboard focus
+    //   ('unlock'): the embedder took the locked pointer back
     runner.set("input", engine.function("input", [&, inputSource](ewgl::CallInfo &call) {
         const std::string kind = call.arg(0).toString();
         const auto number = [&](size_t index) { return call.arg(index).isUndefined() ? 0.0 : call.arg(index).toNumber(); };
@@ -370,11 +386,28 @@ int main(int argc, char **argv)
                 event = new QResizeEvent(size, QSize());
         } else if (kind == "leave") {
             event = new QEvent(QEvent::Leave);
+        } else if (kind == "motion") {
+            // What a window that keeps the pointer sends; no Qt event says it.  In a later task, as the events.
+            ewgl::input::Mouse motion;
+            motion.relative = true;
+            motion.movementX = number(1);
+            motion.movementY = number(2);
+            motion.buttons = unsigned(number(3));
+            motion.modifiers = unsigned(number(4));
+            QMetaObject::invokeMethod(inputSource, [&host, motion] { ewgl::input::mouse(host, motion); }, Qt::QueuedConnection);
+        } else if (kind == "focus") {
+            event = new QFocusEvent(call.arg(1).toBoolean() ? QEvent::FocusIn : QEvent::FocusOut);
+        } else if (kind == "unlock") {
+            QMetaObject::invokeMethod(inputSource, [&host] { ewgl::input::pointerLockLost(host); }, Qt::QueuedConnection);
         }
         if (event)
             QCoreApplication::postEvent(inputSource, event);
         return ewgl::Value();
     }));
+    // __runner.pointerLock(): whether the page has the pointer, as the window was last told.
+    static bool pointerLocked = false;
+    input.pointerLockChanged = [](bool locked) { pointerLocked = locked; };
+    runner.set("pointerLock", engine.function("pointerLock", [](ewgl::CallInfo &call) { return call.engine.boolean(pointerLocked); }));
     // __runner.mark(label): a row in the --frame-csv file that names the frames after it.
     runner.set("mark", engine.function("mark", [&, frames](ewgl::CallInfo &call) {
         if (frames)
@@ -490,6 +523,35 @@ int main(int argc, char **argv)
                 return 1;
             if (verbose)
                 fprintf(stderr, "ewgl-run: %s imported in %.1f ms\n", qPrintable(module), loop.now() - start);
+            continue;
+        }
+        if (name.startsWith(QLatin1Char('\x02'))) {
+            // --page ADDRESS: the next file runs after the `load` event of the page.
+            const QString page = name.mid(1);
+            const bool isAddress = page.contains(QLatin1String("://")) || page.startsWith(QLatin1String("data:"));
+            const QString address = isAddress ? page : QUrl::fromLocalFile(QFileInfo(page).absoluteFilePath()).toString(QUrl::FullyEncoded);
+            const double start = loop.now();
+            bool finished = false, failed = false;
+            QEventLoop waiting;
+            host.loadPage(address.toStdString(), [&](std::expected<void, ewgl::JsError> result) {
+                finished = true;
+                if (!result) {
+                    failed = true;
+                    fprintf(stderr, "%s: %s\n", qPrintable(page), result.error().message.c_str());
+                }
+                waiting.quit();
+            });
+            if (!finished) {
+                QTimer::singleShot(timeout > 0 ? timeout : 60000, &waiting, [&] { waiting.exit(1); });
+                if (waiting.exec() != 0) {
+                    fprintf(stderr, "ewgl-run: %s did not load in time\n", qPrintable(page));
+                    return 124;
+                }
+            }
+            if (failed)
+                return 1;
+            if (verbose)
+                fprintf(stderr, "ewgl-run: %s loaded in %.1f ms\n", qPrintable(page), loop.now() - start);
             continue;
         }
         QFile file(name);

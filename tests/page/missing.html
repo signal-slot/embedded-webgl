@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<title>Scripts that do not arrive</title>
+<script>
+    // tests/page/missing.js checks what is noted here.
+    window.seen = {ran: [], windowErrors: [], elementEvents: [], rejections: []};
+    addEventListener('error', (event) => seen.windowErrors.push(event.message));
+    addEventListener('unhandledrejection', (event) => seen.rejections.push(String(event.reason)));
+    window.elementEvent = (element, event) => seen.elementEvents.push(`${event.type} ${element.id}`);
+</script>
+<script id="missing" src="files/no-such-script.js" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="after-missing">seen.ran.push('after-missing');</script>
+<script id="empty-src" src="" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="arrives" src="files/shapes-classic.js" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="missing-deferred" defer src="files/no-such-script.js?deferred" onerror="elementEvent(this, event)"></script>
+<script id="missing-module" type="module" src="files/no-such-module.js" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="module-imports-missing" type="module" onerror="elementEvent(this, event)">
+    import './files/no-such-module.js?imported';
+    seen.ran.push('module-imports-missing');
+</script>
+<script id="module-arrives" type="module" src="files/shapes.js" onload="elementEvent(this, event)" onerror="elementEvent(this, event)"></script>
+<script id="map-with-src" type="importmap" src="files/map.json" onerror="elementEvent(this, event)"></script>
+<script id="last" type="module">seen.ran.push('last');</script>
+</head>
+<body></body>
+</html>

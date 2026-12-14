@@ -88,6 +88,16 @@ typedef struct ewgl_view_options {
      * the thread that calls ewgl_view_create(); egl_display and egl_context
      * are not used.  Creating the view fails when no EGL context is current. */
     int egl_use_current;
+
+    /* The page locked the pointer (Element.requestPointerLock: a game that
+     * turns its camera with the mouse), locked != 0, or the lock ended.  On
+     * the view's thread.  While the pointer is locked the application hides
+     * it, keeps it over the view if the toolkit can, and sends the motion of
+     * the mouse with ewgl_view_mouse_motion().  The lock does not wait for
+     * the application: with this callback null, or when the application
+     * goes on sending positions with ewgl_view_mouse(), the page still gets
+     * its motion, computed from those positions.  May be null. */
+    void (*on_pointer_lock)(void *user_data, int locked);
 } ewgl_view_options;
 
 /* Makes a view and starts its thread.  Returns null when that fails, with
@@ -106,6 +116,17 @@ EWGL_API void ewgl_view_run_script(ewgl_view *view, const char *source, const ch
  * `global_name` not null, the module's namespace becomes that global
  * variable before the next script runs. */
 EWGL_API void ewgl_view_import_module(ewgl_view *view, const char *address, const char *global_name);
+/* Loads the HTML document at `address` into the view, as a browser does
+ * when it goes to that address: http:, https:, file: or data:, or an
+ * address relative to base_url.  The document becomes the page's document,
+ * location its address, and its scripts run by the rules of HTML (classic,
+ * defer, async, modules, import maps).  Scripts and modules given before
+ * this call run first, in the document the view starts with; those given
+ * after it run when the page's "load" event has been dispatched.  A view
+ * loads one page; for another page make another view.  A document that
+ * cannot be read, and each of its scripts that cannot, is reported with
+ * on_error. */
+EWGL_API void ewgl_view_load_page(ewgl_view *view, const char *address);
 /* Dispatches a "message" event on the page's window; event.data is the
  * value of the JSON text. */
 EWGL_API void ewgl_view_post_message(ewgl_view *view, const char *json);
@@ -138,6 +159,20 @@ enum ewgl_mouse_type { EWGL_MOUSE_MOVE, EWGL_MOUSE_DOWN, EWGL_MOUSE_UP, EWGL_MOU
 /* button, of DOWN and UP: 0 left, 1 middle, 2 right.  click_count: 2 for
  * the second press of a double click, else 1. */
 EWGL_API void ewgl_view_mouse(ewgl_view *view, int type, double x, double y, int button, unsigned buttons, unsigned modifiers, int click_count);
+/* The mouse moved by (delta_x, delta_y) CSS pixels while the page has the
+ * pointer locked (on_pointer_lock): the page gets mousemove and pointermove
+ * with movementX and movementY, at the position where the lock began.
+ * Ignored when the pointer is not locked.  A function of its own because
+ * there is no position to give: buttons that go down and up while the
+ * pointer is locked are still sent with ewgl_view_mouse(), whose position
+ * the page does not see then. */
+EWGL_API void ewgl_view_mouse_motion(ewgl_view *view, double delta_x, double delta_y, unsigned buttons, unsigned modifiers);
+/* The application no longer keeps the pointer for the page: its user asked
+ * for the pointer back, or the system took it.  The page gets
+ * "pointerlockchange", and on_pointer_lock is called with 0.  Not needed
+ * for the two cases the view sees itself: the Escape key (ewgl_view_key)
+ * and the loss of focus (ewgl_view_set_focus). */
+EWGL_API void ewgl_view_pointer_lock_lost(ewgl_view *view);
 /* delta_x, delta_y: pixels; positive scrolls right and down.  One notch of
  * a mouse wheel is about 100. */
 EWGL_API void ewgl_view_wheel(ewgl_view *view, double x, double y, double delta_x, double delta_y, unsigned buttons, unsigned modifiers);
