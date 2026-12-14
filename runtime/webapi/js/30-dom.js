@@ -5,6 +5,8 @@
 (function (native, internal) {
     'use strict';
     const {Event, EventTarget, DOMException} = internal;
+    // The runtime's own timers and encoding do not go through what the page later assigns to these names.
+    const {setTimeout, btoa, Blob} = globalThis;
 
     // internal.domVersion grows with every change of the document that
     // something outside of the page may show: the tree, attributes, text,
@@ -385,6 +387,25 @@
             const value = (type === '2d' ? internal.canvas2d?.createContext(this, false, attributes) : internal.createContext?.(this, type, attributes)) ?? null;
             if (value) this.#context = {type, value};
             return value;
+        }
+        // The canvas as an image file (js/29-canvas.js).  A canvas with a
+        // WebGL context gives what its drawing buffer holds (js/35-webgl.js).
+        #encode(name, type, quality) {
+            if (!internal.canvas2d) throw new DOMException(`Failed to execute '${name}' on 'HTMLCanvasElement': this runtime was built without images.`, 'NotSupportedError');
+            return internal.canvas2d.encode(this, type, quality);
+        }
+        toDataURL(type, quality) {
+            const file = this.#encode('toDataURL', type, quality);
+            if (!file) return 'data:,';
+            let text = '';
+            for (let i = 0; i < file.bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, file.bytes.subarray(i, i + 0x8000));
+            return `data:${file.type};base64,${btoa(text)}`;
+        }
+        toBlob(callback, type, quality) {
+            if (typeof callback !== 'function') throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'Function'.");
+            const file = this.#encode('toBlob', type, quality);
+            // The page gets the blob in a task of its own, as in a browser.
+            setTimeout(() => callback(file ? new Blob([file.bytes], {type: file.type}) : null), 0);
         }
     }
     const elementClasses = {div: HTMLDivElement, span: HTMLSpanElement, button: HTMLButtonElement, a: HTMLAnchorElement, img: HTMLImageElement,

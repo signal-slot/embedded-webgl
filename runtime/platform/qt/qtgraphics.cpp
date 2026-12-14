@@ -16,6 +16,7 @@
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
+#include <QtGui/QImageWriter>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QRawFont>
@@ -1276,6 +1277,40 @@ void QtGraphics::install(Host &host)
         if (call.arg(0).native(bitmapType))
             call.arg(0).releaseNative();
         return Value();
+    });
+
+    // encode(bytes, width, height, premultiplied, format, quality) -> ArrayBuffer of the image
+    // file, or null when this build of Qt cannot write the format.  `bytes` are RGBA rows,
+    // top row first.  `format`: "png", "jpeg" or "webp".  `quality`: 0..1, or negative
+    // for the default of the format.
+    def("encode", [](CallInfo &call) {
+        const std::span<const uint8_t> bytes = call.arg(0).bytes();
+        const int width = toInt(call.arg(1)), height = toInt(call.arg(2));
+        if (!sizeAllowed(width, height) || bytes.size() < size_t(width) * size_t(height) * 4)
+            return call.engine.null();
+        const QByteArray format = QByteArray::fromStdString(call.arg(4).toString());
+        const double quality = call.arg(5).toNumber();
+        QImage image(bytes.data(), width, height, width * 4,
+                     call.arg(3).toBoolean() ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888);
+        if (format == "jpeg") {
+            // JPEG has no alpha: the image is drawn over opaque black, as the standard says.
+            QImage opaque(width, height, QImage::Format_RGB888);
+            opaque.fill(Qt::black);
+            QPainter(&opaque).drawImage(0, 0, image);
+            image = opaque;
+        }
+        auto *file = new QByteArray;
+        QBuffer buffer(file);
+        buffer.open(QIODevice::WriteOnly);
+        QImageWriter writer(&buffer, format);
+        // The defaults of browsers: 0.92 for JPEG, 0.8 for WebP.
+        if (format != "png")
+            writer.setQuality(qRound((quality >= 0 && quality <= 1 ? quality : format == "jpeg" ? 0.92 : 0.8) * 100));
+        if (!writer.write(image) || file->isEmpty()) {
+            delete file;
+            return call.engine.null();
+        }
+        return call.engine.arrayBuffer(file->data(), size_t(file->size()), [file] { delete file; });
     });
 
     host.internal().set("canvas2d", api);

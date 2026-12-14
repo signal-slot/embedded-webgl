@@ -467,8 +467,43 @@
         });
     };
 
+    // ------------------------------------------------- a canvas as an image file
+
+    // What toBlob, toDataURL and convertToBlob write: {bytes, type}, or null
+    // for a canvas without pixels (a width or height of 0).  A type this
+    // platform cannot write becomes image/png, as the standard says.
+    const formats = {'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp'};
+    const encode = (canvas, type, quality) => {
+        const width = canvas.width, height = canvas.height;
+        if (!width || !height) return null;
+        let pixels = null;
+        for (const read of internal.imageSources) {
+            pixels = read(canvas);
+            if (pixels) break;
+        }
+        // A canvas nothing was drawn on is transparent black.
+        pixels ??= {width, height, data: new Uint8Array(width * height * 4), premultiplied: true};
+        type = type === undefined ? 'image/png' : String(type).toLowerCase();
+        const q = typeof quality === 'number' && quality >= 0 && quality <= 1 ? quality : -1;
+        const write = (format) => n.encode(pixels.data, pixels.width, pixels.height, pixels.premultiplied, format, q);
+        let file = type in formats && type !== 'image/png' ? write(formats[type]) : null;
+        if (!file) {
+            type = 'image/png';
+            file = write('png');
+        }
+        if (!file) throw new DOMException('The canvas could not be written as an image.', 'EncodingError');
+        return {bytes: new Uint8Array(file), type};
+    };
+    OffscreenCanvas.prototype.convertToBlob = function convertToBlob(options) {
+        return new Promise((resolve, reject) => {
+            const file = encode(this, options?.type, options?.quality);
+            if (file) resolve(new Blob([file.bytes], {type: file.type}));
+            else reject(new DOMException("Failed to execute 'convertToBlob' on 'OffscreenCanvas': The canvas has a width or height of 0.", 'IndexSizeError'));
+        });
+    };
+
     define(globalThis, {OffscreenCanvas, OffscreenCanvasRenderingContext2D, Path2D, CanvasGradient, TextMetrics, DOMMatrix, DOMMatrixReadOnly,
         DOMPoint, DOMPointReadOnly, createImageBitmap});
     // The window's canvas element uses these (js/30-dom.js, js/34-image-element.js).
-    internal.canvas2d = {createContext, resized, CanvasRenderingContext2D};
+    internal.canvas2d = {createContext, resized, encode, CanvasRenderingContext2D};
 })

@@ -110,6 +110,36 @@
         return texSubImage2D.call(this, target, level, x, y, ...rest);
     };
 
+    // The drawing buffer of a canvas with a WebGL context is an image source
+    // too: for a texture upload from the canvas, and for toBlob and
+    // toDataURL (not yet for drawImage).  As in a browser, the buffer is empty once its
+    // frame was shown, so a page reads it in the task that drew it.
+    const contexts = new WeakMap(); // canvas -> its context
+    internal.imageSources.push((source) => {
+        const gl = contexts.get(source);
+        if (!gl || gl.isContextLost()) return null;
+        const m = webgl.methods;
+        const width = priv.drawingBufferWidth.call(gl), height = priv.drawingBufferHeight.call(gl);
+        if (!width || !height) return null;
+        const READ_FRAMEBUFFER = 0x8CA8, READ_FRAMEBUFFER_BINDING = 0x8CAA, PIXEL_PACK_BUFFER = 0x88EB, PIXEL_PACK_BUFFER_BINDING = 0x88ED;
+        // PACK_ALIGNMENT, PACK_ROW_LENGTH, PACK_SKIP_PIXELS, PACK_SKIP_ROWS, and what reads whole rows from the start.
+        const pack = [[0x0D05, 1], [0x0D02, 0], [0x0D04, 0], [0x0D03, 0]];
+        const framebuffer = m.getParameter.call(gl, READ_FRAMEBUFFER_BINDING), buffer = m.getParameter.call(gl, PIXEL_PACK_BUFFER_BINDING);
+        const saved = pack.map(([name]) => m.getParameter.call(gl, name));
+        m.bindFramebuffer.call(gl, READ_FRAMEBUFFER, null);
+        m.bindBuffer.call(gl, PIXEL_PACK_BUFFER, null);
+        for (const [name, value] of pack) m.pixelStorei.call(gl, name, value);
+        const rows = new Uint8Array(width * height * 4);
+        m.readPixels.call(gl, 0, 0, width, height, 0x1908 /* RGBA */, 0x1401 /* UNSIGNED_BYTE */, rows);
+        pack.forEach(([name], i) => m.pixelStorei.call(gl, name, saved[i]));
+        m.bindBuffer.call(gl, PIXEL_PACK_BUFFER, buffer);
+        m.bindFramebuffer.call(gl, READ_FRAMEBUFFER, framebuffer);
+        // OpenGL's first row is the bottom one.
+        const data = new Uint8Array(rows.length), stride = width * 4;
+        for (let y = 0; y < height; y++) data.set(rows.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
+        return {width, height, data, premultiplied: true};
+    });
+
     internal.createContext = (canvas, type, attributes) => {
         if (type !== 'webgl2') return null;
         const gl = webgl.createContext(canvas.width, canvas.height, attributes?.alpha !== false);
@@ -119,6 +149,7 @@
         }
         Object.setPrototypeOf(gl, proto);
         states.set(gl, {canvas, extensions: new Map()});
+        contexts.set(canvas, gl);
         // What the surface shows, and so where the pointer is (js/41-input.js).
         internal.surfaceCanvas = canvas;
         return gl;

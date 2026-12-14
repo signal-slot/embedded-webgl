@@ -414,3 +414,33 @@ test('DOMMatrix and DOMPoint, as the vector icon renderer uses them', () => {
     const u = ctx.getTransform();
     near([u.a, u.b, u.c, u.d, u.e, u.f], [0, 4, -4, 0, 7, 8], 1e-9);
 });
+
+test('a canvas as an image file: convertToBlob, and the file read back', async () => {
+    const canvas = new OffscreenCanvas(8, 4);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ff0000';
+    context.fillRect(0, 0, 4, 4);
+    context.fillStyle = 'rgba(0, 0, 255, 0.5)';
+    context.fillRect(4, 0, 4, 4);
+    const png = await canvas.convertToBlob();
+    assertEqual(png.type, 'image/png');
+    assertEqual([...new Uint8Array(await png.arrayBuffer()).slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'the PNG signature');
+    const bitmap = await createImageBitmap(png);
+    assertEqual([bitmap.width, bitmap.height], [8, 4]);
+    const back = new OffscreenCanvas(8, 4).getContext('2d');
+    back.drawImage(bitmap, 0, 0);
+    const pixels = back.getImageData(0, 0, 8, 4).data;
+    assertEqual([...pixels.slice(0, 4)], [255, 0, 0, 255], 'an opaque pixel');
+    const [r, g, b, a] = pixels.slice(4 * 4, 4 * 4 + 4);
+    assert(r === 0 && g === 0 && b >= 253 && Math.abs(a - 128) <= 1, `a half transparent pixel keeps its colour: ${[r, g, b, a]}`);
+
+    // JPEG has no alpha; a type that cannot be written becomes PNG.
+    const jpeg = await canvas.convertToBlob({type: 'image/jpeg', quality: 0.9});
+    assertEqual(jpeg.type, 'image/jpeg');
+    assertEqual([...new Uint8Array(await jpeg.arrayBuffer()).slice(0, 2)], [0xff, 0xd8], 'the JPEG signature');
+    assertEqual((await canvas.convertToBlob({type: 'image/x-unknown'})).type, 'image/png');
+
+    let error;
+    try { await new OffscreenCanvas(0, 4).convertToBlob(); } catch (e) { error = e; }
+    assert(error instanceof DOMException && error.name === 'IndexSizeError', String(error));
+});
