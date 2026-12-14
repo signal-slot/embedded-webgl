@@ -8,7 +8,7 @@
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet (the store of HTTP
 // responses on disk among them).  __runner has quit,
-// env, engine, args, imports, screenshot and input.
+// env, engine, args, imports, screenshot, frame and input.
 //
 // --gl gives the scripts a surface of that size to draw on with WebGL.
 // Nothing is shown, and no window system is needed where the OpenGL ES
@@ -286,6 +286,20 @@ int main(int argc, char **argv)
     // __runner.screenshot(path): the newest frame, as a PNG file.  False when there is none.
     runner.set("screenshot", engine.function("screenshot", [&](ewgl::CallInfo &call) {
         return call.engine.boolean(surface && writePng(call.arg(0).toString(), surface->grab()));
+    }));
+    // __runner.frame(): the newest frame as {width, height, data}, or null when there is none.
+    // `data` is an ArrayBuffer of RGBA pixels, premultiplied, top row first.
+    runner.set("frame", engine.function("frame", [&](ewgl::CallInfo &call) {
+        if (!surface)
+            return call.engine.null();
+        auto image = std::make_shared<ewgl::EglSurface::Image>(surface->grab());
+        if (image->pixels.empty())
+            return call.engine.null();
+        const ewgl::Value frame = call.engine.object();
+        frame.set("width", call.engine.number(image->width));
+        frame.set("height", call.engine.number(image->height));
+        frame.set("data", call.engine.arrayBuffer(image->pixels.data(), image->pixels.size(), [image] {}));
+        return frame;
     }));
     // __runner.input(kind, ...): input as from a user, which arrives in a later task.
     //   ('mouse', 'press' | 'release' | 'move' | 'dblclick', x, y, button, buttons, modifiers)
