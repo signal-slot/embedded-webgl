@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(embedded-webgl LANGUAGES CXX)
+project(embedded-webgl LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -121,6 +121,13 @@ add_library(ewgl-native STATIC
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE OpenGL::EGL)
 
+# The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
+# what the bindings for Slint and Flutter are made of.
+add_library(ewgl-c STATIC runtime/capi/ewgl.cpp)
+target_compile_options(ewgl-c PRIVATE -Wall -Wextra)
+target_include_directories(ewgl-c PUBLIC runtime)
+target_link_libraries(ewgl-c PRIVATE ewgl-native)
+
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
 add_library(ewgl-qt-gui STATIC
     runtime/platform/qt/qtglsurface.cpp
@@ -179,6 +186,13 @@ target_compile_options(ewgl-run-native PRIVATE -Wall -Wextra)
 target_compile_definitions(ewgl-run-native PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
 target_link_libraries(ewgl-run-native PRIVATE ewgl-native v8)
 
+# The C interface, used from a C program.
+add_executable(ewgl-capi-test tests/capi/view.c)
+set_target_properties(ewgl-capi-test PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+target_compile_options(ewgl-capi-test PRIVATE -Wall -Wextra -pedantic)
+target_compile_definitions(ewgl-capi-test PRIVATE _POSIX_C_SOURCE=200809L)
+target_link_libraries(ewgl-capi-test PRIVATE ewgl-c ewgl-native v8 pthread)
+
 # The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
 if(Qt6WebEngineWidgets_FOUND)
@@ -213,6 +227,8 @@ foreach(test ${worker_tests})
     add_test(NAME worker.${name} COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
     add_test(NAME native.worker.${name} COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
 endforeach()
+add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat)
+set_tests_properties(capi.view PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME worker.errors COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 add_test(NAME native.worker.errors COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 # Tests of Canvas 2D and images, in a window and in a worker.

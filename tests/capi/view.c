@@ -1,0 +1,192 @@
+/* The C interface, used from C: a view without a scene draws with WebGL,
+ * talks with the application in both directions, takes input, and reports
+ * errors.  Usage: view [ICU_DATA_FILE].  Exits with 77 when the machine has
+ * no OpenGL ES 3. */
+
+#include "capi/ewgl.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+static char messages[16][256];
+static int message_count;
+static char last_error[256];
+static int updates;
+static int failures;
+
+static void on_update(void *user)
+{
+    (void)user;
+    pthread_mutex_lock(&mutex);
+    ++updates;
+    pthread_mutex_unlock(&mutex);
+}
+
+static void on_message(void *user, const char *json)
+{
+    (void)user;
+    pthread_mutex_lock(&mutex);
+    if (message_count < 16)
+        snprintf(messages[message_count++], sizeof messages[0], "%s", json);
+    pthread_cond_broadcast(&arrived);
+    pthread_mutex_unlock(&mutex);
+}
+
+static void on_error(void *user, const char *message, const char *stack)
+{
+    (void)user;
+    (void)stack;
+    pthread_mutex_lock(&mutex);
+    snprintf(last_error, sizeof last_error, "%s", message);
+    printf("# error: %s\n", message);
+    pthread_cond_broadcast(&arrived);
+    pthread_mutex_unlock(&mutex);
+}
+
+/* Waits until there are `count` messages; 0 after ten seconds. */
+static int wait_messages(int count)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 10;
+    pthread_mutex_lock(&mutex);
+    int ok = 1;
+    while (message_count < count && ok)
+        ok = pthread_cond_timedwait(&arrived, &mutex, &until) == 0;
+    ok = message_count >= count;
+    pthread_mutex_unlock(&mutex);
+    return ok;
+}
+
+static void check(int ok, const char *what)
+{
+    printf("%s - %s\n", ok ? "ok" : "not ok", what);
+    if (!ok)
+        ++failures;
+}
+
+static void expect_message(int index, const char *expected)
+{
+    char what[400];
+    const int have = wait_messages(index + 1);
+    snprintf(what, sizeof what, "message %d is %s%s%s", index, expected, have ? "" : ", got nothing", "");
+    if (have && strcmp(messages[index], expected) != 0)
+        snprintf(what, sizeof what, "message %d is %s, got %s", index, expected, messages[index]);
+    check(have && strcmp(messages[index], expected) == 0, what);
+}
+
+int main(int argc, char **argv)
+{
+    ewgl_view_options options;
+    memset(&options, 0, sizeof options);
+    options.struct_size = sizeof options;
+    options.width = 64;
+    options.height = 48;
+    options.device_pixel_ratio = 2;
+    options.icu_data_file = argc > 1 ? argv[1] : NULL;
+    options.import_map = "{\"imports\": {\"answer\": \"data:text/javascript,export default 42;\"}}";
+    options.on_update = on_update;
+    options.on_message = on_message;
+    options.on_error = on_error;
+
+    char *error = NULL;
+    ewgl_view *view = ewgl_view_create(&options, &error);
+    if (!view) {
+        fprintf(stderr, "no view: %s\n", error ? error : "?");
+        const int no_gl = error && strstr(error, "OpenGL ES") != NULL;
+        ewgl_free(error);
+        return no_gl ? 77 : 1;
+    }
+
+    /* The size and the pixel ratio reach the page. */
+    ewgl_view_run_script(view, "embedder.postMessage([innerWidth, innerHeight, devicePixelRatio]);", "size.js");
+    expect_message(0, "[64,48,2]");
+
+    /* A module from the import map becomes a global before the next script runs. */
+    ewgl_view_import_module(view, "answer", "answer");
+    ewgl_view_run_script(view, "embedder.postMessage(answer.default);", "module.js");
+    expect_message(1, "42");
+
+    /* From the application to the page and back. */
+    ewgl_view_run_script(view, "addEventListener('message', (event) => embedder.postMessage({echo: event.data}));", "echo.js");
+    ewgl_view_post_message(view, "{\"n\": [1, 2, \"\\u3042\"]}");
+    expect_message(2, "{\"echo\":{\"n\":[1,2,\"\xe3\x81\x82\"]}}");
+
+    /* Input becomes DOM events.  Pointer events go to the canvas the page draws on with WebGL. */
+    ewgl_view_run_script(view,
+        "const canvas = document.createElement('canvas');\n"
+        "canvas.width = innerWidth * devicePixelRatio; canvas.height = innerHeight * devicePixelRatio;\n"
+        "document.body.appendChild(canvas);\n"
+        "const gl = canvas.getContext('webgl2');\n"
+        "canvas.addEventListener('pointerdown', (e) => embedder.postMessage(['pointerdown', e.clientX, e.clientY, e.button]));\n"
+        "addEventListener('keydown', (e) => embedder.postMessage(['keydown', e.key, e.code, e.shiftKey]));\n"
+        "addEventListener('wheel', (e) => embedder.postMessage(['wheel', e.deltaY]));\n"
+        "addEventListener('resize', () => embedder.postMessage(['resize', innerWidth, innerHeight, devicePixelRatio]));\n",
+        "input.js");
+    ewgl_view_mouse(view, EWGL_MOUSE_MOVE, 10, 20, 0, 0, 0, 1);
+    ewgl_view_mouse(view, EWGL_MOUSE_DOWN, 10, 20, 0, 1, 0, 1);
+    expect_message(3, "[\"pointerdown\",10,20,0]");
+    ewgl_view_mouse(view, EWGL_MOUSE_UP, 10, 20, 0, 0, 0, 1);
+    ewgl_view_key(view, 1, "A", "KeyA", 65, 0, 0, EWGL_SHIFT);
+    expect_message(4, "[\"keydown\",\"A\",\"KeyA\",true]");
+    ewgl_view_wheel(view, 10, 20, 0, 100, 0, 0);
+    expect_message(5, "[\"wheel\",100]");
+    ewgl_view_resize(view, 32, 16, 1);
+    expect_message(6, "[\"resize\",32,16,1]");
+
+    /* WebGL: a frame can be read back.  Without a scene there is no texture to take. */
+    ewgl_view_run_script(view,
+        "canvas.width = 32; canvas.height = 16;\n"
+        "requestAnimationFrame(() => {\n"
+        "    gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);\n"
+        "    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 8, 16, 8);\n" /* the top left quarter */
+        "    gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);\n"
+        "    requestAnimationFrame(() => embedder.postMessage('drawn'));\n"
+        "});\n",
+        "draw.js");
+    expect_message(7, "\"drawn\"");
+    int width = 0, height = 0;
+    uint8_t *pixels = ewgl_view_grab(view, &width, &height);
+    check(pixels && width == 32 && height == 16, "the frame has the size of the canvas");
+    if (pixels && width == 32 && height == 16) {
+        const uint8_t *top_left = pixels, *bottom_right = pixels + ((size_t)(height - 1) * (size_t)width + (size_t)(width - 1)) * 4;
+        check(top_left[0] == 255 && top_left[1] == 0 && top_left[3] == 255, "the top left pixel is red: the first row is the top one");
+        check(bottom_right[0] == 0 && bottom_right[1] == 255 && bottom_right[3] == 255, "the bottom right pixel is green");
+    }
+    ewgl_free(pixels);
+    pthread_mutex_lock(&mutex);
+    check(updates > 0, "on_update was called for the frame");
+    pthread_mutex_unlock(&mutex);
+
+    /* Errors arrive, and the view goes on. */
+    ewgl_view_run_script(view, "throw new RangeError('expected by the test');", "throw.js");
+    ewgl_view_import_module(view, "nowhere", NULL);
+    ewgl_view_run_script(view, "embedder.postMessage('after the errors');", "after.js");
+    expect_message(8, "\"after the errors\"");
+    pthread_mutex_lock(&mutex);
+    check(strstr(last_error, "nowhere") != NULL, "a module that cannot be found is reported");
+    pthread_mutex_unlock(&mutex);
+
+    /* Destroying a view that still animates and has timers. */
+    ewgl_view_run_script(view, "(function tick() { requestAnimationFrame(tick); })(); setInterval(() => {}, 1);", "busy.js");
+    ewgl_view_destroy(view);
+    check(1, "the view was destroyed");
+
+    /* A second view in the same process. */
+    options.on_message = on_message;
+    view = ewgl_view_create(&options, NULL);
+    check(view != NULL, "a second view can be made");
+    if (view) {
+        ewgl_view_run_script(view, "embedder.postMessage('second');", "second.js");
+        expect_message(9, "\"second\"");
+        ewgl_view_destroy(view);
+    }
+
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}
