@@ -426,6 +426,16 @@ pub unsafe extern "C" fn ewgfx_bitmap_height(bitmap: *const Bitmap) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgfx_bitmap_straight_alpha(bitmap: *const Bitmap) -> bool {
+    unsafe { &*bitmap }.straight_alpha.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgfx_bitmap_set_straight_alpha(bitmap: *const Bitmap, straight: bool) {
+    unsafe { &*bitmap }.straight_alpha.store(straight, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_bitmap_pixels(bitmap: *const Bitmap, size: *mut usize) -> *const u8 {
     let bitmap = unsafe { &*bitmap };
     unsafe { *size = bitmap.data.len() };

@@ -2773,7 +2773,10 @@ METHOD(compressedTexSubImage3D)
 
 // An upload from an image.  The runtime's script has turned the image into
 // tightly packed RGBA8 rows, top row first:
-//   (sub, target, level, internalformat or 0, x, y, format, type, width, height, pixels, premultiplied)
+//   (sub, target, level, internalformat or 0, x, y, format, type, width, height, pixels, premultiplied, bitmapPremultiply)
+// bitmapPremultiply is a boolean for an ImageBitmap and undefined for every
+// other image.  For an ImageBitmap WebGL ignores UNPACK_FLIP_Y_WEBGL and
+// UNPACK_PREMULTIPLY_ALPHA_WEBGL: the options of createImageBitmap() decide.
 METHOD(texImageSource)
 {
     SELF;
@@ -2794,10 +2797,13 @@ METHOD(texImageSource)
     const size_t count = size_t(width) * size_t(height);
     const uint8_t *pixelData = bytes.data;
     std::vector<uint8_t> work;
-    const bool multiply = c->premultiply && !sourcePremultiplied, divide = !c->premultiply && sourcePremultiplied;
-    if (count && (c->flipY || multiply || divide)) {
+    const bool isBitmap = a.Length() > 12 && a[12]->IsBoolean();
+    const bool flipY = !isBitmap && c->flipY;
+    const bool wantPremultiplied = isBitmap ? B(a, 12) : c->premultiply;
+    const bool multiply = wantPremultiplied && !sourcePremultiplied, divide = !wantPremultiplied && sourcePremultiplied;
+    if (count && (flipY || multiply || divide)) {
         work.resize(*needed);
-        if (c->flipY)
+        if (flipY)
             pixels::flipRows(bytes.data, work.data(), height, size_t(width) * 4);
         else
             memcpy(work.data(), bytes.data, *needed);

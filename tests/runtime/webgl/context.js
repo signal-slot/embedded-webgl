@@ -237,14 +237,18 @@ test('textures from an ImageBitmap, a 2D canvas and an Image', async () => {
     const p = program(VS, FS_TEXTURE);
     const texture = texture2x2();
     const image = new ImageData(new Uint8ClampedArray(fourPixels), 2, 2);
-    const bitmap = await createImageBitmap(image);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    drawTexture(p);
-    assertEqual([pixel(5, 5), pixel(60, 28)], [[255, 0, 0, 255], [255, 255, 255, 128]], 'bitmap');
+    // An ImageBitmap is uploaded as createImageBitmap() made it: premultiplied
+    // unless premultiplyAlpha is "none".  The unpack parameters do not apply to it.
+    const bitmap = await createImageBitmap(image, {premultiplyAlpha: 'none'});
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
     drawTexture(p);
-    assertEqual(pixel(60, 28), [128, 128, 128, 128], 'bitmap, premultiplied on upload');
+    assertEqual([pixel(5, 5), pixel(60, 28)], [[255, 0, 0, 255], [255, 255, 255, 128]], 'bitmap, as it is');
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, await createImageBitmap(image));
+    drawTexture(p);
+    assertEqual(pixel(60, 28), [128, 128, 128, 128], 'bitmap, premultiplied by default');
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
 
     // A canvas holds premultiplied pixels; they are uploaded as they are.
     const canvas = new OffscreenCanvas(2, 2), ctx = canvas.getContext('2d');
