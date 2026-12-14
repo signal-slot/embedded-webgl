@@ -499,7 +499,11 @@
     const WheelEvent = defineEvent('WheelEvent', MouseEvent, {deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0});
     Object.assign(WheelEvent, {DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2});
     Object.assign(WheelEvent.prototype, {DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2});
-    const PointerEvent = defineEvent('PointerEvent', MouseEvent, {pointerId: 0, pointerType: '', isPrimary: false, width: 1, height: 1, pressure: 0});
+    const PointerEvent = defineEvent('PointerEvent', MouseEvent, {pointerId: 0, pointerType: '', isPrimary: false, width: 1, height: 1, pressure: 0,
+        tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, altitudeAngle: Math.PI / 2, azimuthAngle: 0});
+    // The embedder reports each change of a pointer by itself: nothing was merged, and nothing is predicted.
+    PointerEvent.prototype.getCoalescedEvents = function () { return []; };
+    PointerEvent.prototype.getPredictedEvents = function () { return []; };
     const KeyboardEvent = defineEvent('KeyboardEvent', UIEvent, {key: '', code: '', keyCode: 0, which: 0, location: 0, repeat: false, isComposing: false, ...modifiers});
     const FocusEvent = defineEvent('FocusEvent', UIEvent, {relatedTarget: null});
     const TouchEvent = defineEvent('TouchEvent', UIEvent, {touches: [], targetTouches: [], changedTouches: [], ...modifiers});
@@ -524,5 +528,5 @@
     Object.assign(globalThis, {Node, Text, Element, HTMLElement, SVGElement, HTMLDivElement, HTMLSpanElement, HTMLButtonElement, HTMLAnchorElement,
         HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DocumentFragment, DOMParser, DOMRect, DOMTokenList,
         UIEvent, MouseEvent, WheelEvent, PointerEvent, KeyboardEvent, FocusEvent, TouchEvent, Touch});
-    Object.assign(internal, {Node, Element, HTMLCanvasElement, MouseEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent});
+    Object.assign(internal, {Node, Element, HTMLCanvasElement, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent});
 })
