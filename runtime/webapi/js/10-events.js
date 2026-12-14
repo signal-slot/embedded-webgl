@@ -83,7 +83,7 @@
     }
 
     // The path of an event from its target outwards.  The DOM replaces this.
-    internal.eventPath = (target) => [target];
+    internal.eventPath = (target, type) => [target];
 
     const invoke = (node, event, s, capturePhase) => {
         const list = listeners.get(node);
@@ -107,7 +107,7 @@
     };
     internal.dispatch = (target, event, trusted) => {
         const s = state.get(event);
-        const path = internal.eventPath(target);
+        const path = internal.eventPath(target, s.type);
         s.target = target;
         s.trusted = trusted;
         s.path = path;

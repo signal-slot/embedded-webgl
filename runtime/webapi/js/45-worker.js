@@ -16,14 +16,14 @@
         constructor(scriptURL, options = {}) {
             super();
             if (arguments.length === 0) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
-            const url = internal.parseURL(String(scriptURL), internal.location.href);
+            const url = internal.parseURL(String(scriptURL), internal.baseURL());
             if (!url) throw new DOMException(`Failed to construct 'Worker': '${scriptURL}' is not a valid URL.`, 'SyntaxError');
             this.#id = internal.workerCreate(options.name === undefined ? '' : String(options.name), url.href,
                 (data) => { internal.dispatch(this, new MessageEvent('message', {data}), true); },
                 (message, stack) => {
                     const handled = !internal.dispatch(this, new ErrorEvent('error', {message, cancelable: true}), true);
                     if (!handled) console.error(`Uncaught error in worker: ${stack || message}`);
-                });
+                }, internal.location.href);
             // Messages posted before the script has run are kept in order: here
             // until the script is handed over, and in the worker until it has run.
             const module = options.type === 'module';

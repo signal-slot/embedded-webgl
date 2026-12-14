@@ -62,8 +62,10 @@ Host::Host(const Platform &platform, const HostOptions &options)
     installMessaging(*this);
     installObjectUrls(*this);
     installModules(*this);
-    if (options.kind == HostOptions::Kind::Window)
+    if (options.kind == HostOptions::Kind::Window) {
         installWorkers(*this);
+        installPage(*this);
+    }
     if (options.kind == HostOptions::Kind::Window && platform.surface) {
         installFrames(*this);
         installWebGL(*this);
@@ -94,6 +96,37 @@ void Host::importModule(std::string_view address, std::function<void(std::expect
                 return Value();
             }),
             m_engine->function("importFailed", [shared](CallInfo &call) {
+                const Value error = call.arg(0), stack = error.get("stack");
+                (*shared)(std::unexpected(JsError{error.toString(), stack.isString() ? stack.toString() : std::string(), error}));
+                return Value();
+            }),
+        };
+        if (const auto chained = promise->get("then").call(*promise, handlers); !chained)
+            (*shared)(std::unexpected(chained.error()));
+    });
+}
+
+void Host::loadPage(std::string_view address, std::function<void(std::expected<void, JsError>)> done)
+{
+    runTask([&] {
+        const Value load = m_internal.get("loadPage");
+        if (!load.isFunction()) {
+            done(std::unexpected(JsError{"a worker has no document to load a page into", {}, {}}));
+            return;
+        }
+        const Value args[] = {m_engine->string(address)};
+        const auto promise = load.call({}, args);
+        if (!promise) {
+            done(std::unexpected(promise.error()));
+            return;
+        }
+        const auto shared = std::make_shared<std::function<void(std::expected<void, JsError>)>>(std::move(done));
+        const Value handlers[] = {
+            m_engine->function("loaded", [shared](CallInfo &) {
+                (*shared)({});
+                return Value();
+            }),
+            m_engine->function("loadFailed", [shared](CallInfo &call) {
                 const Value error = call.arg(0), stack = error.get("stack");
                 (*shared)(std::unexpected(JsError{error.toString(), stack.isString() ? stack.toString() : std::string(), error}));
                 return Value();

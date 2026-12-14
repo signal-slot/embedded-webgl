@@ -110,6 +110,17 @@ public:
     // in a later task.  import() in a script does the same for the script.
     void importModule(std::string_view address, std::function<void(std::expected<Value, JsError>)> done);
 
+    // Loads the HTML document at `address` (http:, https:, file: or data:)
+    // into the window, as a browser does when it navigates to it: the
+    // document becomes the window's document, `location` its address, and
+    // its scripts run in the order of the HTML standard
+    // (js/43-page.js; docs/compatibility.md says what is left out).  `done`
+    // runs in a later task: after the `load` event of the window, or with the
+    // reason why the document could not be read.  The error of a script does
+    // not fail the load; it is reported as uncaught.  A Host loads one page:
+    // another page needs another Host, as it needs another window in a browser.
+    void loadPage(std::string_view address, std::function<void(std::expected<void, JsError>)> done);
+
     // Runs host code as one task and then the microtask queue.  Everything
     // that calls into JavaScript from the event loop goes through here.
     void runTask(const std::function<void()> &task);
@@ -198,6 +209,8 @@ void installObjectUrls(Host &host);
 // ES modules: what the loader written in JavaScript needs of the engine.
 void installModules(Host &host);
 void installWorkers(Host &host);
+// Loading a page from its HTML document (Host::loadPage); windows only.
+void installPage(Host &host);
 // Animation frames driven by the surface; without a surface they come from a timer.
 void installFrames(Host &host);
 // WebGL 2; only with a surface.

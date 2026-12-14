@@ -1,6 +1,7 @@
 // A minimal DOM: a node tree, attributes, class lists, inline style storage,
-// box sizes, event dispatch and an HTML fragment parser.  There is no CSS and
-// no layout (docs/research/web-platform.md, section 4).
+// box sizes and event dispatch.  There is no CSS and no layout
+// (docs/research/web-platform.md, section 4).  HTML text becomes nodes in
+// js/32-html-parser.js; a whole page is loaded by js/43-page.js.
 // Installed on the main thread only.
 (function (native, internal) {
     'use strict';
@@ -96,7 +97,8 @@
     const kids = new WeakMap(); // Node -> child array
     const childrenOf = (node) => kids.get(node);
     class Node extends EventTarget {
-        static ELEMENT_NODE = 1; static TEXT_NODE = 3; static DOCUMENT_NODE = 9;
+        static ELEMENT_NODE = 1; static TEXT_NODE = 3; static COMMENT_NODE = 8; static DOCUMENT_NODE = 9;
+        static DOCUMENT_TYPE_NODE = 10; static DOCUMENT_FRAGMENT_NODE = 11;
         #parent = null;
         constructor() { super(); kids.set(this, []); }
         get parentNode() { return this.#parent; }
@@ -120,6 +122,11 @@
             changed();
             internal.treeChanged?.();
         }
+        // After `child` is in its place: a script element that enters the
+        // document is prepared to run (js/43-page.js).
+        #inserted(child) {
+            if (internal.nodeInserted && (child instanceof Element || child instanceof DocumentFragment)) internal.nodeInserted(child);
+        }
         // A fragment gives its children instead of itself.
         appendChild(child) {
             if (child instanceof DocumentFragment) { for (const c of child.childNodes) this.appendChild(c); return child; }
@@ -127,6 +134,7 @@
             const list = childrenOf(this);
             list.push(child);
             mutated('childList', this, {addedNodes: [child], previousSibling: list.at(-2)});
+            this.#inserted(child);
             return child;
         }
         insertBefore(child, reference) {
@@ -138,6 +146,7 @@
             const list = childrenOf(this), at = list.indexOf(reference);
             list.splice(at, 0, child);
             mutated('childList', this, {addedNodes: [child], previousSibling: list[at - 1], nextSibling: reference});
+            this.#inserted(child);
             return child;
         }
         removeChild(child) {
@@ -149,6 +158,7 @@
             internal.treeVersion++;
             changed();
             internal.treeChanged?.();
+            internal.nodeRemoved?.(child);
             return child;
         }
         replaceChild(child, old) { this.insertBefore(child, old); return this.removeChild(old); }
@@ -163,7 +173,8 @@
         append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
         prepend(...nodes) { const first = this.firstChild; for (const n of nodes) this.insertBefore(typeof n === 'string' ? new Text(n) : n, first); }
         replaceChildren(...nodes) { for (const c of this.childNodes) this.removeChild(c); this.append(...nodes); }
-        get textContent() { return childrenOf(this).map((n) => n.textContent).join(''); }
+        // The text of the descendants; comments are not text.
+        get textContent() { return childrenOf(this).map((n) => (n instanceof Comment || n instanceof DocumentType ? '' : n.textContent)).join(''); }
         set textContent(value) {
             for (const c of this.childNodes) this.removeChild(c);
             if (value !== null && value !== undefined && String(value) !== '') this.appendChild(new Text(String(value)));
@@ -186,6 +197,31 @@
         get nodeValue() { return this.data; }
         set nodeValue(value) { this.data = String(value); }
         get length() { return this.data.length; }
+    }
+    class Comment extends Node {
+        #data;
+        constructor(data = '') { super(); this.#data = String(data); }
+        get data() { return this.#data; }
+        set data(value) { this.#data = String(value); }
+        get nodeType() { return 8; }
+        get nodeName() { return '#comment'; }
+        get textContent() { return this.#data; }
+        set textContent(value) { this.#data = String(value); }
+        get nodeValue() { return this.#data; }
+        set nodeValue(value) { this.#data = String(value); }
+        get length() { return this.#data.length; }
+    }
+    // <!DOCTYPE html>.  The parser makes it; there is no constructor in a browser either.
+    class DocumentType extends Node {
+        #name; #publicId; #systemId;
+        constructor(name = 'html', publicId = '', systemId = '') { super(); this.#name = name; this.#publicId = publicId; this.#systemId = systemId; }
+        get name() { return this.#name; }
+        get publicId() { return this.#publicId; }
+        get systemId() { return this.#systemId; }
+        get nodeType() { return 10; }
+        get nodeName() { return this.#name; }
+        get textContent() { return null; }
+        set textContent(value) {}
     }
 
     // ------------------------------------------------- attributes, style
@@ -269,39 +305,22 @@
     // ---------------------------------------------------------- elements
     const escapeText = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
     const escapeAttribute = (t) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/ /g, '&nbsp;');
-    const entities = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', middot: '·'};
-    const unescape = (t) => t.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, name) => {
-        if (name[0] === '#') return String.fromCodePoint(name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10));
-        return entities[name] ?? m;
-    });
-    const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+    const voidElements = new Set(['area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'img', 'input', 'keygen', 'link', 'meta',
+        'param', 'source', 'track', 'wbr']);
+    // Elements whose text is not escaped when they are written as HTML.
+    const rawTextElements = new Set(['style', 'script', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext', 'noscript']);
 
-    // Parses an HTML fragment into children of `parent`: elements, attributes and text.
-    // Enough for attribution strings such as '<a href="...">© Mapbox</a>'; not a conforming parser.
-    const parseInto = (parent, html, document) => {
-        let current = parent;
-        const token = /<!--[\s\S]*?-->|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?)*)\s*(\/?)>|([^<]+|<)/g;
-        for (const m of String(html).matchAll(token)) {
-            if (m[1]) {
-                for (let n = current; n !== parent; n = n.parentNode) {
-                    if (n.localName === m[1].toLowerCase()) { current = n.parentNode; break; }
-                }
-            } else if (m[2]) {
-                const element = document.createElement(m[2]);
-                for (const a of m[3].matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g)) {
-                    element.setAttribute(a[1], unescape(a[2] ?? a[3] ?? a[4] ?? ''));
-                }
-                current.appendChild(element);
-                if (!m[4] && !voidElements.has(element.localName)) current = element;
-            } else if (m[5] !== undefined) {
-                current.appendChild(new Text(unescape(m[5])));
-            }
-        }
-    };
+    // "Serializing HTML fragments" of the HTML standard.
     const serialize = (node) => {
-        if (node instanceof Text) return escapeText(node.data);
+        if (node instanceof Text) {
+            const parent = node.parentNode;
+            return parent instanceof HTMLElement && rawTextElements.has(parent.localName) ? node.data : escapeText(node.data);
+        }
+        if (node instanceof Comment) return `<!--${node.data}-->`;
+        if (node instanceof DocumentType) return `<!DOCTYPE ${node.name}>`;
         const attributes = node.getAttributeNames().map((name) => ` ${name}="${escapeAttribute(node.getAttribute(name))}"`).join('');
-        return voidElements.has(node.localName) ? `<${node.localName}${attributes}>` : `<${node.localName}${attributes}>${node.innerHTML}</${node.localName}>`;
+        const isVoid = node instanceof HTMLElement && voidElements.has(node.localName);
+        return isVoid ? `<${node.localName}${attributes}>` : `<${node.localName}${attributes}>${node.innerHTML}</${node.localName}>`;
     };
 
     // Selectors: a tag name or '*', '#id', '.class', '[attribute]' with the
@@ -348,7 +367,11 @@
         const compound = () => {
             const tests = [];
             if (text[at] === '*') at++;
-            else if (/[\w-]|[^\x00-\x7f]/.test(text[at] ?? '')) { const tag = name().toLowerCase(); tests.push((e) => e.localName === tag); }
+            else if (/[\w-]|[^\x00-\x7f]/.test(text[at] ?? '')) {
+                // HTML elements match whatever the case; SVG and MathML elements by their exact name.
+                const exact = name(), tag = exact.toLowerCase();
+                tests.push((e) => e.localName === (e instanceof HTMLElement ? tag : exact));
+            }
             else if (!'#.[:'.includes(text[at] ?? ' ')) throw unsupported();
             for (;;) {
                 const c = text[at];
@@ -401,15 +424,42 @@
         }
     };
 
+    // Properties that are attributes.  'httpEquiv:http-equiv' names an attribute that is not the property in lower case.
     const reflected = (Class, names) => {
-        for (const name of names) {
+        for (const entry of names) {
+            const [name, attribute = name.toLowerCase()] = entry.split(':');
             Object.defineProperty(Class.prototype, name, {
                 configurable: true, enumerable: true,
-                get() { return this.getAttribute(name.toLowerCase()) ?? ''; },
-                set(value) { this.setAttribute(name.toLowerCase(), value); }
+                get() { return this.getAttribute(attribute) ?? ''; },
+                set(value) { this.setAttribute(attribute, value); }
             });
         }
     };
+    // The same for attributes that are true by being there (defer), and for addresses (src), which are read in full.
+    const reflectedBoolean = (Class, names) => {
+        for (const name of names) {
+            Object.defineProperty(Class.prototype, name, {
+                configurable: true, enumerable: true,
+                get() { return this.hasAttribute(name.toLowerCase()); },
+                set(value) { this.toggleAttribute(name.toLowerCase(), !!value); }
+            });
+        }
+    };
+    const reflectedUrl = (Class, names) => {
+        for (const name of names) {
+            Object.defineProperty(Class.prototype, name, {
+                configurable: true, enumerable: true,
+                get() {
+                    const value = this.getAttribute(name);
+                    return value === null ? '' : internal.parseURL(value, internal.document.baseURI)?.href ?? value;
+                },
+                set(value) { this.setAttribute(name, value); }
+            });
+        }
+    };
+
+    const attributeHooks = new Map(); // 'local name attribute name' -> function (element)
+    internal.onAttribute = (localName, name, hook) => { attributeHooks.set(`${localName} ${name}`, hook); };
 
     class Element extends Node {
         #attributes = new Map();
@@ -421,8 +471,11 @@
         remove() { super.remove(); }
         get nodeType() { return 1; }
         get localName() { return this.#localName; }
-        get namespaceURI() { return this instanceof SVGElement ? 'http://www.w3.org/2000/svg' : 'http://www.w3.org/1999/xhtml'; }
-        get tagName() { return this.#localName.toUpperCase(); }
+        get namespaceURI() {
+            return this instanceof SVGElement ? 'http://www.w3.org/2000/svg' : this instanceof MathMLElement ? 'http://www.w3.org/1998/Math/MathML'
+                : 'http://www.w3.org/1999/xhtml';
+        }
+        get tagName() { return this instanceof HTMLElement ? this.#localName.toUpperCase() : this.#localName; }
         get nodeName() { return this.tagName; }
         get id() { return this.getAttribute('id') ?? ''; }
         set id(v) { this.setAttribute('id', v); }
@@ -431,14 +484,22 @@
         get classList() { return this.#classList ??= new DOMTokenList(this); }
         get style() { return this.#style ??= createStyle(); }
         set style(v) { this.style.cssText = v; }
-        getAttribute(name) { return name === 'style' && this.#style ? this.#style.cssText : this.#attributes.get(String(name).toLowerCase()) ?? null; }
+        // The names of the attributes of an HTML element are in lower case; SVG and MathML keep theirs (viewBox).
+        #attributeName(name) { return this instanceof HTMLElement ? String(name).toLowerCase() : String(name); }
+        // What a part of the runtime does when an attribute it gives meaning to changes: the src of an <img>.
+        #attributeChanged(name) {
+            const hook = attributeHooks.get(`${this.#localName} ${name}`);
+            if (hook && this instanceof HTMLElement) hook(this);
+        }
+        getAttribute(name) { name = this.#attributeName(name); return name === 'style' && this.#style ? this.#style.cssText : this.#attributes.get(name) ?? null; }
         setAttribute(name, value) {
-            name = String(name).toLowerCase();
+            name = this.#attributeName(name);
             const oldValue = this.getAttribute(name);
             if (name === 'style') this.style.cssText = value;
             else this.#attributes.set(name, String(value));
             changed();
             mutated('attributes', this, {attributeName: name, oldValue});
+            this.#attributeChanged(name);
         }
         setAttributeNS(namespace, name, value) {
             name = String(name);
@@ -446,16 +507,18 @@
             this.#attributes.set(name, String(value));
             changed();
             mutated('attributes', this, {attributeName: name, oldValue});
+            this.#attributeChanged(name);
         }
         getAttributeNS(namespace, name) { return this.#attributes.get(String(name)) ?? null; }
         removeAttribute(name) {
-            name = String(name).toLowerCase();
+            name = this.#attributeName(name);
             const oldValue = this.#attributes.get(name) ?? null;
             if (!this.#attributes.delete(name)) return;
             changed();
             mutated('attributes', this, {attributeName: name, oldValue});
+            this.#attributeChanged(name);
         }
-        hasAttribute(name) { return this.#attributes.has(String(name).toLowerCase()); }
+        hasAttribute(name) { return this.#attributes.has(this.#attributeName(name)); }
         toggleAttribute(name, force) {
             const on = force === undefined ? !this.hasAttribute(name) : !!force;
             if (on) this.setAttribute(name, ''); else this.removeAttribute(name);
@@ -471,7 +534,7 @@
         get firstElementChild() { return this.children[0] ?? null; }
         get lastElementChild() { return this.children.at(-1) ?? null; }
         get innerHTML() { return childrenOf(this).map(serialize).join(''); }
-        set innerHTML(html) { for (const c of this.childNodes) this.removeChild(c); parseInto(this, html, this.ownerDocument); }
+        set innerHTML(html) { for (const c of this.childNodes) this.removeChild(c); internal.html.parseFragment(this, String(html)); }
         get outerHTML() { return serialize(this); }
         querySelectorAll(selector) { const test = compileSelector(selector); return [...descendants(this)].filter(test); }
         querySelector(selector) { const test = compileSelector(selector); for (const e of descendants(this)) if (test(e)) return e; return null; }
@@ -528,6 +591,7 @@
     }
     reflected(HTMLElement, ['title', 'lang', 'dir', 'role']);
     class SVGElement extends Element {}
+    class MathMLElement extends Element {}
 
     class HTMLDivElement extends HTMLElement {}
     class HTMLSpanElement extends HTMLElement {}
@@ -588,57 +652,159 @@
             setTimeout(() => callback(file ? new Blob([file.bytes], {type: file.type}) : null), 0);
         }
     }
+    // The elements of a document's frame.  They exist and keep their
+    // attributes; a style sheet is not read and styles nothing.
+    class HTMLHtmlElement extends HTMLElement {}
+    class HTMLHeadElement extends HTMLElement {}
+    class HTMLBodyElement extends HTMLElement {}
+    class HTMLTitleElement extends HTMLElement {
+        get text() { return this.textContent; }
+        set text(value) { this.textContent = value; }
+    }
+    class HTMLMetaElement extends HTMLElement {}
+    reflected(HTMLMetaElement, ['name', 'content', 'httpEquiv:http-equiv', 'media']);
+    class HTMLBaseElement extends HTMLElement {
+        // Relative to the document's own address, not to what a <base> says.
+        get href() {
+            const value = this.getAttribute('href');
+            return value === null ? internal.document.baseURI : internal.parseURL(value, internal.document.URL)?.href ?? value;
+        }
+        set href(value) { this.setAttribute('href', value); }
+    }
+    reflected(HTMLBaseElement, ['target']);
+    class HTMLLinkElement extends HTMLElement {
+        get sheet() { return null; }
+    }
+    reflected(HTMLLinkElement, ['rel', 'type', 'media', 'as', 'hreflang', 'integrity', 'referrerPolicy']);
+    reflectedUrl(HTMLLinkElement, ['href']);
+    class HTMLStyleElement extends HTMLElement {
+        get sheet() { return null; }
+    }
+    reflected(HTMLStyleElement, ['media', 'type']);
+
+    // <script>.  When and how it runs is in js/43-page.js; this is the state that page code can see.
+    // forceAsync: a script made by a script runs as soon as it has arrived, unless `async` is set to false.
+    // parserInserted: the HTML parser made it, and runs it.  started: it ran, or will never run.
+    const scriptStates = new WeakMap();
+    const scriptState = (element) => {
+        let state = scriptStates.get(element);
+        if (!state) scriptStates.set(element, state = {forceAsync: true, parserInserted: false, started: false});
+        return state;
+    };
+    internal.scriptElements = 0; // how many were made: before the first, nothing looks for scripts to run
+    class HTMLScriptElement extends HTMLElement {
+        constructor(localName) { super(localName); internal.scriptElements++; }
+        static supports(type) { return type === 'classic' || type === 'module' || type === 'importmap'; }
+        get async() { return scriptState(this).forceAsync || this.hasAttribute('async'); }
+        set async(value) { scriptState(this).forceAsync = false; this.toggleAttribute('async', !!value); }
+        get text() { return childrenOf(this).filter((n) => n instanceof Text).map((n) => n.data).join(''); }
+        set text(value) { this.textContent = value; }
+    }
+    reflected(HTMLScriptElement, ['type', 'charset', 'integrity', 'referrerPolicy', 'crossOrigin', 'event', 'htmlFor:for']);
+    reflectedBoolean(HTMLScriptElement, ['defer', 'noModule']);
+    reflectedUrl(HTMLScriptElement, ['src']);
+    internal.scriptState = scriptState;
+
     const elementClasses = {div: HTMLDivElement, span: HTMLSpanElement, button: HTMLButtonElement, a: HTMLAnchorElement, img: HTMLImageElement,
-        video: HTMLVideoElement, canvas: HTMLCanvasElement};
+        video: HTMLVideoElement, canvas: HTMLCanvasElement, html: HTMLHtmlElement, head: HTMLHeadElement, body: HTMLBodyElement,
+        title: HTMLTitleElement, meta: HTMLMetaElement, base: HTMLBaseElement, link: HTMLLinkElement, style: HTMLStyleElement,
+        script: HTMLScriptElement};
 
     // ---------------------------------------------------------- document
+    // What the loader of a page (js/43-page.js) sets and page code reads.
+    const documentStates = new WeakMap(); // Document -> {readyState, currentScript, encoding, base}
+    internal.documentState = (document) => documentStates.get(document);
+    const notSupported = (what) => new DOMException(
+        `Failed to execute '${what}' on 'Document': this runtime does not write into a document that is being parsed.`, 'NotSupportedError');
     class Document extends Node {
-        #documentElement; #head; #body; #active;
+        #active = null;
+        // A new document is empty, as in a browser; the window's document is filled below.
         constructor() {
             super();
-            this.#documentElement = this.appendChild(this.createElement('html'));
-            this.#head = this.#documentElement.appendChild(this.createElement('head'));
-            this.#body = this.#documentElement.appendChild(this.createElement('body'));
-            this.#active = this.#body;
+            // A document that no page was loaded into is complete: the embedder's scripts are its page.
+            documentStates.set(this, {readyState: 'complete', currentScript: null, encoding: 'UTF-8', base: null});
         }
         // Accessors of the prototype, as in a browser: a library may take them from there.
-        get documentElement() { return this.#documentElement; }
-        get head() { return this.#head; }
-        get body() { return this.#body; }
-        get activeElement() { return this.#active; }
+        get documentElement() { return childrenOf(this).find((n) => n instanceof Element) ?? null; }
+        get head() { return this.documentElement?.children.find((e) => e.localName === 'head') ?? null; }
+        get body() { return this.documentElement?.children.find((e) => e.localName === 'body' || e.localName === 'frameset') ?? null; }
+        get doctype() { return childrenOf(this).find((n) => n instanceof DocumentType) ?? null; }
+        // An element that left the document no longer has the focus.
+        get activeElement() { return this.#active?.isConnected ? this.#active : this.body; }
         // Not in a browser, where focus moves it: the input layer and focus() set it.
         set activeElement(element) { this.#active = element; }
         get nodeType() { return 9; }
         get nodeName() { return '#document'; }
-        get baseURI() { return internal.location?.href ?? 'about:blank'; }
-        get URL() { return this.baseURI; }
+        get URL() { return internal.location?.href ?? 'about:blank'; }
+        get documentURI() { return this.URL; }
+        // The document base URL: the first <base href> of the document, read against the document's address.
+        get baseURI() {
+            const state = documentStates.get(this);
+            if (!state.base || state.base.version !== internal.domVersion || state.base.url !== this.URL) {
+                let href = this.URL;
+                for (const e of descendants(this)) {
+                    if (e.localName !== 'base' || !e.hasAttribute('href')) continue;
+                    href = internal.parseURL(e.getAttribute('href'), href)?.href ?? href;
+                    break;
+                }
+                state.base = {version: internal.domVersion, url: this.URL, href};
+            }
+            return state.base.href;
+        }
         get location() { return internal.location; }
         get defaultView() { return this === internal.document ? globalThis : null; }
-        get readyState() { return 'complete'; }
+        get readyState() { return documentStates.get(this).readyState; }
         get visibilityState() { return internal.visibilityState ?? 'visible'; }
         get hidden() { return this.visibilityState === 'hidden'; }
         get fullscreenElement() { return null; }
         get fullscreenEnabled() { return false; }
-        get currentScript() { return null; }
-        get children() { return [this.documentElement]; }
+        get currentScript() { return documentStates.get(this).currentScript; }
+        get characterSet() { return documentStates.get(this).encoding; }
+        get charset() { return this.characterSet; }
+        get inputEncoding() { return this.characterSet; }
+        get contentType() { return 'text/html'; }
+        // Quirks mode changes layout only, and there is none; the name follows the doctype.
+        get compatMode() { return this.doctype?.name === 'html' ? 'CSS1Compat' : 'BackCompat'; }
+        get title() { return this.querySelector('title')?.textContent.replace(/[\t\n\f\r ]+/g, ' ').trim() ?? ''; }
+        set title(value) {
+            let title = this.querySelector('title');
+            if (!title && this.head) title = this.head.appendChild(this.createElement('title'));
+            if (title) title.textContent = value;
+        }
+        get children() { return childrenOf(this).filter((n) => n instanceof Element); }
+        get scripts() { return this.querySelectorAll('script'); }
+        get images() { return this.querySelectorAll('img'); }
         createElement(name) {
             const localName = String(name).toLowerCase();
-            if (!/^[a-z][\w-]*$/.test(localName)) throw new DOMException(`The tag name provided ('${name}') is not a valid name.`, 'InvalidCharacterError');
+            if (!/^[a-z][^\t\n\f\r \/>\0]*$/.test(localName)) throw new DOMException(`The tag name provided ('${name}') is not a valid name.`, 'InvalidCharacterError');
             return new (elementClasses[localName] ?? HTMLElement)(localName);
         }
-        createElementNS(namespace, name) { return namespace === 'http://www.w3.org/2000/svg' ? new SVGElement(String(name)) : this.createElement(name); }
+        createElementNS(namespace, name) {
+            if (namespace === 'http://www.w3.org/2000/svg') return new SVGElement(String(name));
+            if (namespace === 'http://www.w3.org/1998/Math/MathML') return new MathMLElement(String(name));
+            return this.createElement(name);
+        }
         createTextNode(data) { return new Text(data); }
+        createComment(data) { return new Comment(data); }
         createDocumentFragment() { return new DocumentFragment(); }
         getElementById(id) { for (const e of descendants(this)) if (e.id === String(id)) return e; return null; }
         querySelectorAll(selector) { const test = compileSelector(selector); return [...descendants(this)].filter(test); }
-        querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
-        getElementsByClassName(name) { return this.documentElement.getElementsByClassName(name); }
+        querySelector(selector) { const test = compileSelector(selector); for (const e of descendants(this)) if (test(e)) return e; return null; }
+        getElementsByClassName(name) { return this.documentElement?.getElementsByClassName(name) ?? []; }
         getElementsByTagName(name) { return this.querySelectorAll(name); }
         exitFullscreen() { return Promise.resolve(); }
+        // document.write() puts text into the parser's input while it runs.  The parser here
+        // has the whole document before it starts, so these fail instead of doing something else.
+        write() { throw notSupported('write'); }
+        writeln() { throw notSupported('writeln'); }
+        open() { throw notSupported('open'); }
+        // Without open() there is nothing to close: the standard says to do nothing.
+        close() {}
     }
     // Present so that `'onfullscreenchange' in document` is true, as in current browsers.
     internal.handlerAttribute(Document.prototype, 'fullscreenchange');
     internal.handlerAttribute(Document.prototype, 'visibilitychange');
+    internal.handlerAttribute(Document.prototype, 'readystatechange');
 
     class DocumentFragment extends Node {
         get nodeType() { return 11; }
@@ -648,11 +814,12 @@
         querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
     }
 
+    // The scripts of such a document never run.
     class DOMParser {
         parseFromString(text, type) {
             if (type !== 'text/html') throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': '${type}' is not supported.`);
             const document = new Document();
-            parseInto(document.body, text, document);
+            internal.html.parseDocument(document, String(text));
             return document;
         }
     }
@@ -696,17 +863,33 @@
     }
 
     // An event travels from its target up through the document to the window.
-    internal.eventPath = (target) => {
+    // The `load` event of an element (an image, a script) is not for the window, which has its own.
+    internal.eventPath = (target, type) => {
         if (!(target instanceof Node)) return [target];
         const path = [];
         for (let n = target; n; n = n.parentNode) path.push(n);
-        if (path.at(-1) === internal.document) path.push(globalThis);
+        if (path.at(-1) === internal.document && type !== 'load') path.push(globalThis);
         return path;
     };
 
+    // What relative addresses in the page are relative to.
+    internal.baseURL = () => internal.document.baseURI;
+
+    // The window's document until a page is loaded into it: what
+    // '<!DOCTYPE html><html><head></head><body></body></html>' gives.
     internal.document = new Document();
+    {
+        const document = internal.document;
+        document.appendChild(new DocumentType('html'));
+        const html = document.appendChild(document.createElement('html'));
+        html.appendChild(document.createElement('head'));
+        html.appendChild(document.createElement('body'));
+    }
+    Object.assign(globalThis, {Comment, DocumentType, MathMLElement, HTMLHtmlElement, HTMLHeadElement, HTMLBodyElement, HTMLTitleElement, HTMLMetaElement,
+        HTMLBaseElement, HTMLLinkElement, HTMLStyleElement, HTMLScriptElement});
     Object.assign(globalThis, {Node, Text, Element, HTMLElement, SVGElement, HTMLDivElement, HTMLSpanElement, HTMLButtonElement, HTMLAnchorElement,
         HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DocumentFragment, DOMParser, MutationObserver, DOMRect, DOMTokenList,
         UIEvent, MouseEvent, WheelEvent, PointerEvent, KeyboardEvent, FocusEvent, TouchEvent, Touch});
+    Object.assign(internal, {Text, Comment, DocumentType, DocumentFragment, HTMLElement, SVGElement, MathMLElement, HTMLScriptElement, voidElements});
     Object.assign(internal, {Node, Element, HTMLCanvasElement, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent});
 })

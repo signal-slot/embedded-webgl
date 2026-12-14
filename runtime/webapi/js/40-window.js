@@ -40,6 +40,8 @@
         toString() { return pageUrl.href; }
     };
     internal.location = location;
+    // The address of the document that was loaded into the window (js/43-page.js).
+    internal.setPageUrl = (href) => { pageUrl.href = href; };
     const history = {
         length: 1, state: null, scrollRestoration: 'auto',
         // The URL may change within the same document, as the `hash` option of a map does.
@@ -181,11 +183,12 @@
         localStorage: new Storage(), sessionStorage: new Storage(), Storage,
         getComputedStyle, matchMedia: (query) => new MediaQueryList(query), MediaQueryList, ResizeObserver,
         requestAnimationFrame, cancelAnimationFrame,
-        scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0, scrollTo() {}, scroll() {},
-        isSecureContext: pageUrl.protocol === 'https:' || pageUrl.hostname === 'localhost',
-        origin: pageUrl.origin
+        scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0, scrollTo() {}, scroll() {}
     });
-    for (const [name, get] of Object.entries({devicePixelRatio: () => env.devicePixelRatio, innerWidth: () => internal.surface.width,
+    // A file of this machine and the loopback addresses are as trustworthy as https, as in a browser.
+    const secure = () => pageUrl.protocol === 'https:' || pageUrl.protocol === 'file:' || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(pageUrl.hostname);
+    for (const [name, get] of Object.entries({isSecureContext: secure, origin: () => pageUrl.origin,
+        devicePixelRatio: () => env.devicePixelRatio, innerWidth: () => internal.surface.width,
         innerHeight: () => internal.surface.height, outerWidth: () => internal.surface.width, outerHeight: () => internal.surface.height})) {
         Object.defineProperty(globalThis, name, {get, configurable: true, enumerable: true});
     }

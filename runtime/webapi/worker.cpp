@@ -92,7 +92,7 @@ void installWorkers(Host &host)
         workers->records.clear();
     });
 
-    // workerCreate(name, scriptUrl, onMessage, onError) -> id
+    // workerCreate(name, scriptUrl, onMessage, onError, pageUrl) -> id
     host.internal().set("workerCreate", engine.function("workerCreate", [workers, threads](CallInfo &call) {
         Host &parent = workers->host;
         const uint32_t id = ++workers->nextId;
@@ -105,6 +105,9 @@ void installWorkers(Host &host)
         options.kind = HostOptions::Kind::Worker;
         options.environment.workerName = call.arg(0).toString();
         options.environment.workerScriptUrl = call.arg(1).toString();
+        // The address of the page now: it is not the one the window started with when a page was loaded (Host::loadPage).
+        if (call.arg(4).isString())
+            options.environment.url = call.arg(4).toString();
         // The import map belongs to the window (host.h).
         options.environment.importMap.clear();
         options.environment.importMapBase.clear();

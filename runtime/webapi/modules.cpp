@@ -37,11 +37,16 @@ void installModules(Host &host)
     Engine &engine = host.engine();
     const Value internal = host.internal();
 
-    // moduleCompile(source, url) -> the specifiers of its static imports, one per line
+    // moduleCompile(source, url) -> the specifiers of its static imports, one per line.
+    // moduleCompile(source, url, name, line, metaUrl) for a module written in a document (Engine::InlineModule).
     internal.set("moduleCompile", engine.function("moduleCompile", [&host](CallInfo &call) {
         const double start = host.loop().now();
         const std::string source = call.arg(0).toString(), url = call.arg(1).toString();
-        const auto specifiers = call.engine.compileModule(source, url);
+        Engine::InlineModule inlineOf;
+        const bool isInline = call.arg(2).isString();
+        if (isInline)
+            inlineOf = {call.arg(2).toString(), int(call.arg(3).toNumber()), call.arg(4).toString()};
+        const auto specifiers = call.engine.compileModule(source, url, isInline ? &inlineOf : nullptr);
         if (host.onLog) {
             char text[64];
             snprintf(text, sizeof text, ": %zu bytes compiled in %.1f ms", source.size(), host.loop().now() - start);

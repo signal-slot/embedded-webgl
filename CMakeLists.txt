@@ -117,6 +117,7 @@ add_library(ewgl STATIC
     runtime/webapi/globalscope.cpp
     runtime/webapi/input.cpp
     runtime/webapi/overlay.cpp
+    runtime/webapi/page.cpp
     runtime/webapi/performance.cpp
     runtime/webapi/scripts.cpp
     runtime/webapi/textdecoder.cpp
