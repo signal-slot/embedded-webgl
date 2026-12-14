@@ -33,10 +33,10 @@
 // JavaScript.
 //
 // OpenGL ES.  A device of wgpu's OpenGL backend draws in a context that
-// the runtime made for the page (egl.rs).  The context is current on the
-// thread of the page inside ewgpu_call(), ewgpu_present() and
-// ewgpu_context_free() only; when they return, the context that was current
-// before is current again.
+// the runtime made for the page (egl.rs).  ewgpu_call(), ewgpu_present() and
+// ewgpu_context_free() make it current on the thread of the page.  When
+// they return, another context that was current before is current again;
+// when none was, the context stays current (GlContext::enter() says why).
 //
 // Rules of the C interface (ewgl_webgpu.h; keep the two in step):
 // - nothing unwinds into C++: a panic ends the call as an internal error;

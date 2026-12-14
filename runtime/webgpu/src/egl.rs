@@ -165,8 +165,15 @@ impl GlContext {
         self.egl.query_string(Some(self.display), egl::EXTENSIONS).map(|list| list.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// Makes the context current on this thread until the guard is dropped.
+    /// Makes the context current on this thread while the guard lives.
     /// Guards may nest.
+    ///
+    /// When another context was current, it is current again after the
+    /// guard.  When none was, this context stays current: a page makes
+    /// thousands of calls for one frame, and eglMakeCurrent twice for each of
+    /// them took most of the frame's time (measured: docs/webgpu.md).
+    /// Nobody relies on "no context" there: code that needs a context makes
+    /// its own current.
     pub fn enter(self: &Rc<Self>) -> Current {
         let egl = &self.egl;
         let before = egl.get_current_context();
@@ -183,13 +190,17 @@ impl GlContext {
             // wgpu then calls OpenGL ES without a context, which does nothing.
             eprintln!("ewgl: webgpu: eglMakeCurrent failed: {error}");
         }
-        Current { gl: self.clone(), before: Some(before) }
+        // Without a context before there is nothing to go back to.
+        Current { gl: self.clone(), before: before.context.is_some().then_some(before) }
     }
 }
 
 impl Drop for GlContext {
     fn drop(&mut self) {
-        // Not current here: every guard is gone.
+        // Every guard is gone, but the context may have stayed current (enter()).
+        if self.egl.get_current_context() == Some(self.context) {
+            let _ = self.egl.make_current(self.display, None, None, None);
+        }
         let _ = self.egl.destroy_context(self.display, self.context);
         if let Some(pbuffer) = self.pbuffer {
             let _ = self.egl.destroy_surface(self.display, pbuffer);
@@ -207,7 +218,8 @@ struct Before {
 /// The context is current while this lives (GlContext::enter()).
 pub struct Current {
     gl: Rc<GlContext>,
-    /// What was current before; None when the context was current already.
+    /// The other context that was current before; None when this context was
+    /// current already, or when no context was.
     before: Option<Before>,
 }
 
@@ -219,6 +231,7 @@ impl Drop for Current {
         let egl = &self.gl.egl;
         let result = match (before.display, before.context) {
             (Some(display), Some(context)) => egl.make_current(display, before.draw, before.read, Some(context)),
+            // A context without a display cannot be: enter() keeps `before` only with a context.
             _ => egl.make_current(self.gl.display, None, None, None),
         };
         if let Err(error) = result {

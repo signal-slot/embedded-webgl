@@ -12,8 +12,9 @@
  * - A context holds the WebGPU objects of one page.  It is used by the
  *   thread of that page only.
  * - With wgpu's OpenGL backend, the library makes an OpenGL ES context
- *   current on that thread during a call, and puts back what was current
- *   before (src/egl.rs).
+ *   current on that thread during a call.  It puts back another context
+ *   that was current before; when none was, its context stays current
+ *   until ewgpu_context_free() (src/egl.rs).
  * - The functions do not throw and do not call back.
  */
 #ifndef EWGL_WEBGPU_H

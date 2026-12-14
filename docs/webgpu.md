@@ -70,9 +70,13 @@ A surface without EGL gives nothing. The library then makes a context of its own
 
 The rule about what is current:
 
-- The context is current on the thread of the page only inside a call into the library: `ewgpu_call()`, `ewgpu_present()` and `ewgpu_context_free()`.
-- When the call returns, the context and the surfaces that were current before are current again. Nothing is current if nothing was.
-- So an application may keep an EGL context of its own current on the thread of the page. It does not have to make it current again.
+- The library makes the context current on the thread of the page inside a call: `ewgpu_call()`, `ewgpu_present()` and `ewgpu_context_free()`.
+- When another context was current before the call, that context and its surfaces are current again when the call returns.
+  So an application may keep an EGL context of its own current on the thread of the page. It does not have to make it current again.
+- When no context was current before the call, the context of the library stays current after it, until `ewgpu_context_free()`.
+  A page makes thousands of calls for one frame, and `eglMakeCurrent` twice for each call was most of the time of a frame:
+  for a scene of 200 objects on the NVIDIA driver, `render()` of three.js took 54 ms with it and 20 ms without.
+- Code on the thread of the page that needs "no context" must release the context itself. Nothing in the runtime does.
 
 The context is made when the page asks for an adapter and no Vulkan adapter with a GPU suits, or when the first frame is shown.
 
