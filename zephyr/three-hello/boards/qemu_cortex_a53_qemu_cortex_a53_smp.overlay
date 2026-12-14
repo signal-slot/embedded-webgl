@@ -1,0 +1,4 @@
+/* V8 needs more than the board's 128 MB. */
+&sram0 {
+	reg = <0x0 0x40000000 0x0 DT_SIZE_M(1024)>;
+};
