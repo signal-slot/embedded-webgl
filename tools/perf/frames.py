@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarises a file written by `mbgl-run --frame-csv`.
+"""Summarises a file written by `ewgl-run --frame-csv`.
 
 Usage: frames.py FRAMES.csv [--csv OUT.csv]
 

@@ -20,7 +20,7 @@
 class QPainter;
 class QSvgRenderer;
 
-namespace mbrt {
+namespace ewgl {
 
 class QtMapOverlay {
 public:
@@ -69,4 +69,4 @@ private:
     qreal m_logoScale = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -30,7 +30,7 @@ QSurfaceFormat surfaceFormat()
 } // namespace
 
 QtQuickSurface::QtQuickSurface(QQuickItem *item, QOpenGLContext *scene, QOffscreenSurface *offscreen)
-    : m_item(item), m_scene(scene), m_offscreen(offscreen), m_trace(qEnvironmentVariableIsSet("MBRT_FRAME_TRACE")),
+    : m_item(item), m_scene(scene), m_offscreen(offscreen), m_trace(qEnvironmentVariableIsSet("EWGL_FRAME_TRACE")),
       m_queue(std::make_unique<GlQueue>())
 {
     m_clock.start();
@@ -116,7 +116,7 @@ bool QtQuickSurface::createGlContext()
         }
         Gl functions;
         if (const char *missing = functions.load([&context](const char *name) {
-                return strncmp(name, "mbrt", 4) ? reinterpret_cast<void *>(context->getProcAddress(name)) : nullptr;
+                return strncmp(name, "ewgl", 4) ? reinterpret_cast<void *>(context->getProcAddress(name)) : nullptr;
             })) {
             m_error = QStringLiteral("the OpenGL ES driver has no %1").arg(QLatin1String(missing));
             return;
@@ -522,8 +522,8 @@ QImage QtQuickSurface::grab()
     });
     if (image.isNull())
         return image;
-    mbrt::limitToAlpha(image);
-    image = mbrt::flippedVertically(image);
+    ewgl::limitToAlpha(image);
+    image = ewgl::flippedVertically(image);
     QImage overlay;
     QRectF overlayRect;
     {
@@ -624,4 +624,4 @@ void QtQuickSurface::runFrame()
         frame();
 }
 
-} // namespace mbrt
+} // namespace ewgl

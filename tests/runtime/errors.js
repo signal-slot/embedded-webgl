@@ -1,7 +1,7 @@
 'use strict';
 // Uncaught exceptions and unhandled rejections reach the page first, as
 // `error` and `unhandledrejection` events; what a listener cancels is not
-// reported to the host.  (mbgl-run exits with 1 for anything that is reported,
+// reported to the host.  (ewgl-run exits with 1 for anything that is reported,
 // so this test fails if a cancelled error gets through.)
 
 const nextEvent = (type) => new Promise((resolve) => addEventListener(type, function listener(event) {

@@ -1,4 +1,4 @@
-// mbrt::Surface for an item of a Qt Quick scene.
+// ewgl::Surface for an item of a Qt Quick scene.
 //
 // The page's OpenGL ES calls run on a thread of their own, the GL thread
 // (GlQueue, docs/glthread.md): the map's thread only queues them.  The page
@@ -53,7 +53,7 @@ class QOpenGLContext;
 class QPainter;
 class QQuickItem;
 
-namespace mbrt {
+namespace ewgl {
 
 // When the scene renders: written by the item on the scene graph's thread and
 // on the GUI thread, read by the surface on the GL thread.  The item and the
@@ -133,7 +133,7 @@ public:
     // first frame.
     void setSceneClock(std::shared_ptr<SceneClock> clock) { m_sceneClock = std::move(clock); }
 
-    // With MBRT_FRAME_TRACE: writes a line for a step of the scene's frame
+    // With EWGL_FRAME_TRACE: writes a line for a step of the scene's frame
     // (`what`), with the frames that wait.  Any thread.
     bool tracing() const { return m_trace; }
     void traceScene(const char *what);
@@ -167,7 +167,7 @@ private:
         QSize size;
         bool alpha = true;
     };
-    // With MBRT_FRAME_TRACE: when each step of a frame happened, in ns of
+    // With EWGL_FRAME_TRACE: when each step of a frame happened, in ns of
     // m_clock, for one line per frame on stderr (docs/rpi4.md, 7.3).
     struct Trace {
         qint64 held = 0, begin = 0, present = 0, fenced = 0, drawn = 0;
@@ -207,4 +207,4 @@ private:
     int m_overlayVersion = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

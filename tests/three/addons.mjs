@@ -1,7 +1,7 @@
 // The addons of three.js as an application uses them: imported by their bare
 // names through an import map, the way the three.js manual shows.
 //
-//   mbgl-run --gl 800x600 --wait --import-map tests/three/map.json --arg OUT.png --import =tests/three/addons.mjs
+//   ewgl-run --gl 800x600 --wait --import-map tests/three/map.json --arg OUT.png --import =tests/three/addons.mjs
 //
 // What it covers beyond scene.js:
 //   - RoomEnvironment and PMREMGenerator: cube maps and half-float render targets

@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -175,7 +175,7 @@ void installTextDecoder(Host &host)
         return call.engine.string(text);
     }));
     native.set("leftover", engine.function("leftover", [leftover](CallInfo &call) { return call.engine.number(double(*leftover)); }));
-    runInternal(host, "mbrt:TextDecoder", script, native);
+    runInternal(host, "ewgl:TextDecoder", script, native);
     // utf8EncodeNative(string) -> ArrayBuffer; lone surrogates become U+FFFD (js/20-url.js has TextEncoder).
     host.internal().set("utf8EncodeNative", engine.function("utf8EncodeNative", [](CallInfo &call) {
         auto text = std::make_shared<std::string>(call.arg(0).toString());
@@ -183,4 +183,4 @@ void installTextDecoder(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

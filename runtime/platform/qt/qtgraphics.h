@@ -8,11 +8,11 @@
 
 #include "platform/platform.h"
 
-namespace mbrt {
+namespace ewgl {
 
 class QtGraphics : public Graphics {
 public:
     void install(Host &host) override;
 };
 
-} // namespace mbrt
+} // namespace ewgl

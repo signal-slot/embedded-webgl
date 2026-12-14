@@ -17,7 +17,7 @@
 class QKeyEvent;
 class QUrl;
 
-namespace mbrt {
+namespace ewgl {
 
 class Host;
 
@@ -52,4 +52,4 @@ private:
     qreal m_devicePixelRatio = 1;
 };
 
-} // namespace mbrt
+} // namespace ewgl

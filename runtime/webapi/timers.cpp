@@ -8,7 +8,7 @@
 #include <memory>
 #include <unordered_map>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -65,7 +65,7 @@ void installTimers(Host &host)
     global.set("clearTimeout", clear);
     global.set("clearInterval", clear);
     // The engine's own microtask queue keeps the ordering with promise jobs right.
-    runInternal(host, "mbrt:queueMicrotask", R"JS((function () {
+    runInternal(host, "ewgl:queueMicrotask", R"JS((function () {
         'use strict';
         const resolved = Promise.resolve();
         const report = globalThis.setTimeout;
@@ -77,4 +77,4 @@ void installTimers(Host &host)
     }))JS", {});
 }
 
-} // namespace mbrt
+} // namespace ewgl

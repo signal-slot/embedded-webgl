@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -65,14 +65,14 @@ void installScripts(Host &host)
         host.reportUncaught({error.toString(), stack.isString() ? stack.toString() : std::string(), {}});
         return Value();
     }));
-    native.set("environment", *engine.evaluate(toJson(host.options().environment), "mbrt:environment"));
+    native.set("environment", *engine.evaluate(toJson(host.options().environment), "ewgl:environment"));
     std::vector<std::pair<double, std::string>> times;
     for (int i = 0; i < embeddedScriptCount; ++i) {
         const EmbeddedScript &script = embeddedScripts[i];
         if (!belongsTo(host.options().kind, script.name))
             continue;
         const double start = host.loop().now();
-        runInternal(host, std::string("mbrt:") + script.name, script.source, native);
+        runInternal(host, std::string("ewgl:") + script.name, script.source, native);
         times.emplace_back(host.loop().now() - start, script.name);
     }
     std::sort(times.rbegin(), times.rend());
@@ -83,4 +83,4 @@ void installScripts(Host &host)
     }
 }
 
-} // namespace mbrt
+} // namespace ewgl

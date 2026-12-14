@@ -17,7 +17,7 @@ SoW の Phase 1 受入基準「既知の未対応 API と未対応機能を文�
 - **Mapbox GL JS が使わない Web API は、多くを実装していない。**
   アプリケーションのスクリプトが使う API は、4 節の表で確かめる必要がある。
 - Streets と Standard（3D）の描画は、Qt WebEngine の描画と画素で比べて一致した（[performance.md](performance.md)）。
-- 地形（ラスタ DEM による標高つきの表示）は、開発機の `mbgl-run` で描けることを確かめた（2026-11-30）。
+- 地形（ラスタ DEM による標高つきの表示）は、開発機の `ewgl-run` で描けることを確かめた（2026-11-30）。
 - **MapLibre GL JS 5.24.1 も、無改造で動く**（2026-12-03、6 節）。Mapbox のサービスを使わない地図のためのものである。
   それまでは地面が描かれなかった。ランタイムが、WebGL 2 の認める形式 `DEPTH_STENCIL` のレンダーバッファを OpenGL ES にそのまま渡し、拒否されていたためで、直した。
 - 地球表示、衛星画像、ヒートマップ、陰影、立体の建物、空、カスタムレイヤーなど 17 種類の地図を、開発機で Chrome の描画と画素で比べた（2026-12-02、3.1 節）。
@@ -50,7 +50,7 @@ Mapbox のスタイルでの確認は、トークンを使って人が実行し�
 | 日本語などのローカルのグリフ | 確認済み | Worker が 2D のキャンバスで作る。書体の選び方は Chrome と違う（[research/canvas2d.md](research/canvas2d.md) の 4.4） |
 | GeoJSON のソース | 確認済み | |
 | Mapbox Standard（3D の建物、影、モデル、色のテーマ） | 確認済み | 人が画像を見て、Qt WebEngine の描画と比べた（[performance.md](performance.md)） |
-| ラスタ DEM、地形 | 確認済み（開発機、`mbgl-run`） | Outdoors v12 に `mapbox-terrain-dem-v1` の地形を足し、富士山を傾き 70 度で描いた。人が画像を見た。標高の問い合わせは、富士山で 3,714 m、御殿場で 457 m を返した。Qt Quick のアイテムでは、別のプロジェクトの機器（Synaptics SL1680、PowerVR）で、ローカルの標高タイルの地形が描けた。Qt WebEngine の描画との比較と、Raspberry Pi 4 では確かめていない |
+| ラスタ DEM、地形 | 確認済み（開発機、`ewgl-run`） | Outdoors v12 に `mapbox-terrain-dem-v1` の地形を足し、富士山を傾き 70 度で描いた。人が画像を見た。標高の問い合わせは、富士山で 3,714 m、御殿場で 457 m を返した。Qt Quick のアイテムでは、別のプロジェクトの機器（Synaptics SL1680、PowerVR）で、ローカルの標高タイルの地形が描けた。Qt WebEngine の描画との比較と、Raspberry Pi 4 では確かめていない |
 | 地球表示（`projection: 'globe'`、大気） | 確認済み（開発機） | Streets と Satellite Streets。Chrome と比べて、差が 8／255 を超える画素は 0.01% 以下 |
 | ラスタタイル（衛星画像） | 確認済み（開発機） | Satellite、Satellite Streets、Standard Satellite。Chrome との差は 0.06% 以下 |
 | 地形と衛星画像、空のレイヤー | 確認済み（開発機） | Chrome との差は、8／255 を超える画素が 0.18%、32／255 を超える画素は 0 |
@@ -66,8 +66,8 @@ Mapbox のスタイルでの確認は、トークンを使って人が実行し�
 | 動画のソース | 未対応 | `HTMLVideoElement` は型だけがある |
 | `map.getCanvas().toDataURL()`、`toBlob()` | 未対応 | 画像は表示側から取る（`QtGlSurface::grab()`） |
 
-3.1 節で「開発機」とある行は、`tools/perf/features.js` を `mbgl-run`（画面なし、900×650）と Chrome 158（`tools/perf/chrome-run.mjs`）で動かし、`tools/perf/compare-images.py` で比べた結果である。
-ランタイムの側では `MBRT_GLQUEUE_ERRORS` を付けて、ドライバーが拒否した呼び出しがないことも確かめた（[glthread.md](glthread.md) 4 節）。
+3.1 節で「開発機」とある行は、`tools/perf/features.js` を `ewgl-run`（画面なし、900×650）と Chrome 158（`tools/perf/chrome-run.mjs`）で動かし、`tools/perf/compare-images.py` で比べた結果である。
+ランタイムの側では `EWGL_GLQUEUE_ERRORS` を付けて、ドライバーが拒否した呼び出しがないことも確かめた（[glthread.md](glthread.md) 4 節）。
 Qt Quick のアイテムと Raspberry Pi 4 では、これらの種類を確かめていない。
 
 WebGL 2 の定数は、Chrome の 553 個と名前も値も一致する（`tests/runtime/webgl/constants.js`）。
@@ -194,8 +194,8 @@ Mapbox GL JS の `dist/esm/`（17 ファイルに分かれ、Standard スタイ�
 | `import()`（モジュールの中と、通常のスクリプトの中）、`import.meta.url` | 同上 |
 | モジュールの Worker（ファイル、HTTP、blob）。スクリプトが動く前に送ったメッセージは、動いたあとに順に届く | 同上と `http.modules` |
 | HTTP から取るモジュール | `ctest` の `http.modules` |
-| Mapbox GL JS 3.35.0 のモジュール版 | `ctest` の `module.version`、`module.render.*`（1 ファイル版と同じ描画の試験）。`mbrt-quick-check --module`（74 項目） |
-| MapLibre GL JS 6.20.0 | `ctest` の `module.maplibre-version`、`module.maplibre.terrain`。`mbrt-quick-check --maplibre DIR`（75 項目） |
+| Mapbox GL JS 3.35.0 のモジュール版 | `ctest` の `module.version`、`module.render.*`（1 ファイル版と同じ描画の試験）。`ewgl-quick-check --module`（74 項目） |
+| MapLibre GL JS 6.20.0 | `ctest` の `module.maplibre-version`、`module.maplibre.terrain`。`ewgl-quick-check --maplibre DIR`（75 項目） |
 
 決まりと、できないことは次のとおりである。
 
@@ -208,11 +208,11 @@ Mapbox GL JS の `dist/esm/`（17 ファイルに分かれ、Standard スタイ�
 - 応答の `Content-Type` は見ない。ブラウザは、JavaScript の型でない応答をモジュールとして実行しない。
 - モジュールの名前空間には代入できない（言語の決まり）。
   `mapboxgl.accessToken = …` の代わりに、モジュール版は `setAccessToken(…)` を持つ。`MapboxGLMap` はどちらにも対応している。
-  `mbgl-run` の試験では、`tests/runtime/lib/mapbox-module.js` が 1 ファイル版と同じ形のグローバルを作る。
+  `ewgl-run` の試験では、`tests/runtime/lib/mapbox-module.js` が 1 ファイル版と同じ形のグローバルを作る。
 - 1 ファイル版の Worker（blob）も、ライブラリが求めるとおりモジュールとして評価するようになった。
 
 1 ファイル版とモジュール版を、開発機で交互に 7 回ずつ起動して比べた（2026-12-04。Mapbox GL JS 3.35.0、Streets、1080×1080、`tools/perf/module-start.js`）。
-ランタイム（`mbgl-run`）と、比較用の Qt WebEngine（`tools/webengine-ref`、`--module` でモジュール版）の両方で測った。
+ランタイム（`ewgl-run`）と、比較用の Qt WebEngine（`tools/webengine-ref`、`--module` でモジュール版）の両方で測った。
 時間はプロセスの開始からで、メモリは読み込みの 3 秒後の値である。負荷平均は 3 から 4 だった。
 
 | | ランタイム、1 ファイル版 | ランタイム、モジュール版 | WebEngine、1 ファイル版 | WebEngine、モジュール版 |
@@ -229,7 +229,7 @@ Mapbox GL JS の `dist/esm/`（17 ファイルに分かれ、Standard スタイ�
 - ランタイムは HTTP の応答を保存していて、WebEngine の参照プログラムは保存していない。読み込みの完了までの時間は、2 つの間では比べられない。
 
 Raspberry Pi 4 でも、同じ 4 通りを交互に 5 回ずつ測った（2026-12-04、圧縮ありの V8、eglfs）。
-試験の 46 本は、ボードの上で 2 つのビルド（圧縮あり、圧縮なし）とも通り、`mbrt-quick-check` は `--module` と MapLibre GL JS 6.20.0 で 75 項目とも通った。
+試験の 46 本は、ボードの上で 2 つのビルド（圧縮あり、圧縮なし）とも通り、`ewgl-quick-check` は `--module` と MapLibre GL JS 6.20.0 で 75 項目とも通った。
 
 | | ランタイム、1 ファイル版 | ランタイム、モジュール版 | WebEngine、1 ファイル版 | WebEngine、モジュール版 |
 | --- | --- | --- | --- | --- |
@@ -289,7 +289,7 @@ Raspberry Pi 4 でも、同じ 4 通りを交互に 5 回ずつ測った（2026-
 
 この調べで分かった、計測のための注意を 2 つ記しておく。
 
-- 起動時間を比べるときは、版ごとに別のキャッシュ（`MBRT_CODE_CACHE`）を用意し、10 秒を超えて一度動かしてから測る。
+- 起動時間を比べるときは、版ごとに別のキャッシュ（`EWGL_CODE_CACHE`）を用意し、10 秒を超えて一度動かしてから測る。
 - 同じ機械で、V8 の設定の違うビルド（圧縮ありと圧縮なし）を動かすと、互いのキャッシュを V8 が拒み、書き直し合う。比べるときはキャッシュを分ける。
 
 走っている間の値も比べた（2026-12-04。Streets の走行 60 秒、1080×1080、[rpi4.md](rpi4.md) 9.1 節と同じ計測）。
@@ -331,8 +331,8 @@ MapLibre GL JS は `tools/fetch-maplibre.sh` で取る（リポジトリには�
 | GeoJSON の fill と line、`setFilter`、`setLayoutProperty`、`setData` の繰り返し | 同上。画素 |
 | `queryRenderedFeatures`、画面の四隅の `unproject`（地形あり）、`easeTo`、`flyTo` | 同上。戻り値と、動いた先 |
 | 帰属表示が DOM に作られる | 同上 |
-| Qt Quick のアイテム（`MapboxGLMap`）での表示、クエリ、`call`、`invoke`、`on`、画像、スタイルの切り替え、大きさの変更、タッチ | `mbrt-quick-check --maplibre DIR`、開発機。Mapbox GL JS と同じ 72 項目がすべて通る。トークンも通信も要らない |
-| 地図を作って消すことの繰り返し、非表示、読み込みの途中での破棄 | `mbrt-quick-check --maplibre DIR life 6`、開発機 |
+| Qt Quick のアイテム（`MapboxGLMap`）での表示、クエリ、`call`、`invoke`、`on`、画像、スタイルの切り替え、大きさの変更、タッチ | `ewgl-quick-check --maplibre DIR`、開発機。Mapbox GL JS と同じ 72 項目がすべて通る。トークンも通信も要らない |
+| 地図を作って消すことの繰り返し、非表示、読み込みの途中での破棄 | `ewgl-quick-check --maplibre DIR life 6`、開発機 |
 
 そのために足した Web API は、`ResizeObserver`、`DocumentFragment`（`document.createDocumentFragment`）、要素の `namespaceURI` の 3 つである。
 WebGL 2 の関数は、足していない。上の試験の範囲では、MapLibre GL JS は、実装済みの関数だけを呼んだ。
@@ -345,7 +345,7 @@ WebGL 2 の関数は、足していない。上の試験の範囲では、MapLib
 - 性能（毎秒のフレーム数、メモリ）は、MapLibre GL JS では測っていない。
   地形のときにラスターのフェードを切る指定（[quick.md](quick.md) 6 節）が MapLibre GL JS でも効くかどうかも、確かめていない。
 - Raspberry Pi 4 や、ほかの GPU（PowerVR など）では動かしていない。
-  Mapbox GL JS では、WebGL 2 が受け付けて OpenGL ES 3 が断る引数が地形で見つかった（`renderbufferStorage` の `DEPTH_STENCIL`）。同じ種類の差が MapLibre GL JS の別の呼び出しで出るかどうかは、その機器で `MBRT_GLQUEUE_ERRORS=1` を付けて動かせば分かる。
+  Mapbox GL JS では、WebGL 2 が受け付けて OpenGL ES 3 が断る引数が地形で見つかった（`renderbufferStorage` の `DEPTH_STENCIL`）。同じ種類の差が MapLibre GL JS の別の呼び出しで出るかどうかは、その機器で `EWGL_GLQUEUE_ERRORS=1` を付けて動かせば分かる。
 - ライセンスは、Mapbox GL JS とは別である（MapLibre GL JS は BSD-3-Clause）。
 
 ## 7. 限界

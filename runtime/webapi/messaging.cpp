@@ -3,7 +3,7 @@
 
 #include "host.h"
 
-namespace mbrt {
+namespace ewgl {
 
 void installMessaging(Host &host)
 {
@@ -31,4 +31,4 @@ void installMessaging(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

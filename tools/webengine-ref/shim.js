@@ -1,5 +1,5 @@
 // Gives a page in Qt WebEngine the `__runner` object that scripts written for
-// mbgl-run use (tools/perf/tour.js), so that the same script measures both.
+// ewgl-run use (tools/perf/tour.js), so that the same script measures both.
 // The host program (main.cpp) defines __host = {env, args, start} before this
 // runs and acts on the console messages that begin with "__".
 (function () {
@@ -7,7 +7,7 @@
     const host = window.__host;
     const rows = []; // [start_ms, script_ms, mark]
     let frame = null;
-    // The time spent in the animation frame callbacks of one frame, as mbgl-run records it.
+    // The time spent in the animation frame callbacks of one frame, as ewgl-run records it.
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) => raf((time) => {
         if (!frame || frame.time !== time) {

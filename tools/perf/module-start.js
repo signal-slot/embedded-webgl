@@ -3,7 +3,7 @@
 // when it had loaded and when nothing was left to do, as milliseconds since
 // the process started, and the memory three seconds later.
 //
-// Runs in mbgl-run and in tools/webengine-ref (with and without --module).
+// Runs in ewgl-run and in tools/webengine-ref (with and without --module).
 // Environment: MAPBOX_ACCESS_TOKEN; MAPBOX_STYLE (default Streets v12).
 // Every run is one map load on the account of the token.
 'use strict';
@@ -31,7 +31,7 @@
         await Promise.race([once('idle'), sleep(30000)]);
         at.idle = __runner.uptime();
         await sleep(3000);
-        // mbgl-run answers with JSON; webengine-ref prints a line of its own for all its processes.
+        // ewgl-run answers with JSON; webengine-ref prints a line of its own for all its processes.
         let memory = '';
         try {
             const m = JSON.parse(__runner.memory());

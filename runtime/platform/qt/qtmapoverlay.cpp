@@ -6,7 +6,7 @@
 #include <QPainterPath>
 #include <QSvgRenderer>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -240,4 +240,4 @@ QtMapOverlay::Hit QtMapOverlay::hitTest(const QPointF &point, const QSizeF &size
     return {};
 }
 
-} // namespace mbrt
+} // namespace ewgl

@@ -36,23 +36,23 @@
 #include <atomic>
 #include <cmath>
 
-#ifndef MBRT_DEFAULT_ICU_DATA
-#define MBRT_DEFAULT_ICU_DATA ""
+#ifndef EWGL_DEFAULT_ICU_DATA
+#define EWGL_DEFAULT_ICU_DATA ""
 #endif
 
 static void initResources()
 {
-    Q_INIT_RESOURCE(mbrt_quick);
+    Q_INIT_RESOURCE(ewgl_quick);
 }
 
 namespace {
 
-// With MBGL_LOG set: when a step of the start of a map was reached, as the
+// With EWGL_LOG set: when a step of the start of a map was reached, as the
 // time of day in milliseconds, for a script that knows when it started the
 // process.
 void startupMark(const char *what)
 {
-    static const bool wanted = qEnvironmentVariableIsSet("MBGL_LOG");
+    static const bool wanted = qEnvironmentVariableIsSet("EWGL_LOG");
     if (wanted)
         qInfo("MapboxGLMap: startup %s at %lld", what, static_cast<long long>(QDateTime::currentMSecsSinceEpoch()));
 }
@@ -126,7 +126,7 @@ public:
         setOwnsTexture(false);
     }
 
-    void show(const mbrt::QtQuickSurface::Frame &frame, QQuickWindow *window)
+    void show(const ewgl::QtQuickSurface::Frame &frame, QQuickWindow *window)
     {
         // The surface draws the frames into a few textures in turn: each gets
         // a wrapper once.
@@ -192,12 +192,12 @@ private:
 struct Setup {
     QByteArray library, styleSheet, driver, config;
     QString libraryName;
-    mbrt::HostOptions options;
+    ewgl::HostOptions options;
     QSizeF size;
     qreal devicePixelRatio = 1;
     int maximumFrameRate = 0;
     QRectF overlayArea;
-    std::shared_ptr<mbrt::SceneClock> sceneClock;
+    std::shared_ptr<ewgl::SceneClock> sceneClock;
 };
 
 } // namespace
@@ -236,8 +236,8 @@ public:
             return {};
         std::string result;
         m_live->host.runTask([&] {
-            mbrt::Engine &engine = m_live->host.engine();
-            const mbrt::Value values[] = {engine.string(method.toStdString()), engine.string(arguments.toStdString())};
+            ewgl::Engine &engine = m_live->host.engine();
+            const ewgl::Value values[] = {engine.string(method.toStdString()), engine.string(arguments.toStdString())};
             if (const auto returned = m_live->call.call({}, values); returned && returned->isString())
                 result = returned->toString();
         });
@@ -269,13 +269,13 @@ public:
     void setVisible(bool visible)
     {
         if (m_live)
-            mbrt::input::setVisible(m_live->host, visible);
+            ewgl::input::setVisible(m_live->host, visible);
     }
 
     QImage grab() { return m_live ? m_live->surface.grab() : QImage(); }
 
     // For the GUI thread and the scene graph's thread; null until the map runs.
-    mbrt::QtQuickSurface *surface() const { return m_surface; }
+    ewgl::QtQuickSurface *surface() const { return m_surface; }
     // Where the events of the item go; null until the map runs.
     QObject *sink() const { return m_sink; }
 
@@ -304,19 +304,19 @@ private:
     // What lives on the map's thread, in the order it is made.
     struct Live {
         Live(MapboxGLMap *item, QOpenGLContext *scene, QOffscreenSurface *offscreen, const Setup &setup)
-            : surface(item, scene, offscreen), host(mbrt::Platform{loop, &http, &threads, &surface, &graphics}, setup.options), input(host, &sink, &overlay)
+            : surface(item, scene, offscreen), host(ewgl::Platform{loop, &http, &threads, &surface, &graphics}, setup.options), input(host, &sink, &overlay)
         {
         }
-        mbrt::QtEventLoop loop;
-        mbrt::QtHttpClient http;
-        mbrt::QtThreadFactory threads;
-        mbrt::QtGraphics graphics;
-        mbrt::QtQuickSurface surface;
-        mbrt::QtMapOverlay overlay;
+        ewgl::QtEventLoop loop;
+        ewgl::QtHttpClient http;
+        ewgl::QtThreadFactory threads;
+        ewgl::QtGraphics graphics;
+        ewgl::QtQuickSurface surface;
+        ewgl::QtMapOverlay overlay;
         QObject sink;
-        mbrt::Host host;
-        mbrt::QtInput input;
-        mbrt::Value call; // __map.call
+        ewgl::Host host;
+        ewgl::QtInput input;
+        ewgl::Value call; // __map.call
         double scriptMs = 0, presentMs = 0;
     };
 
@@ -353,21 +353,21 @@ private:
         live.surface.setOverlayArea(m_setup.overlayArea);
         live.surface.setSceneClock(m_setup.sceneClock);
 
-        mbrt::Host &host = live.host;
-        host.onConsole = [](mbrt::LogLevel level, const std::string &text) {
+        ewgl::Host &host = live.host;
+        host.onConsole = [](ewgl::LogLevel level, const std::string &text) {
             const QString line = redacted(QString::fromStdString(text));
-            if (level >= mbrt::LogLevel::Warn)
+            if (level >= ewgl::LogLevel::Warn)
                 qWarning().noquote() << "[js]" << line;
             else
                 qInfo().noquote() << "[js]" << line;
         };
-        host.onUncaught = [this](const mbrt::JsError &error) {
+        host.onUncaught = [this](const ewgl::JsError &error) {
             fail(redacted(QString::fromStdString(error.message)) + QLatin1Char('\n') + redacted(QString::fromStdString(error.stack)));
         };
-        if (qEnvironmentVariableIsSet("MBGL_LOG")) {
+        if (qEnvironmentVariableIsSet("EWGL_LOG")) {
             host.onLog = [](std::string_view category, const std::string &message) {
-                if (category == "net") // one line per request; MBGL_LOG=net shows them
-                    if (qEnvironmentVariable("MBGL_LOG") != QLatin1String("net"))
+                if (category == "net") // one line per request; EWGL_LOG=net shows them
+                    if (qEnvironmentVariable("EWGL_LOG") != QLatin1String("net"))
                         return;
                 qInfo().noquote() << "MapboxGLMap:" << QString::fromUtf8(category.data(), qsizetype(category.size())) << redacted(QString::fromStdString(message));
             };
@@ -384,7 +384,7 @@ private:
         if (m_setup.styleSheet.isEmpty() || !live.overlay.setStyleSheet(m_setup.styleSheet))
             qWarning("MapboxGLMap: no Mapbox logo in the style sheet; its name is written as text");
         live.surface.setOverlay([&live](QPainter &painter, const QSizeF &size) { live.overlay.paint(painter, size); });
-        host.onOverlayChanged = [&live](const mbrt::MapOverlay &model) {
+        host.onOverlayChanged = [&live](const ewgl::MapOverlay &model) {
             if (live.overlay.setModel(model))
                 live.surface.overlayChanged();
         };
@@ -392,22 +392,22 @@ private:
         live.input.openUrl = [this](const QUrl &url) { notify([url](MapboxGLMap *item) { emit item->linkActivated(url); }); };
 
         // __config and __bridge.post(data) for the driver.
-        mbrt::Engine &engine = host.engine();
-        const mbrt::Value post = engine.function("post", [this, &live](mbrt::CallInfo &call) {
+        ewgl::Engine &engine = host.engine();
+        const ewgl::Value post = engine.function("post", [this, &live](ewgl::CallInfo &call) {
             QVariantMap data = QJsonDocument::fromJson(QByteArray::fromStdString(call.arg(0).toString())).object().toVariantMap();
             if (data.value(QStringLiteral("type")) == QLatin1String("stats")) {
                 data.insert(QStringLiteral("scriptMs"), live.scriptMs);
                 data.insert(QStringLiteral("presentMs"), live.presentMs);
             }
             notify([data](MapboxGLMap *item) { item->handleMessage(data); });
-            return mbrt::Value();
+            return ewgl::Value();
         });
         static const char prepare[] = "(function (post, config) {\n"
                                       "    globalThis.__config = JSON.parse(config);\n"
                                       "    globalThis.__bridge = {post(data) { post(JSON.stringify(data === undefined ? null : data)); }};\n"
                                       "})";
         const auto install = host.evaluate(prepare, "MapboxGLMap");
-        const mbrt::Value arguments[] = {post, engine.string(m_setup.config.toStdString())};
+        const ewgl::Value arguments[] = {post, engine.string(m_setup.config.toStdString())};
         if (!install || !install->call({}, arguments)) {
             fail(QStringLiteral("cannot prepare the page"));
             return false;
@@ -435,7 +435,7 @@ private:
             bool finished = false;
             QString error;
             QEventLoop waiting;
-            host.importModule(libraryUrl.toString().toStdString(), [&](std::expected<mbrt::Value, mbrt::JsError> result) {
+            host.importModule(libraryUrl.toString().toStdString(), [&](std::expected<ewgl::Value, ewgl::JsError> result) {
                 finished = true;
                 if (!result) {
                     error = redacted(QString::fromStdString(result.error().message));
@@ -447,7 +447,7 @@ private:
                                                  "    globalThis.__libraryUrl = address;\n"
                                                  "})";
                     const auto function = host.evaluate(define, "MapboxGLMap");
-                    const mbrt::Value arguments[] = {*result, engine.string(libraryUrl.toString().toStdString())};
+                    const ewgl::Value arguments[] = {*result, engine.string(libraryUrl.toString().toStdString())};
                     if (!function || !function->call({}, arguments))
                         error = QStringLiteral("cannot define the library");
                 }
@@ -485,7 +485,7 @@ private:
     QOffscreenSurface m_offscreen;
     QObject m_poster;
     Live *m_live = nullptr; // on the map's thread only
-    std::atomic<mbrt::QtQuickSurface *> m_surface{nullptr};
+    std::atomic<ewgl::QtQuickSurface *> m_surface{nullptr};
     std::atomic<QObject *> m_sink{nullptr};
 };
 
@@ -493,12 +493,12 @@ MapboxGLMap::MapboxGLMap(QQuickItem *parent) : QQuickItem(parent)
 {
     initResources();
     startupMark("item");
-    m_sceneClock = std::make_shared<mbrt::SceneClock>();
+    m_sceneClock = std::make_shared<ewgl::SceneClock>();
     // Before the map's thread and the workers start.  An application that
     // wants it to cover its own threads as well calls it first thing.
-    mbrt::tuneAllocator();
+    ewgl::tuneAllocator();
     setFlag(ItemHasContents);
-    m_icuData = qEnvironmentVariable("MBRT_ICU_DATA", QStringLiteral(MBRT_DEFAULT_ICU_DATA));
+    m_icuData = qEnvironmentVariable("EWGL_ICU_DATA", QStringLiteral(EWGL_DEFAULT_ICU_DATA));
 }
 
 MapboxGLMap::~MapboxGLMap()
@@ -952,7 +952,7 @@ void MapboxGLMap::watchWindow(QQuickWindow *window)
     m_windowConnections << connect(window, &QQuickWindow::afterAnimating, this, [this, window] {
         if (const QScreen *screen = window->screen(); screen && screen->refreshRate() > 0)
             m_sceneClock->periodNs = qint64(1e9 / screen->refreshRate());
-        mbrt::QtQuickSurface *surface = d ? d->surface() : nullptr;
+        ewgl::QtQuickSurface *surface = d ? d->surface() : nullptr;
         if (surface && surface->claimFrame())
             d->post([surface] { surface->runFrame(); });
     });
@@ -963,10 +963,10 @@ void MapboxGLMap::watchWindow(QQuickWindow *window)
         ++clock->frames;
     }, Qt::DirectConnection);
     m_windowConnections << connect(window, &QWindow::visibilityChanged, this, &MapboxGLMap::updateSceneVisible);
-    if (qEnvironmentVariableIsSet("MBRT_FRAME_TRACE")) {
+    if (qEnvironmentVariableIsSet("EWGL_FRAME_TRACE")) {
         const auto trace = [this](const char *what) {
             return [this, what] {
-                if (mbrt::QtQuickSurface *surface = d ? d->surface() : nullptr)
+                if (ewgl::QtQuickSurface *surface = d ? d->surface() : nullptr)
                     surface->traceScene(what);
             };
         };
@@ -974,7 +974,7 @@ void MapboxGLMap::watchWindow(QQuickWindow *window)
         m_windowConnections << connect(window, &QQuickWindow::afterRendering, this, trace("rendered"), Qt::DirectConnection);
         m_windowConnections << connect(window, &QQuickWindow::frameSwapped, this, trace("swapped"), Qt::DirectConnection);
     }
-    if (qEnvironmentVariableIsSet("MBGL_LOG")) {
+    if (qEnvironmentVariableIsSet("EWGL_LOG")) {
         const auto raise = [](std::atomic<int> &worst, qint64 us) {
             if (us < 2000000 && us > worst)
                 worst = int(us);
@@ -1068,7 +1068,7 @@ void MapboxGLMap::start()
 
     Setup setup;
     const auto library = read(QQmlFile::urlToLocalFileOrQrc(m_library));
-    const auto driver = read(QStringLiteral(":/mbrt/quick/mapdriver.js"));
+    const auto driver = read(QStringLiteral(":/ewgl/quick/mapdriver.js"));
     if (!library || !driver) {
         fail(QStringLiteral("cannot read %1").arg(library ? QStringLiteral("the map driver") : m_library.toString()));
         return;
@@ -1090,15 +1090,15 @@ void MapboxGLMap::start()
     setup.sceneClock = m_sceneClock;
     setup.devicePixelRatio = window()->effectiveDevicePixelRatio();
     setup.options.engine.icuDataFile = m_icuData.toStdString();
-    // For measurements: MBGL_PROFILE_DIR is a directory that gets a V8 CPU
+    // For measurements: EWGL_PROFILE_DIR is a directory that gets a V8 CPU
     // profile of the page and of each of its workers when the map ends, and
-    // MBGL_LOG prints the runtime's own log (frame times, the heap at the end).
-    // MBGL_V8_FLAGS are flags for V8, as in "--perf-basic-prof".
-    setup.options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
-    setup.options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
-    mbrt::qtSystemEnvironment(setup.options.environment);
-    setup.options.profileDirectory = qEnvironmentVariable("MBGL_PROFILE_DIR").toStdString();
-    setup.options.measureWebGL = qEnvironmentVariableIsSet("MBGL_LOG");
+    // EWGL_LOG prints the runtime's own log (frame times, the heap at the end).
+    // EWGL_V8_FLAGS are flags for V8, as in "--perf-basic-prof".
+    setup.options.engine.flags = qEnvironmentVariable("EWGL_V8_FLAGS").toStdString();
+    setup.options.engine.codeCacheDirectory = ewgl::qtCodeCacheDirectory();
+    ewgl::qtSystemEnvironment(setup.options.environment);
+    setup.options.profileDirectory = qEnvironmentVariable("EWGL_PROFILE_DIR").toStdString();
+    setup.options.measureWebGL = qEnvironmentVariableIsSet("EWGL_LOG");
     setup.options.environment.url = m_pageUrl.toString().toStdString();
     setup.maximumFrameRate = frameRate();
     setup.overlayArea = m_overlayArea;
@@ -1137,8 +1137,8 @@ void MapboxGLMap::stop()
 QSGNode *MapboxGLMap::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
 {
     auto *node = static_cast<FrameNode *>(old);
-    mbrt::QtQuickSurface *surface = d ? d->surface() : nullptr;
-    const mbrt::QtQuickSurface::Frame frame = surface ? surface->take() : mbrt::QtQuickSurface::Frame();
+    ewgl::QtQuickSurface *surface = d ? d->surface() : nullptr;
+    const ewgl::QtQuickSurface::Frame frame = surface ? surface->take() : ewgl::QtQuickSurface::Frame();
     if (!frame.texture) {
         delete node;
         return nullptr;

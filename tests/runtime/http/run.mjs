@@ -1,5 +1,5 @@
-// Starts a local HTTP server, runs mbgl-run against it and exits with its code.
-// Usage: node run.mjs MBGL_RUN [mbgl-run arguments...]
+// Starts a local HTTP server, runs ewgl-run against it and exits with its code.
+// Usage: node run.mjs EWGL_RUN [ewgl-run arguments...]
 // The server's base URL is passed to the scripts as __runner.args and is the page URL.
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';

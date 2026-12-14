@@ -10,7 +10,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -260,4 +260,4 @@ bool QtInput::eventFilter(QObject *watched, QEvent *event)
     }
 }
 
-} // namespace mbrt
+} // namespace ewgl

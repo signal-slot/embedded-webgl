@@ -4,7 +4,7 @@
 
 #include "host.h"
 
-namespace mbrt::input {
+namespace ewgl::input {
 
 namespace {
 
@@ -94,4 +94,4 @@ void setVisible(Host &host, bool visible)
     call(host, "visible", args);
 }
 
-} // namespace mbrt::input
+} // namespace ewgl::input

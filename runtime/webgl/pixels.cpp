@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace mbrt::pixels {
+namespace ewgl::pixels {
 
 namespace {
 
@@ -128,4 +128,4 @@ std::vector<uint8_t> reduceChannels(const uint8_t *rgba, size_t pixelCount, uint
     return out;
 }
 
-} // namespace mbrt::pixels
+} // namespace ewgl::pixels

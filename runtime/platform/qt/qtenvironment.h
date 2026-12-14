@@ -10,7 +10,7 @@
 #include <QStringList>
 #include <QThread>
 
-namespace mbrt {
+namespace ewgl {
 
 inline void qtSystemEnvironment(Environment &environment)
 {
@@ -34,4 +34,4 @@ inline void qtSystemEnvironment(Environment &environment)
     environment.hardwareConcurrency = std::max(1, QThread::idealThreadCount());
 }
 
-} // namespace mbrt
+} // namespace ewgl

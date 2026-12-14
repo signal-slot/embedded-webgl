@@ -13,7 +13,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -294,4 +294,4 @@ void installWorkers(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

@@ -1,7 +1,7 @@
-// mbgl-quick: a Qt Quick window with a MapboxGLMap and a driving demo
+// ewgl-quick-demo: a Qt Quick window with a MapboxGLMap and a driving demo
 // (NaviDemo.qml), to try the item.
 //
-//   mbgl-quick [--grab FILE.png] [--drive]
+//   ewgl-quick-demo [--grab FILE.png] [--drive]
 //
 // --grab saves the window as the scene graph rendered it, five seconds after
 // the map has loaded, and ends the run (exit code 1 when nothing was saved).
@@ -20,10 +20,10 @@ int main(int argc, char **argv)
 {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QGuiApplication app(argc, argv);
-    // With MBGL_LOG set the item says when it reached the steps of its start; these two come before.
+    // With EWGL_LOG set the item says when it reached the steps of its start; these two come before.
     const auto mark = [](const char *what) {
-        if (qEnvironmentVariableIsSet("MBGL_LOG"))
-            qInfo("mbgl-quick: startup %s at %lld", what, static_cast<long long>(QDateTime::currentMSecsSinceEpoch()));
+        if (qEnvironmentVariableIsSet("EWGL_LOG"))
+            qInfo("ewgl-quick-demo: startup %s at %lld", what, static_cast<long long>(QDateTime::currentMSecsSinceEpoch()));
     };
     mark("application");
     const QStringList args = app.arguments();

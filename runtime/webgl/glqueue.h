@@ -29,7 +29,7 @@
 #include <thread>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 class GlQueue {
 public:
@@ -43,7 +43,7 @@ public:
     static void makeCurrent(GlQueue *queue);
     static GlQueue *current();
     // A function that queues the OpenGL ES function `name` ("glDrawArrays"),
-    // or null for one the runtime does not use.  Also "mbrtQueueFailed", a
+    // or null for one the runtime does not use.  Also "ewglQueueFailed", a
     // bool() that says whether failed() is true for the current queue.
     static void *function(const char *name);
 
@@ -61,7 +61,7 @@ public:
     // Runs `task` on the GL thread after everything queued so far, and returns at once.
     void post(std::function<void()> task, const char *what = "task");
     // The same, and waits for it.  On the GL thread itself it runs at once.
-    // `what` names the wait for the statistics (MBRT_GLQUEUE_STATS).
+    // `what` names the wait for the statistics (EWGL_GLQUEUE_STATS).
     void run(const std::function<void()> &task, const char *what = "task");
     // Hands what is queued to the GL thread.  When the GL thread is that far
     // behind (several batches), waits until it has started on one: the
@@ -128,10 +128,10 @@ private:
     std::function<bool()> m_poll;
     bool m_stop = false;
     uint64_t m_runsQueued = 0, m_runsDone = 0; // run(): queued by the calling thread, finished by the GL thread
-    // With MBRT_GLQUEUE_STATS: the waits of run() of the last second, by
+    // With EWGL_GLQUEUE_STATS: the waits of run() of the last second, by
     // what waited (count, ms), written to stderr once a second.
     bool m_stats = false;
-    bool m_errors = false; // MBRT_GLQUEUE_ERRORS: ask the driver for an error after every call
+    bool m_errors = false; // EWGL_GLQUEUE_ERRORS: ask the driver for an error after every call
     std::map<std::string, std::pair<int, double>> m_waits;
     std::chrono::steady_clock::time_point m_statsSince;
     // The GL thread's side of the statistics; the GL thread only.
@@ -142,4 +142,4 @@ private:
     std::thread m_thread;
 };
 
-} // namespace mbrt
+} // namespace ewgl

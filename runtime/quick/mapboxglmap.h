@@ -41,7 +41,7 @@
 
 #include <memory>
 
-namespace mbrt {
+namespace ewgl {
 struct SceneClock;
 }
 
@@ -224,10 +224,10 @@ private:
     // that reached the scene, the longest time between two, and how many came
     // more than half a frame late.  Read and reset with every `stats`.
     QElapsedTimer m_shownTimer;
-    std::shared_ptr<mbrt::SceneClock> m_sceneClock;
+    std::shared_ptr<ewgl::SceneClock> m_sceneClock;
     unsigned m_shownTexture = 0;
     std::atomic<int> m_shownFrames{0}, m_shownLate{0}, m_shownWorstUs{0};
-    // With MBGL_LOG, where a frame that did not reach the scene was held up:
+    // With EWGL_LOG, where a frame that did not reach the scene was held up:
     // the longest the GUI thread did not return to its loop, the longest
     // rendering of the scene, and the longest time between two swaps.
     QElapsedTimer m_guiTimer, m_renderTimer, m_swapTimer;

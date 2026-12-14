@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 class Host;
 
@@ -59,4 +59,4 @@ void toggleAttribution(Host &host);
 
 } // namespace overlay
 
-} // namespace mbrt
+} // namespace ewgl

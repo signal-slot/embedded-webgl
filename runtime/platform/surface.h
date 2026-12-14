@@ -9,7 +9,7 @@
 
 #include <functional>
 
-namespace mbrt {
+namespace ewgl {
 
 class Surface {
 public:
@@ -52,4 +52,4 @@ public:
     virtual void requestFrame(std::function<void()> callback) = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

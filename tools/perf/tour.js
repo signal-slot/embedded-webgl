@@ -1,6 +1,6 @@
 // A fixed tour of a Mapbox style, for measuring: the same camera moves every
 // run, each announced with __runner.mark() so that the frames recorded by
-// `mbgl-run --frame-csv` can be told apart.  tools/perf/run.sh runs it;
+// `ewgl-run --frame-csv` can be told apart.  tools/perf/run.sh runs it;
 // tools/perf/frames.py reads the result.
 //
 // Environment: MAPBOX_ACCESS_TOKEN; MAPBOX_STYLE (default Streets v12);

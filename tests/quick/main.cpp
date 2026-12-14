@@ -1,7 +1,7 @@
-// mbrt-quick-check: what MapboxGLMap does in a Qt Quick scene, checked on the
+// ewgl-quick-check: what MapboxGLMap does in a Qt Quick scene, checked on the
 // pixels of the window and on the values the item returns.
 //
-//   MAPBOX_ACCESS_TOKEN=... mbrt-quick-check
+//   MAPBOX_ACCESS_TOKEN=... ewgl-quick-check
 //
 // Two maps in one window; filters, queries of drawn features, any method and
 // event of the map from QML (call, invoke, on), images, another
@@ -14,7 +14,7 @@
 //
 // Prints one line per check and ends with the number of failed ones.
 //
-//   MAPBOX_ACCESS_TOKEN=... mbrt-quick-check life [CYCLES] [--own-context]
+//   MAPBOX_ACCESS_TOKEN=... ewgl-quick-check life [CYCLES] [--own-context]
 //
 // The life of the items instead: three maps at once, an item and the window
 // hidden and shown, maps made and destroyed while others run (CYCLES times,
@@ -25,7 +25,7 @@
 // --own-context leaves Qt::AA_ShareOpenGLContexts unset: the maps share
 // their textures with the context of the window's scene graph.
 //
-//   mbrt-quick-check --maplibre DIR [life [CYCLES]]
+//   ewgl-quick-check --maplibre DIR [life [CYCLES]]
 //
 // --module, with either: the ES module build of the library (dist/esm of
 // Mapbox GL JS, maplibre-gl.mjs) instead of the single file.
@@ -123,7 +123,7 @@ import QtPositioning
 import MapboxGL 1.0
 
 Window {
-    width: 800; height: 300; visible: true; color: "black"; title: "mbrt-quick-check"
+    width: 800; height: 300; visible: true; color: "black"; title: "ewgl-quick-check"
     MapboxGLMap {
         objectName: "a"; width: 400; height: 300
         library: mapLibrary; styleSheet: mapStyleSheet; accessToken: mapAccessToken
@@ -218,7 +218,7 @@ import QtQuick
 import QtQuick.Window
 
 Window {
-    width: 900; height: 300; visible: true; color: "black"; title: "mbrt-quick-check life"
+    width: 900; height: 300; visible: true; color: "black"; title: "ewgl-quick-check life"
     Item { objectName: "box"; anchors.fill: parent }
 }
 )";
@@ -277,7 +277,7 @@ int life(QGuiApplication &app, int cycles)
             engine.rootContext());
         auto *map = qobject_cast<MapboxGLMap *>(object);
         if (!map) {
-            std::fprintf(stderr, "mbrt-quick-check: %s\n", qPrintable(component.errorString()));
+            std::fprintf(stderr, "ewgl-quick-check: %s\n", qPrintable(component.errorString()));
             std::exit(2);
         }
         QObject::connect(map, &MapboxGLMap::errorOccurred, &app, [&errors](const QString &message) { errors.append(mapenv::redacted(message)); });
@@ -444,7 +444,7 @@ int main(int argc, char **argv)
         arguments.remove(at, 2);
     }
     if (maplibre.isEmpty() && !qEnvironmentVariableIsSet("MAPBOX_ACCESS_TOKEN")) {
-        std::fprintf(stderr, "mbrt-quick-check: MAPBOX_ACCESS_TOKEN is not set\n");
+        std::fprintf(stderr, "ewgl-quick-check: MAPBOX_ACCESS_TOKEN is not set\n");
         return 2;
     }
     qmlRegisterType<MapboxGLMap>("MapboxGL", 1, 0, "MapboxGLMap");

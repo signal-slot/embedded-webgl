@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(qt-mapbox-gl-js LANGUAGES CXX)
+project(embedded-webgl LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,7 +63,7 @@ add_custom_command(
     DEPENDS ${webapi_scripts} cmake/embed-scripts.cmake
     VERBATIM)
 
-add_library(mbrt STATIC
+add_library(ewgl STATIC
     ${embedded_scripts}
     runtime/host.cpp
     runtime/platform/allocator.cpp
@@ -88,78 +88,78 @@ add_library(mbrt STATIC
 )
 # V8 is built without RTTI; these files use V8 classes directly.
 set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
-target_include_directories(mbrt PUBLIC runtime)
-target_compile_options(mbrt PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+target_include_directories(ewgl PUBLIC runtime)
+target_compile_options(ewgl PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
-target_include_directories(mbrt SYSTEM PRIVATE "${V8_ROOT}/include")
+target_include_directories(ewgl SYSTEM PRIVATE "${V8_ROOT}/include")
 # With the headers of V8's own ICU the engine maps the ICU data instead of
 # letting V8 read all of it (runtime/engine/v8/engine_v8.cpp).
 set(v8_icu_headers "${V8_ROOT}/third_party/icu/source/common")
 if(EXISTS "${v8_icu_headers}/unicode/udata.h")
-    set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY COMPILE_DEFINITIONS MBRT_ICU_HEADERS)
+    set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY COMPILE_DEFINITIONS EWGL_ICU_HEADERS)
     set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${v8_icu_headers}")
 endif()
 
 # The Qt implementation of the platform interfaces.
-add_library(mbrt-qt STATIC
+add_library(ewgl-qt STATIC
     runtime/platform/qt/qteventloop.cpp
     runtime/platform/qt/qthttpclient.cpp
     runtime/platform/qt/qtthreadfactory.cpp
 )
-target_compile_options(mbrt-qt PRIVATE -Wall -Wextra)
-target_link_libraries(mbrt-qt PUBLIC mbrt Qt6::Core Qt6::Network)
+target_compile_options(ewgl-qt PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
-add_library(mbrt-qt-gui STATIC
+add_library(ewgl-qt-gui STATIC
     runtime/platform/qt/qtglsurface.cpp
     runtime/platform/qt/qtgraphics.cpp
     runtime/platform/qt/qtinput.cpp
     runtime/platform/qt/qtmapoverlay.cpp
 )
-target_compile_options(mbrt-qt-gui PRIVATE -Wall -Wextra)
-target_link_libraries(mbrt-qt-gui PUBLIC mbrt-qt Qt6::Gui PRIVATE Qt6::OpenGL Qt6::Svg)
+target_compile_options(ewgl-qt-gui PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-qt-gui PUBLIC ewgl-qt Qt6::Gui PRIVATE Qt6::OpenGL Qt6::Svg)
 
 # Qt Quick: the item that shows a map in a scene (SoW 6).
 find_package(Qt6 QUIET COMPONENTS Quick)
 if(Qt6Quick_FOUND)
     find_package(Qt6 REQUIRED COMPONENTS Positioning)
-    add_library(mbrt-quick STATIC
+    add_library(ewgl-quick STATIC
         runtime/quick/mapboxglmap.cpp
         runtime/quick/mapboxglmap.h
         runtime/quick/qtquicksurface.cpp
     )
-    # The page behind the item; the item calls Q_INIT_RESOURCE(mbrt_quick).
-    qt_add_resources(mbrt-quick "mbrt_quick" PREFIX "/mbrt/quick" BASE runtime/quick FILES runtime/quick/mapdriver.js)
-    target_compile_options(mbrt-quick PRIVATE -Wall -Wextra)
-    target_compile_definitions(mbrt-quick PRIVATE MBRT_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-    target_link_libraries(mbrt-quick PUBLIC mbrt-qt-gui Qt6::Quick Qt6::Positioning PRIVATE Qt6::OpenGL)
+    # The page behind the item; the item calls Q_INIT_RESOURCE(ewgl_quick).
+    qt_add_resources(ewgl-quick "ewgl_quick" PREFIX "/ewgl/quick" BASE runtime/quick FILES runtime/quick/mapdriver.js)
+    target_compile_options(ewgl-quick PRIVATE -Wall -Wextra)
+    target_compile_definitions(ewgl-quick PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+    target_link_libraries(ewgl-quick PUBLIC ewgl-qt-gui Qt6::Quick Qt6::Positioning PRIVATE Qt6::OpenGL)
 endif()
 
-if(TARGET mbrt-quick)
+if(TARGET ewgl-quick)
     # A plain Qt Quick window with the item and a driving demo.
     # add_executable, not qt_add_executable: the latter scans the whole source
     # tree for QML imports, third_party included.
-    add_executable(mbgl-quick examples/quick/main.cpp)
-    target_compile_definitions(mbgl-quick PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
-    qt_add_resources(mbgl-quick "quick" PREFIX "/quick" BASE examples/quick FILES examples/quick/main.qml)
-    qt_add_resources(mbgl-quick "quick-common" PREFIX "/mapcommon" BASE examples/quick
+    add_executable(ewgl-quick-demo examples/quick/main.cpp)
+    target_compile_definitions(ewgl-quick-demo PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
+    qt_add_resources(ewgl-quick-demo "quick" PREFIX "/quick" BASE examples/quick FILES examples/quick/main.qml)
+    qt_add_resources(ewgl-quick-demo "quick-common" PREFIX "/mapcommon" BASE examples/quick
         FILES examples/quick/NaviDemo.qml examples/quick/DemoStyle.js examples/quick/RoundDisplay.qml)
-    target_link_libraries(mbgl-quick PRIVATE mbrt-quick v8)
+    target_link_libraries(ewgl-quick-demo PRIVATE ewgl-quick v8)
 endif()
 
 # What the item does in a scene, checked on the window.  It needs an access
 # token and loads two maps on its account, so it is not a ctest test.
 find_package(Qt6 QUIET COMPONENTS Test)
-if(TARGET mbrt-quick AND Qt6Test_FOUND)
-    add_executable(mbrt-quick-check tests/quick/main.cpp)
-    target_compile_options(mbrt-quick-check PRIVATE -Wall -Wextra)
-    target_compile_definitions(mbrt-quick-check PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
-    target_link_libraries(mbrt-quick-check PRIVATE mbrt-quick v8 Qt6::Test)
+if(TARGET ewgl-quick AND Qt6Test_FOUND)
+    add_executable(ewgl-quick-check tests/quick/main.cpp)
+    target_compile_options(ewgl-quick-check PRIVATE -Wall -Wextra)
+    target_compile_definitions(ewgl-quick-check PRIVATE MAPBOX_GL_JS_DEFAULT_DIR="${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
+    target_link_libraries(ewgl-quick-check PRIVATE ewgl-quick v8 Qt6::Test)
 endif()
 
-add_executable(mbgl-run examples/run/main.cpp)
-target_compile_definitions(mbgl-run PRIVATE MBRT_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-target_link_libraries(mbgl-run PRIVATE mbrt-qt-gui v8)
+add_executable(ewgl-run examples/run/main.cpp)
+target_compile_definitions(ewgl-run PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui v8)
 
 # The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
@@ -184,76 +184,76 @@ foreach(test ${runtime_tests})
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/${name}/map.json)
         set(import_map --import-map ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/${name}/map.json)
     endif()
-    add_test(NAME runtime.${name} COMMAND mbgl-run --wait ${import_map} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
+    add_test(NAME runtime.${name} COMMAND ewgl-run --wait ${import_map} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
 endforeach()
 # Tests of the global scope of a worker.
 file(GLOB worker_tests CONFIGURE_DEPENDS tests/runtime/worker/*.js)
 foreach(test ${worker_tests})
     get_filename_component(name ${test} NAME_WE)
-    add_test(NAME worker.${name} COMMAND mbgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
+    add_test(NAME worker.${name} COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
 endforeach()
-add_test(NAME worker.errors COMMAND mbgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
+add_test(NAME worker.errors COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 # Tests of Canvas 2D and images, in a window and in a worker.
 file(GLOB canvas_tests CONFIGURE_DEPENDS tests/runtime/canvas/*.js)
 foreach(test ${canvas_tests})
     get_filename_component(name ${test} NAME_WE)
     set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
-    add_test(NAME canvas.${name} COMMAND mbgl-run --wait --timeout 60000 ${files})
-    add_test(NAME canvas.worker.${name} COMMAND mbgl-run --worker --wait --timeout 60000 ${files})
+    add_test(NAME canvas.${name} COMMAND ewgl-run --wait --timeout 60000 ${files})
+    add_test(NAME canvas.worker.${name} COMMAND ewgl-run --worker --wait --timeout 60000 ${files})
 endforeach()
-# Tests of WebGL on a real OpenGL ES context.  They need a display; without one mbgl-run exits with 77.
+# Tests of WebGL on a real OpenGL ES context.  They need a display; without one ewgl-run exits with 77.
 file(GLOB webgl_tests CONFIGURE_DEPENDS tests/runtime/webgl/*.js)
 foreach(test ${webgl_tests})
     get_filename_component(name ${test} NAME_WE)
-    add_test(NAME webgl.${name} COMMAND mbgl-run --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/webgl-${name}.png
+    add_test(NAME webgl.${name} COMMAND ewgl-run --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
-# Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then mbgl-run.
+# Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
 if(NODE)
-    add_test(NAME http.fetch COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+    add_test(NAME http.fetch COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/fetch.js)
-    add_test(NAME http.cache COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+    add_test(NAME http.cache COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/cache.js)
-    add_test(NAME http.modules COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+    add_test(NAME http.modules COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/modules.js)
 endif()
 set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
 if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
     foreach(bundle mapbox-gl mapbox-gl-csp mapbox-gl-csp-worker mapbox-gl-dev)
-        add_test(NAME bundle.${bundle} COMMAND mbgl-run ${MAPBOX_GL_JS}/${bundle}.js)
+        add_test(NAME bundle.${bundle} COMMAND ewgl-run ${MAPBOX_GL_JS}/${bundle}.js)
     endforeach()
     # Tests that run the unmodified bundle.
     set(lib ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib)
     file(GLOB mapbox_tests CONFIGURE_DEPENDS tests/runtime/mapbox/*.js)
     foreach(test ${mapbox_tests})
         get_filename_component(name ${test} NAME_WE)
-        add_test(NAME mapbox.${name} COMMAND mbgl-run --wait --timeout 60000 ${lib}/harness.js ${lib}/null-gl.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
+        add_test(NAME mapbox.${name} COMMAND ewgl-run --wait --timeout 60000 ${lib}/harness.js ${lib}/null-gl.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
     endforeach()
     # The bundle drawing on a real OpenGL ES context.
     file(GLOB render_tests CONFIGURE_DEPENDS tests/runtime/render/*.js)
     foreach(test ${render_tests})
         get_filename_component(name ${test} NAME_WE)
-        add_test(NAME render.${name} COMMAND mbgl-run --wait --timeout 60000 --gl 256x256 ${lib}/harness.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
+        add_test(NAME render.${name} COMMAND ewgl-run --wait --timeout 60000 --gl 256x256 ${lib}/harness.js ${MAPBOX_GL_JS}/mapbox-gl.js ${test})
         set_tests_properties(render.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
-    add_test(NAME worker.bundle COMMAND mbgl-run --worker ${MAPBOX_GL_JS}/mapbox-gl-csp-worker.js)
+    add_test(NAME worker.bundle COMMAND ewgl-run --worker ${MAPBOX_GL_JS}/mapbox-gl-csp-worker.js)
     if(NODE)
-        add_test(NAME http.style-url COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 60000
+        add_test(NAME http.style-url COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 60000
             ${lib}/harness.js ${lib}/null-gl.js ${MAPBOX_GL_JS}/mapbox-gl.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/style-url.js)
     endif()
-    add_test(NAME bundle.version COMMAND mbgl-run ${MAPBOX_GL_JS}/mapbox-gl.js -e "mapboxgl.version")
+    add_test(NAME bundle.version COMMAND ewgl-run ${MAPBOX_GL_JS}/mapbox-gl.js -e "mapboxgl.version")
     set_tests_properties(bundle.version PROPERTIES PASS_REGULAR_EXPRESSION "^3\\.35\\.0")
     # The ES module build of the same release: several files that import each
     # other, parts that are loaded when a style needs them, a module worker.
     if(EXISTS "${MAPBOX_GL_JS}/esm/mapbox-gl.js")
         set(module --import mapboxglModule=${MAPBOX_GL_JS}/esm/mapbox-gl.js ${lib}/mapbox-module.js)
-        add_test(NAME module.version COMMAND mbgl-run ${module} -e "mapboxgl.version")
+        add_test(NAME module.version COMMAND ewgl-run ${module} -e "mapboxgl.version")
         set_tests_properties(module.version PROPERTIES PASS_REGULAR_EXPRESSION "3\\.35\\.0")
         foreach(test ${render_tests})
             get_filename_component(name ${test} NAME_WE)
-            add_test(NAME module.render.${name} COMMAND mbgl-run --wait --timeout 60000 --gl 256x256 --css ${MAPBOX_GL_JS}/mapbox-gl.css ${lib}/harness.js ${module} ${test})
+            add_test(NAME module.render.${name} COMMAND ewgl-run --wait --timeout 60000 --gl 256x256 --css ${MAPBOX_GL_JS}/mapbox-gl.css ${lib}/harness.js ${module} ${test})
             set_tests_properties(module.render.${name} PROPERTIES SKIP_RETURN_CODE 77)
         endforeach()
     endif()
@@ -266,10 +266,10 @@ set(THREE_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/three/npm")
 if(EXISTS "${THREE_JS}/build/three.module.js")
     set(three ${CMAKE_CURRENT_LIST_DIR}/tests/three)
     # The library as a global, from a classic script.
-    add_test(NAME three.scene COMMAND mbgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+    add_test(NAME three.scene COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-scene.png ${three}/scene.js)
     # The library and its addons by their bare names, through the import map.
-    add_test(NAME three.addons COMMAND mbgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
+    add_test(NAME three.addons COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
     set_tests_properties(three.scene three.addons PROPERTIES SKIP_RETURN_CODE 77)
 endif()
@@ -277,14 +277,14 @@ endif()
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).
 set(MAPLIBRE_GL_JS_6 "${CMAKE_CURRENT_LIST_DIR}/third_party/maplibre-gl-js/npm6/dist")
 if(EXISTS "${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs")
-    add_test(NAME module.maplibre-version COMMAND mbgl-run --import maplibregl=${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs -e "maplibregl.getVersion()")
+    add_test(NAME module.maplibre-version COMMAND ewgl-run --import maplibregl=${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs -e "maplibregl.getVersion()")
     set_tests_properties(module.maplibre-version PROPERTIES PASS_REGULAR_EXPRESSION "6\\.")
     if(NODE)
         file(GLOB maplibre_tests CONFIGURE_DEPENDS tests/runtime/maplibre/*.js)
         foreach(test ${maplibre_tests})
             get_filename_component(name ${test} NAME_WE)
             # From a file it has to be told where its worker is.
-            add_test(NAME module.maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 120000
+            add_test(NAME module.maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 120000
                 --gl 512x384 ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js --import maplibregl=${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs
                 ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/maplibre-module.js ${test})
             set_tests_properties(module.maplibre.${name} PROPERTIES SKIP_RETURN_CODE 77)
@@ -296,17 +296,17 @@ endif()
 set(MAPLIBRE_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/maplibre-gl-js/npm/dist")
 if(EXISTS "${MAPLIBRE_GL_JS}/maplibre-gl.js")
     foreach(bundle maplibre-gl maplibre-gl-csp maplibre-gl-dev)
-        add_test(NAME bundle.${bundle} COMMAND mbgl-run ${MAPLIBRE_GL_JS}/${bundle}.js)
+        add_test(NAME bundle.${bundle} COMMAND ewgl-run ${MAPLIBRE_GL_JS}/${bundle}.js)
     endforeach()
-    add_test(NAME worker.maplibre-bundle COMMAND mbgl-run --worker ${MAPLIBRE_GL_JS}/maplibre-gl-csp-worker.js)
-    add_test(NAME bundle.maplibre-version COMMAND mbgl-run ${MAPLIBRE_GL_JS}/maplibre-gl.js -e "maplibregl.getVersion()")
+    add_test(NAME worker.maplibre-bundle COMMAND ewgl-run --worker ${MAPLIBRE_GL_JS}/maplibre-gl-csp-worker.js)
+    add_test(NAME bundle.maplibre-version COMMAND ewgl-run ${MAPLIBRE_GL_JS}/maplibre-gl.js -e "maplibregl.getVersion()")
     set_tests_properties(bundle.maplibre-version PROPERTIES PASS_REGULAR_EXPRESSION "^5\\.")
     # The bundle drawing on a real OpenGL ES context, with tiles from a local server.
     if(NODE)
         file(GLOB maplibre_tests CONFIGURE_DEPENDS tests/runtime/maplibre/*.js)
         foreach(test ${maplibre_tests})
             get_filename_component(name ${test} NAME_WE)
-            add_test(NAME maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:mbgl-run> --wait --timeout 120000
+            add_test(NAME maplibre.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 120000
                 --gl 512x384 ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${MAPLIBRE_GL_JS}/maplibre-gl.js ${test})
             set_tests_properties(maplibre.${name} PROPERTIES SKIP_RETURN_CODE 77)
         endforeach()
@@ -316,8 +316,8 @@ endif()
 # The tests keep nothing between runs and share nothing with each other or
 # with the user's maps: no compiled scripts and no HTTP responses on disk.
 get_property(all_tests DIRECTORY PROPERTY TESTS)
-set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "MBRT_CODE_CACHE=off;MBRT_HTTP_CACHE=off")
+set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off")
 # But for the test of the store itself, where a response may be kept for four seconds.
 if(TEST http.cache)
-    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "MBRT_CODE_CACHE=off;MBRT_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;MBRT_HTTP_CACHE_DAYS=0.0000463")
+    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463")
 endif()

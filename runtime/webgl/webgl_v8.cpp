@@ -1,7 +1,7 @@
 // WebGL 2 on OpenGL ES 3.0, bound to V8 directly.
 //
 // The functions here are called thousands of times per frame, so they read
-// their arguments from V8 without going through mbrt::Value
+// their arguments from V8 without going through ewgl::Value
 // (docs/architecture.md, 4.1 and 4.3).
 //
 // What this layer adds to forwarding the calls:
@@ -40,7 +40,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -3034,4 +3034,4 @@ void installWebGL(Host &host)
     host.internal().set("webgl", v8access::wrap(engine, webgl));
 }
 
-} // namespace mbrt
+} // namespace ewgl

@@ -7,12 +7,12 @@
 #include <malloc.h>
 #endif
 
-namespace mbrt {
+namespace ewgl {
 
 void tuneAllocator()
 {
 #ifdef __GLIBC__
-    const char *choice = std::getenv("MBRT_ALLOCATOR");
+    const char *choice = std::getenv("EWGL_ALLOCATOR");
     if (choice && !std::strcmp(choice, "default"))
         return;
     // What the user set in the environment stays.
@@ -27,4 +27,4 @@ void tuneAllocator()
 #endif
 }
 
-} // namespace mbrt
+} // namespace ewgl

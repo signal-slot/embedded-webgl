@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -136,16 +136,16 @@ struct Choose {
             return reinterpret_cast<void *>(&Synced<M, P>::function);
     }
 };
-#define MBRT_CHOOSE(member, fn)                                                   \
+#define EWGL_CHOOSE(member, fn)                                                   \
     template <>                                                                   \
     struct Choose<&Gl::member> {                                                  \
         static void *get() { return reinterpret_cast<void *>(fn); }               \
     };
 // WebGL draws and points attributes only with buffers bound: the pointer is an offset.
-MBRT_CHOOSE(DrawElements, (&Deferred<&Gl::DrawElements, decltype(&Gl::DrawElements)>::function))
-MBRT_CHOOSE(DrawElementsInstanced, (&Deferred<&Gl::DrawElementsInstanced, decltype(&Gl::DrawElementsInstanced)>::function))
-MBRT_CHOOSE(VertexAttribPointer, (&Deferred<&Gl::VertexAttribPointer, decltype(&Gl::VertexAttribPointer)>::function))
-MBRT_CHOOSE(VertexAttribIPointer, (&Deferred<&Gl::VertexAttribIPointer, decltype(&Gl::VertexAttribIPointer)>::function))
+EWGL_CHOOSE(DrawElements, (&Deferred<&Gl::DrawElements, decltype(&Gl::DrawElements)>::function))
+EWGL_CHOOSE(DrawElementsInstanced, (&Deferred<&Gl::DrawElementsInstanced, decltype(&Gl::DrawElementsInstanced)>::function))
+EWGL_CHOOSE(VertexAttribPointer, (&Deferred<&Gl::VertexAttribPointer, decltype(&Gl::VertexAttribPointer)>::function))
+EWGL_CHOOSE(VertexAttribIPointer, (&Deferred<&Gl::VertexAttribIPointer, decltype(&Gl::VertexAttribIPointer)>::function))
 
 // --- calls that read data: the data is copied after the record
 
@@ -216,28 +216,28 @@ using Matrix2Bytes = MatrixBytes<2>;
 using Matrix3Bytes = MatrixBytes<3>;
 using Matrix4Bytes = MatrixBytes<4>;
 
-#define MBRT_COPY(member, index, bytes) \
-    MBRT_CHOOSE(member, (&CopyArgument<&Gl::member, index, bytes, decltype(&Gl::member)>::function))
-MBRT_COPY(Uniform1fv, 2, Vector1fBytes)
-MBRT_COPY(Uniform2fv, 2, Vector2fBytes)
-MBRT_COPY(Uniform3fv, 2, Vector3fBytes)
-MBRT_COPY(Uniform4fv, 2, Vector4fBytes)
-MBRT_COPY(Uniform1iv, 2, Vector1iBytes)
-MBRT_COPY(Uniform2iv, 2, Vector2iBytes)
-MBRT_COPY(Uniform3iv, 2, Vector3iBytes)
-MBRT_COPY(Uniform4iv, 2, Vector4iBytes)
-MBRT_COPY(UniformMatrix2fv, 3, Matrix2Bytes)
-MBRT_COPY(UniformMatrix3fv, 3, Matrix3Bytes)
-MBRT_COPY(UniformMatrix4fv, 3, Matrix4Bytes)
-MBRT_COPY(DeleteBuffers, 1, NamesBytes)
-MBRT_COPY(DeleteFramebuffers, 1, NamesBytes)
-MBRT_COPY(DeleteRenderbuffers, 1, NamesBytes)
-MBRT_COPY(DeleteTextures, 1, NamesBytes)
-MBRT_COPY(DeleteVertexArrays, 1, NamesBytes)
-MBRT_COPY(BufferSubData, 3, SubDataBytes)
-MBRT_COPY(DrawBuffers, 1, DrawBuffersBytes)
-MBRT_COPY(InvalidateFramebuffer, 2, InvalidateBytes)
-MBRT_COPY(BindAttribLocation, 2, StringBytes)
+#define EWGL_COPY(member, index, bytes) \
+    EWGL_CHOOSE(member, (&CopyArgument<&Gl::member, index, bytes, decltype(&Gl::member)>::function))
+EWGL_COPY(Uniform1fv, 2, Vector1fBytes)
+EWGL_COPY(Uniform2fv, 2, Vector2fBytes)
+EWGL_COPY(Uniform3fv, 2, Vector3fBytes)
+EWGL_COPY(Uniform4fv, 2, Vector4fBytes)
+EWGL_COPY(Uniform1iv, 2, Vector1iBytes)
+EWGL_COPY(Uniform2iv, 2, Vector2iBytes)
+EWGL_COPY(Uniform3iv, 2, Vector3iBytes)
+EWGL_COPY(Uniform4iv, 2, Vector4iBytes)
+EWGL_COPY(UniformMatrix2fv, 3, Matrix2Bytes)
+EWGL_COPY(UniformMatrix3fv, 3, Matrix3Bytes)
+EWGL_COPY(UniformMatrix4fv, 3, Matrix4Bytes)
+EWGL_COPY(DeleteBuffers, 1, NamesBytes)
+EWGL_COPY(DeleteFramebuffers, 1, NamesBytes)
+EWGL_COPY(DeleteRenderbuffers, 1, NamesBytes)
+EWGL_COPY(DeleteTextures, 1, NamesBytes)
+EWGL_COPY(DeleteVertexArrays, 1, NamesBytes)
+EWGL_COPY(BufferSubData, 3, SubDataBytes)
+EWGL_COPY(DrawBuffers, 1, DrawBuffersBytes)
+EWGL_COPY(InvalidateFramebuffer, 2, InvalidateBytes)
+EWGL_COPY(BindAttribLocation, 2, StringBytes)
 
 // bufferData: the size the runtime keeps for validation must be the size the
 // driver gave the buffer.  The GL thread checks; when the driver refused, it
@@ -277,7 +277,7 @@ void bufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
         memcpy(after(call), data, bytes);
     queue.written();
 }
-MBRT_CHOOSE(BufferData, &bufferData)
+EWGL_CHOOSE(BufferData, &bufferData)
 
 // Texture uploads from memory: the size follows from the unpack alignment,
 // the only unpack parameter WebGL lets the page set here.  With a pixel
@@ -315,10 +315,10 @@ struct Upload<M, Width, Height, Depth, Format, Type, Pixels, R (*Gl::*)(A...)> {
     }
 };
 //                                     width height depth format type pixels
-MBRT_CHOOSE(TexImage2D, (&Upload<&Gl::TexImage2D, 3, 4, 0, 6, 7, 8, decltype(&Gl::TexImage2D)>::function))
-MBRT_CHOOSE(TexSubImage2D, (&Upload<&Gl::TexSubImage2D, 4, 5, 0, 6, 7, 8, decltype(&Gl::TexSubImage2D)>::function))
-MBRT_CHOOSE(TexImage3D, (&Upload<&Gl::TexImage3D, 3, 4, 5, 7, 8, 9, decltype(&Gl::TexImage3D)>::function))
-MBRT_CHOOSE(TexSubImage3D, (&Upload<&Gl::TexSubImage3D, 5, 6, 7, 8, 9, 10, decltype(&Gl::TexSubImage3D)>::function))
+EWGL_CHOOSE(TexImage2D, (&Upload<&Gl::TexImage2D, 3, 4, 0, 6, 7, 8, decltype(&Gl::TexImage2D)>::function))
+EWGL_CHOOSE(TexSubImage2D, (&Upload<&Gl::TexSubImage2D, 4, 5, 0, 6, 7, 8, decltype(&Gl::TexSubImage2D)>::function))
+EWGL_CHOOSE(TexImage3D, (&Upload<&Gl::TexImage3D, 3, 4, 5, 7, 8, 9, decltype(&Gl::TexImage3D)>::function))
+EWGL_CHOOSE(TexSubImage3D, (&Upload<&Gl::TexSubImage3D, 5, 6, 7, 8, 9, 10, decltype(&Gl::TexSubImage3D)>::function))
 
 // The state the sizes of uploads depend on is followed here.
 void pixelStorei(GLenum name, GLint value)
@@ -327,14 +327,14 @@ void pixelStorei(GLenum name, GLint value)
         GlQueue::current()->unpackAlignment = value;
     Deferred<&Gl::PixelStorei, decltype(&Gl::PixelStorei)>::function(name, value);
 }
-MBRT_CHOOSE(PixelStorei, &pixelStorei)
+EWGL_CHOOSE(PixelStorei, &pixelStorei)
 void bindBuffer(GLenum target, GLuint buffer)
 {
     if (target == GL_PIXEL_UNPACK_BUFFER)
         GlQueue::current()->unpackBuffer = buffer;
     Deferred<&Gl::BindBuffer, decltype(&Gl::BindBuffer)>::function(target, buffer);
 }
-MBRT_CHOOSE(BindBuffer, &bindBuffer)
+EWGL_CHOOSE(BindBuffer, &bindBuffer)
 
 // Names are made ahead on the GL thread and handed out here.  The GL thread
 // makes more before they run out, so that a page that makes many objects
@@ -375,11 +375,11 @@ void generate(GLsizei n, GLuint *out)
         }, memberName<M>());
     }
 }
-MBRT_CHOOSE(GenBuffers, (&generate<0, &Gl::GenBuffers>))
-MBRT_CHOOSE(GenTextures, (&generate<1, &Gl::GenTextures>))
-MBRT_CHOOSE(GenFramebuffers, (&generate<2, &Gl::GenFramebuffers>))
-MBRT_CHOOSE(GenRenderbuffers, (&generate<3, &Gl::GenRenderbuffers>))
-MBRT_CHOOSE(GenVertexArrays, (&generate<4, &Gl::GenVertexArrays>))
+EWGL_CHOOSE(GenBuffers, (&generate<0, &Gl::GenBuffers>))
+EWGL_CHOOSE(GenTextures, (&generate<1, &Gl::GenTextures>))
+EWGL_CHOOSE(GenFramebuffers, (&generate<2, &Gl::GenFramebuffers>))
+EWGL_CHOOSE(GenRenderbuffers, (&generate<3, &Gl::GenRenderbuffers>))
+EWGL_CHOOSE(GenVertexArrays, (&generate<4, &Gl::GenVertexArrays>))
 
 // The errors the GL thread saw itself come first.
 GLenum getError()
@@ -393,14 +393,14 @@ GLenum getError()
     }, "GetError");
     return code;
 }
-MBRT_CHOOSE(GetError, &getError)
+EWGL_CHOOSE(GetError, &getError)
 
 void flushCall()
 {
     Deferred<&Gl::Flush, decltype(&Gl::Flush)>::function();
     GlQueue::current()->flush();
 }
-MBRT_CHOOSE(Flush, &flushCall)
+EWGL_CHOOSE(Flush, &flushCall)
 
 bool queueFailed()
 {
@@ -416,7 +416,7 @@ void queueResume()
 
 } // namespace
 
-GlQueue::GlQueue() : m_stats(getenv("MBRT_GLQUEUE_STATS")), m_errors(getenv("MBRT_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
+GlQueue::GlQueue() : m_stats(getenv("EWGL_GLQUEUE_STATS")), m_errors(getenv("EWGL_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
 
 GlQueue::~GlQueue()
 {
@@ -436,14 +436,14 @@ GlQueue *GlQueue::current() { return t_current; }
 
 void *GlQueue::function(const char *name)
 {
-    if (!strcmp(name, "mbrtQueueFailed"))
+    if (!strcmp(name, "ewglQueueFailed"))
         return reinterpret_cast<void *>(&queueFailed);
-    if (!strcmp(name, "mbrtQueueResume"))
+    if (!strcmp(name, "ewglQueueResume"))
         return reinterpret_cast<void *>(&queueResume);
 #define X(result, member, args)          \
     if (!strcmp(name, "gl" #member))     \
         return Choose<&Gl::member>::get();
-    MBRT_GL_FUNCTIONS(X)
+    EWGL_GL_FUNCTIONS(X)
 #undef X
     return nullptr;
 }
@@ -648,7 +648,7 @@ void GlQueue::execute(Batch &batch)
     }
 }
 
-// With MBRT_GLQUEUE_STATS, once a second on the GL thread: how long the GL
+// With EWGL_GLQUEUE_STATS, once a second on the GL thread: how long the GL
 // thread ran calls, and the calls that took a millisecond or more.
 void GlQueue::reportGlThread()
 {
@@ -719,4 +719,4 @@ void GlQueue::loop()
     }
 }
 
-} // namespace mbrt
+} // namespace ewgl

@@ -3,7 +3,7 @@
 
 #include "host.h"
 
-namespace mbrt {
+namespace ewgl {
 
 void installGlobalScope(Host &host)
 {
@@ -11,4 +11,4 @@ void installGlobalScope(Host &host)
     global.set("self", global);
 }
 
-} // namespace mbrt
+} // namespace ewgl

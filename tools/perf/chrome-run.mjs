@@ -1,4 +1,4 @@
-// Runs a script written for mbgl-run (tools/perf/features.js) in Chrome, as
+// Runs a script written for ewgl-run (tools/perf/features.js) in Chrome, as
 // the reference: the page gets the `__runner` the script uses (args, env,
 // screenshot, quit).  Playwright comes from tools/gl-capture (npm install
 // there); CHROME names the browser (default google-chrome-stable).

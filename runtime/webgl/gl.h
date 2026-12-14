@@ -6,10 +6,10 @@
 
 #include <GLES3/gl3.h>
 
-namespace mbrt {
+namespace ewgl {
 
 // clang-format off
-#define MBRT_GL_FUNCTIONS(X) \
+#define EWGL_GL_FUNCTIONS(X) \
     X(void, ActiveTexture, (GLenum)) \
     X(void, AttachShader, (GLuint, GLuint)) \
     X(void, BindAttribLocation, (GLuint, GLuint, const GLchar *)) \
@@ -170,7 +170,7 @@ constexpr unsigned long long replacedBufferBytes = 64 * 1024;
 
 struct Gl {
 #define X(result, name, args) result (*name) args = nullptr;
-    MBRT_GL_FUNCTIONS(X)
+    EWGL_GL_FUNCTIONS(X)
 #undef X
     // Set when the functions queue the calls for another thread (GlQueue,
     // docs/glthread.md): true once that thread has refused a call, and the
@@ -189,12 +189,12 @@ struct Gl {
     name = reinterpret_cast<result (*) args>(resolve("gl" #name));    \
     if (!name)                                                        \
         return "gl" #name;
-        MBRT_GL_FUNCTIONS(X)
+        EWGL_GL_FUNCTIONS(X)
 #undef X
-        queueFailed = reinterpret_cast<bool (*)()>(resolve("mbrtQueueFailed"));
-        queueResume = reinterpret_cast<void (*)()>(resolve("mbrtQueueResume"));
+        queueFailed = reinterpret_cast<bool (*)()>(resolve("ewglQueueFailed"));
+        queueResume = reinterpret_cast<void (*)()>(resolve("ewglQueueResume"));
         return nullptr;
     }
 };
 
-} // namespace mbrt
+} // namespace ewgl

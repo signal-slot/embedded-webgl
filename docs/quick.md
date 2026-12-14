@@ -105,8 +105,8 @@ MapboxGLMap {
   変更が来ない間だけ、タイマーが描く。
 - V8 のヒープは、若い世代の上限を 2 MB にしてある（`runtime/engine/v8/engine_v8.cpp`）。
   ページと Worker 2 つで 3 つのヒープがあり、既定のままでは、約 70 MB のオブジェクトに約 190 MB を確保していた。
-- `mbrt::tuneAllocator()`（`runtime/platform/allocator.h`）が、malloc の領域を 2 つに絞り、64 kB 以上の確保を `mmap` にする。
-  アイテムが作られるときに呼ぶ。プロセス全体の設定で、glibc でなければ何もしない。`MBRT_ALLOCATOR=default` で無効にできる。
+- `ewgl::tuneAllocator()`（`runtime/platform/allocator.h`）が、malloc の領域を 2 つに絞り、64 kB 以上の確保を `mmap` にする。
+  アイテムが作られるときに呼ぶ。プロセス全体の設定で、glibc でなければ何もしない。`EWGL_ALLOCATOR=default` で無効にできる。
 - ページに見せるシステムの値のうち、言語（`navigator.language`、`navigator.languages`）とプロセッサの数（`navigator.hardwareConcurrency`）は、Qt から取って渡す（`runtime/platform/qt/qtenvironment.h`）。
   2026-12-02 までは、どちらも渡しておらず、言語は常に `en-US`、プロセッサの数は常に 1 だった。
   Mapbox GL JS は、地図の言語を `auto` にしたとき `navigator.language` を使う。
@@ -118,10 +118,10 @@ MapboxGLMap {
   開発機で合わせて約 0.1 秒かかり、地図のスレッドが最初のフレームの前に止まっていた。
   これを、エンジンの用意と並行して、別のスレッドで先に行う（`runtime/platform/qt/qthttpclient.cpp`）。
   開発機では、地図の生成から最初の描画までが 123〜213 ms から 65〜104 ms になった。Raspberry Pi 4 では、まだ測っていない。
-- **コードキャッシュ**：V8 がスクリプトをコンパイルした結果を、利用者のキャッシュのディレクトリ（`mbrt/code`）に保存し、次の起動で読む。
+- **コードキャッシュ**：V8 がスクリプトをコンパイルした結果を、利用者のキャッシュのディレクトリ（`ewgl/code`）に保存し、次の起動で読む。
   キーはスクリプトの中身である。V8 の版やフラグが違うデータは V8 が受け付けず、壊れたファイルはランタイムが受け付けない。どちらの場合も、普通にコンパイルして保存し直す。
   ファイルは信頼できるものとして読むので、ディレクトリは利用者だけが書ける場所にする。
-- **HTTP のキャッシュ**：応答を、HTTP の決まり（`Cache-Control`、`ETag`）に従って、利用者のキャッシュのディレクトリ（`mbrt/http`）に保存する。
+- **HTTP のキャッシュ**：応答を、HTTP の決まり（`Cache-Control`、`ETag`）に従って、利用者のキャッシュのディレクトリ（`ewgl/http`）に保存する。
   応答を使うのは、本体を取得してから 30 日までで、過ぎたものは消す。Mapbox の規約が地図データのキャッシュに付けている上限である（[research/licenses.md](research/licenses.md) 3.6 節）。
   保存するときの名前では、アクセストークンをそのハッシュに置き換える（トークンはディスクに書かない）。
   Mapbox のタイルの URL に付く `sku` は、地図ごとに変わるので、名前から除く。Mapbox GL JS がブラウザーで自分のキャッシュに使う規則と同じである。
@@ -138,7 +138,7 @@ Mapbox GL JS は、GeoJSON ソースのデータが変わるたびに、その�
 
 ## 3. デモと計測
 
-`mbgl-quick`（`examples/quick/`）は、`MapboxGLMap` と走行デモ（`NaviDemo.qml`）を 1 つのウィンドウに出す。
+`ewgl-quick-demo`（`examples/quick/`）は、`MapboxGLMap` と走行デモ（`NaviDemo.qml`）を 1 つのウィンドウに出す。
 
 | 項目 | 値 |
 | --- | --- |
@@ -153,7 +153,7 @@ Mapbox GL JS は、GeoJSON ソースのデータが変わるたびに、その�
 ```sh
 cmake -S . -B build/runtime -G Ninja
 cmake --build build/runtime
-MAPBOX_ACCESS_TOKEN=... build/runtime/mbgl-quick --drive
+MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-demo --drive
 ```
 
 `--grab FILE.png` は、地図を読み込んでから 5 秒後のウィンドウを保存して終わる。
@@ -172,15 +172,15 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbgl-quick --drive
 
 | 環境変数 | 内容 |
 | --- | --- |
-| `MBGL_LOG` | ランタイムのログを出す。起動の各段階の時刻、60 フレームごとの時間と、10 秒ごとのメモリ（ページと Worker ごとのヒープ、WebGL のバッファ、malloc の使用量）。値が `net` なら、通信も 1 行ずつ出す。`stats` に `guiLagMs`、`renderMs`、`swapMs` も入る |
-| `MBGL_PROFILE_DIR` | 終了のときに、ページと Worker ごとの V8 の CPU プロファイル（`.cpuprofile`）を、このディレクトリへ書く |
-| `MBGL_V8_FLAGS` | V8 へ渡すフラグ。`--perf-basic-prof` で、`perf` が JIT のコードに名前を付けられる |
-| `MBRT_CODE_CACHE` | コードキャッシュの場所。`off` で使わない |
-| `MBRT_HTTP_CACHE` | HTTP のキャッシュの場所。`off` で使わない |
-| `MBRT_HTTP_CACHE_MB` | HTTP のキャッシュの大きさの上限（既定は 200） |
-| `MBRT_HTTP_CACHE_DAYS` | 応答を使う日数。30 より短くできる（長くはできない） |
-| `MBRT_FRAME_TRACE` | フレームごとに、各段の時間を 1 行ずつ出す（[rpi4.md](rpi4.md) 7.3 節） |
-| `MBRT_GLQUEUE_STATS` | GL のスレッドの待ちと、遅い呼び出しを 1 秒ごとに出す（[glthread.md](glthread.md) 4 節） |
+| `EWGL_LOG` | ランタイムのログを出す。起動の各段階の時刻、60 フレームごとの時間と、10 秒ごとのメモリ（ページと Worker ごとのヒープ、WebGL のバッファ、malloc の使用量）。値が `net` なら、通信も 1 行ずつ出す。`stats` に `guiLagMs`、`renderMs`、`swapMs` も入る |
+| `EWGL_PROFILE_DIR` | 終了のときに、ページと Worker ごとの V8 の CPU プロファイル（`.cpuprofile`）を、このディレクトリへ書く |
+| `EWGL_V8_FLAGS` | V8 へ渡すフラグ。`--perf-basic-prof` で、`perf` が JIT のコードに名前を付けられる |
+| `EWGL_CODE_CACHE` | コードキャッシュの場所。`off` で使わない |
+| `EWGL_HTTP_CACHE` | HTTP のキャッシュの場所。`off` で使わない |
+| `EWGL_HTTP_CACHE_MB` | HTTP のキャッシュの大きさの上限（既定は 200） |
+| `EWGL_HTTP_CACHE_DAYS` | 応答を使う日数。30 より短くできる（長くはできない） |
+| `EWGL_FRAME_TRACE` | フレームごとに、各段の時間を 1 行ずつ出す（[rpi4.md](rpi4.md) 7.3 節） |
+| `EWGL_GLQUEUE_STATS` | GL のスレッドの待ちと、遅い呼び出しを 1 秒ごとに出す（[glthread.md](glthread.md) 4 節） |
 
 `perf` は、`perf record -e cpu-clock:u -g --user-callchains -p <pid>` で、`perf_event_paranoid` が 2 のままプロセスに接続できる。
 `perf report` には `--no-inline` を付ける（付けないと、V8 のデバッグ情報の展開で止まる）。
@@ -198,10 +198,10 @@ CMake のターゲットは `v8-shared` である。
 
 | 確かめたこと | 条件 |
 | --- | --- |
-| `MapboxGLMap` が、Qt Quick のシーンに地図を表示する。円形の表示、経路、自車、案内中の視点での走行、ロゴと帰属表示 | `mbgl-quick`、開発機（Mesa）と Raspberry Pi 4（eglfs）。シーンを取り込んだ画像 |
-| `fromCoordinate` で、地図の中心が (540, 864) に返る。`layerExists` が真を返す | `mbgl-quick`、開発機 |
+| `MapboxGLMap` が、Qt Quick のシーンに地図を表示する。円形の表示、経路、自車、案内中の視点での走行、ロゴと帰属表示 | `ewgl-quick-demo`、開発機（Mesa）と Raspberry Pi 4（eglfs）。シーンを取り込んだ画像 |
+| `fromCoordinate` で、地図の中心が (540, 864) に返る。`layerExists` が真を返す | `ewgl-quick-demo`、開発機 |
 | 走行中のフレームの値 | Raspberry Pi 4（[rpi4.md](rpi4.md)） |
-| 1 つのウィンドウに置いた 2 つの `MapboxGLMap` が、それぞれのスタイルを表示する。片方への操作が、もう片方に影響しない | `mbrt-quick-check`、開発機と Raspberry Pi 4。ウィンドウの画素 |
+| 1 つのウィンドウに置いた 2 つの `MapboxGLMap` が、それぞれのスタイルを表示する。片方への操作が、もう片方に影響しない | `ewgl-quick-check`、開発機と Raspberry Pi 4。ウィンドウの画素 |
 | `queryRenderedFeatures`（点と矩形）、`setFilter`、`addImage` と `removeImage`、`addSource` と `addLayer` とその削除 | 同上。画素と戻り値 |
 | `call`：数（`getZoom`）、範囲（`getBounds`）、点（`project`）、オブジェクト（`getStyle`）が戻る。地図を返すメソッドと、`_` で始まる名前は `undefined` になる | 同上。QML の式から呼んだ |
 | `invoke`：`setPaintProperty` で色が変わり、`getPaintProperty` で読める。ない名前のメソッドと、Mapbox GL JS が断った呼び出しは `errorOccurred` になる | 同上。画素と戻り値 |
@@ -209,7 +209,7 @@ CMake のターゲットは `v8-shared` である。
 | `styleUrl` の切り替え。`mapReady` が偽になってから真に戻り、新しいスタイルが表示される | 同上 |
 | アイテムの大きさを実行中に変える。地図の中心がアイテムの中心に移り、図形の大きさは変わらない | 同上 |
 | タッチの 1 本指の移動、2 本指のピンチと回転で、地図が動く | 同上。イベントはプログラムが作った。タッチパネルは使っていない |
-| 1 つのウィンドウに置いた 3 つの `MapboxGLMap` が、それぞれのスタイルを表示する | `mbrt-quick-check life`、開発機と Raspberry Pi 4。ウィンドウの画素 |
+| 1 つのウィンドウに置いた 3 つの `MapboxGLMap` が、それぞれのスタイルを表示する | `ewgl-quick-check life`、開発機と Raspberry Pi 4。ウィンドウの画素 |
 | アイテムを非表示にしてから表示に戻す。非表示の間に変えたフィルターが、表示に戻ったときに反映されている。10 回続けて切り替えた後も表示される | 同上 |
 | ウィンドウを隠してから表示に戻す（3 回）。隠している間に変えたフィルターが反映されている | 同上 |
 | 動いている 2 つの地図の間で、地図を消す。作って消すことを繰り返す。読み込みの途中で消す。残りの地図は変わらない | 同上。繰り返しは、開発機で 24 回、Raspberry Pi 4 で 4 回 |
@@ -217,21 +217,21 @@ CMake のターゲットは `v8-shared` である。
 | Streets（タイル、グリフ、画像をネットワークから取るスタイル）の地図を、作って消すことを繰り返す。読み込みが続いているうちに消す回と、ほぼ読み終えてから消す回を交互に行う。メモリ、スレッド、ファイルが増えず、エラーも出ない | 同上。開発機で 12 回（malloc が渡しているメモリは 68.7 MB から 68.9 MB）、Raspberry Pi 4 で 8 回（54.6 MB から 54.7 MB） |
 | 地図が動いているまま、また読み込みの途中のまま、プロセスが終わる | 同上。終了コードで確かめた |
 
-`mbrt-quick-check`（`tests/quick/main.cpp`）は、2 つの地図からタッチまでの 5 行を 1 回の実行で確かめる。
+`ewgl-quick-check`（`tests/quick/main.cpp`）は、2 つの地図からタッチまでの 5 行を 1 回の実行で確かめる。
 スタイルは背景と GeoJSON の図形だけで、タイルを取得しない。
 トークンが要り、1 回の実行が地図の読み込み 2 回になるので、`ctest` には入れていない。
 
 ```sh
-MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check
+MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-check
 ```
 
-`mbrt-quick-check life` は、3 つの地図から後ろの 7 行を確かめる。
+`ewgl-quick-check life` は、3 つの地図から後ろの 7 行を確かめる。
 作って消す回数は、引数で変えられる（既定は 8 回）。背景と図形だけのスタイルと Streets で、その回数ずつ繰り返す。
 1 回の実行が、回数の 2 倍に 7 を足した数の地図の読み込みになる。
 `--own-context` を付けると、アプリケーションが `Qt::AA_ShareOpenGLContexts` を設定しない場合（地図がウィンドウのシーングラフのコンテキストとテクスチャを共有する場合）を確かめる。開発機では、この場合も通った。
 
 ```sh
-MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
+MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-check life 8
 ```
 
 この確認で、不具合を 3 つ見つけて直した。
@@ -256,7 +256,7 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
   Raspberry Pi 4 の eglfs では動いた。ほかの機器の eglfs では確かめていない。
 - 地図の生成と破棄の確認（5 節）で見ているのは、malloc が渡しているメモリ、スレッド、ファイルである。
   GPU の側のメモリが増えないことは、測っていない。
-- Raspberry Pi 4 では、`mbrt-quick-check life` の終了時に Qt が `QThreadStorage: Thread ... exited after QThreadStorage 1 destroyed` と 1 行出す。
+- Raspberry Pi 4 では、`ewgl-quick-check life` の終了時に Qt が `QThreadStorage: Thread ... exited after QThreadStorage 1 destroyed` と 1 行出す。
   試験は通る。どのスレッドが出しているかは調べていない。
 - 読み込みの途中で地図を消すと、Qt が `qt.network.http2: ... Upload device destroyed while uploading` と出すことがある。
   Mapbox GL JS が送る POST の途中で接続を閉じたときの表示で、試験は通る。
@@ -265,7 +265,7 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
   ラスターのタイルがフェード表示の途中だと使い回しをやめるので、動かしている間は、新しいタイルが届くたびに全部のテクスチャを描き直す。
   別のプロジェクトの機器（Synaptics SL1680、PowerVR、1920×1080、ラスター 3 層）では、毎秒 30.6 フレームだった地図が、この指定で 51.8 フレームになった（地形なしでは 56.1）。
   開発機での再現では、テクスチャを描き直すフレームが 64% から 0% になった。
-- `mbrt-quick-check life` が、開発機（Wayland）で「ウィンドウを隠して戻す」の 3 回目のあとに止まることがあった（2026-12-03 の深夜、4 回中 4 回）。
+- `ewgl-quick-check life` が、開発機（Wayland）で「ウィンドウを隠して戻す」の 3 回目のあとに止まることがあった（2026-12-03 の深夜、4 回中 4 回）。
   メインのスレッドは `QQuickWindow::grabWindow()` の中で、シーンを描くスレッドを待っていた。
   V8 が圧縮ありでも圧縮なしでも同じで、同じコードは 1 時間ほど前には通っていた。
   描くスレッドが何を待っていたか（コンポジターからのフレームの通知など）は、確かめていない。
@@ -277,7 +277,7 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
   アイテムがウィンドウの隅にないとき、タッチの位置がアイテムの置き場所のぶんずれていた（2026-12-03 に直した）。
   入力の層が、アイテムの中の位置ではなくウィンドウの中の位置を読んでいたためである。ピンチと回転の中心がずれ、タップが外れた。1 本指の移動は、動いた量だけを使うので動いていた。
   採用先の機器（Qt 6.8、eglfs、仮のマルチタッチの機器）で見つかり、そこでは直したあとにピンチ、回転、タップ、2 本指での傾きが動いたと報告を受けた。
-  `mbrt-quick-check` は、ピンチのあとに地図の中心が動かないことを確かめるようにした（直す前は、x が 400 のアイテムで 200 画素動いた）。
+  `ewgl-quick-check` は、ピンチのあとに地図の中心が動かないことを確かめるようにした（直す前は、x が 400 のアイテムで 200 画素動いた）。
   2 本指で傾ける操作は確かめていない。
 - タイルを使うスタイルどうしの切り替え（昼と夜など）は、確かめていない。
 - アイテムの `setLayoutProperty` と `setPaintProperty` は、デモが使っているだけで、値を確かめるテストはない（`invoke` を通した `setPaintProperty` は確かめた）。
@@ -285,5 +285,5 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/mbrt-quick-check life 8
   Mapbox GL JS の地図のメソッドを 1 つずつ確かめてはいない。
 - マーカーとポップアップ（`mapboxgl.Marker`、`mapboxgl.Popup`）は、`call` では作れない。DOM の部品で、今は表示もされない（[compatibility.md](compatibility.md) 3.3 節）。
 - `call`、`invoke`、`on`、`mapEvent` は、Raspberry Pi 4 では確かめていない。
-- レイヤーの多いスタイルでの値は、Streets v12（137 レイヤー）の走行を `mbgl-run` で測った（[rpi4.md](rpi4.md) 9 節）。
+- レイヤーの多いスタイルでの値は、Streets v12（137 レイヤー）の走行を `ewgl-run` で測った（[rpi4.md](rpi4.md) 9 節）。
   `MapboxGLMap` を通る経路では、Streets の走行を測っていない。

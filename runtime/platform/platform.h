@@ -8,7 +8,7 @@
 #include <functional>
 #include <memory>
 
-namespace mbrt {
+namespace ewgl {
 
 class ThreadFactory;
 class Surface;
@@ -54,4 +54,4 @@ public:
     virtual std::unique_ptr<WorkerThread> start(std::function<void(const Platform &)> start, std::function<void()> stop) = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

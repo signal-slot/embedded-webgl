@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 class Host;
 
@@ -75,4 +75,4 @@ void setVisible(Host &host, bool visible);
 
 } // namespace input
 
-} // namespace mbrt
+} // namespace ewgl

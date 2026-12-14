@@ -2,10 +2,10 @@
 // clusters, extruded buildings, line gradient and patterns, a custom layer,
 // a canvas source, Standard with a light preset, rain and snow, another
 // projection, particles), for checking that the runtime draws it: the same
-// script runs in mbgl-run and, with tools/perf/chrome-run.mjs, in Chrome, and
+// script runs in ewgl-run and, with tools/perf/chrome-run.mjs, in Chrome, and
 // tools/perf/compare-images.py compares the pictures.
 //
-//   MAPBOX_ACCESS_TOKEN=... MBRT_GLQUEUE_ERRORS=1 mbgl-run --gl 900x650 --wait --timeout 100000 \
+//   MAPBOX_ACCESS_TOKEN=... EWGL_GLQUEUE_ERRORS=1 ewgl-run --gl 900x650 --wait --timeout 100000 \
 //       --arg PICTURE.png --arg KIND mapbox-gl.js tools/perf/features.js
 //
 // Arguments: picture file, name of the kind (the keys of `kinds` below).

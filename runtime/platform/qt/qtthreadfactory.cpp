@@ -9,7 +9,7 @@
 
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -94,4 +94,4 @@ std::unique_ptr<WorkerThread> QtThreadFactory::start(std::function<void(const Pl
     return std::make_unique<Thread>(std::move(start), std::move(stop));
 }
 
-} // namespace mbrt
+} // namespace ewgl

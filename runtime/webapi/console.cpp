@@ -3,7 +3,7 @@
 
 #include "host.h"
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -58,7 +58,7 @@ void installConsole(Host &host)
         return Value();
     }));
     native.set("now", engine.function("now", [&host](CallInfo &call) { return call.engine.number(host.loop().now()); }));
-    runInternal(host, "mbrt:console", script, native);
+    runInternal(host, "ewgl:console", script, native);
 }
 
-} // namespace mbrt
+} // namespace ewgl

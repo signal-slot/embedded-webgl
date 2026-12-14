@@ -3,7 +3,7 @@
 // WebGLRenderer: programs for several materials, a data texture with
 // mipmaps, a shadow map (depth texture), antialiasing and tone mapping.
 //
-//   mbgl-run --gl 800x600 --wait --import THREE=third_party/three/npm/build/three.module.js \
+//   ewgl-run --gl 800x600 --wait --import THREE=third_party/three/npm/build/three.module.js \
 //       --arg OUT.png tests/three/scene.js
 //
 // After 30 frames the frame shown last is saved to OUT.png and the run ends

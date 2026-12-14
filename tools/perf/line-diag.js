@@ -2,7 +2,7 @@
 // shaders of Mapbox GL JS as the page compiles them, and counts the draws.
 // Load it before mapbox-gl.js, with tools/perf/drive.js as the page:
 //
-//   DIAG_LINE=flat mbgl-run --window 1080x1080 --wait --arg '' --arg "$(cat examples/quick/DemoStyle.js)" \
+//   DIAG_LINE=flat ewgl-run --window 1080x1080 --wait --arg '' --arg "$(cat examples/quick/DemoStyle.js)" \
 //       tools/perf/line-diag.js mapbox-gl.js tools/perf/drive.js
 //
 // DIAG_LINE:

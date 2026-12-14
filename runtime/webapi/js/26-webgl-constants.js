@@ -154,7 +154,7 @@
     // used (it has the methods by then: js/35-webgl.js).  The constructor
     // comes first: with its prototype in a table, defining on the
     // constructor takes longer than it ever did (50 to 90 ms).
-    const table = (object) => { object.mbrtTable = 0; object.mbrtTable2 = 0; delete object.mbrtTable; delete object.mbrtTable2; };
+    const table = (object) => { object.ewglTable = 0; object.ewglTable2 = 0; delete object.ewglTable; delete object.ewglTable2; };
     // What V8 does to an object that becomes a prototype: one layout with all its properties.
     const fastProperties = (object) => { function F() {} F.prototype = object; new F(); new F(); return object; };
     table(WebGL2RenderingContext);

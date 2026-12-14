@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 class Engine;
 struct JsError;
@@ -271,4 +271,4 @@ private:
     std::unique_ptr<Private> m_d;
 };
 
-} // namespace mbrt
+} // namespace ewgl

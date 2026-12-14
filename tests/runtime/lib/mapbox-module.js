@@ -1,6 +1,6 @@
 // The ES module build of Mapbox GL JS as the global `mapboxgl` that its
 // single-file build defines, for scripts written for that one:
-//   mbgl-run --import mapboxglModule=.../dist/esm/mapbox-gl.js mapbox-module.js test.js
+//   ewgl-run --import mapboxglModule=.../dist/esm/mapbox-gl.js mapbox-module.js test.js
 // The module has functions (setAccessToken) where the global has properties
 // that can be assigned to (accessToken), and a module namespace cannot be
 // assigned to at all.

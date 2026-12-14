@@ -6,7 +6,7 @@
 
 #include <cstring>
 
-namespace mbrt {
+namespace ewgl {
 
 void ObjectUrls::add(const std::string &url, Entry entry)
 {
@@ -68,4 +68,4 @@ void installObjectUrls(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

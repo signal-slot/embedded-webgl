@@ -1,5 +1,5 @@
 // The store of HTTP responses (runtime/platform/qt/qthttpclient.h).  Run with
-// MBRT_HTTP_CACHE naming a directory and MBRT_HTTP_CACHE_DAYS making four
+// EWGL_HTTP_CACHE naming a directory and EWGL_HTTP_CACHE_DAYS making four
 // seconds of the thirty days a response may be kept.
 'use strict';
 

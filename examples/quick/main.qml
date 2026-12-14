@@ -10,7 +10,7 @@ Window {
     width: 1080
     height: 1080
     visible: true
-    title: "mbgl-quick"
+    title: "ewgl-quick-demo"
 
     RoundDisplay {
         id: display
@@ -33,7 +33,7 @@ Window {
             id: demo
             anchors.fill: map
             map: map
-            title: "mbgl-quick"
+            title: "ewgl-quick-demo"
             hudPosition: Qt.point(display.width * 0.27, display.height * 0.1)
             onReadyChanged: {
                 if (!ready)

@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <memory>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -111,4 +111,4 @@ void installFetch(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

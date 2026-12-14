@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace mbrt {
+namespace ewgl {
 
 class EventLoop {
 public:
@@ -35,4 +35,4 @@ public:
     virtual double timeOrigin() const = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

@@ -1,4 +1,4 @@
-// Minimal test harness for scripts run by mbgl-run.  A test file calls
+// Minimal test harness for scripts run by ewgl-run.  A test file calls
 // test(name, fn) any number of times; fn may be async.  The process exits
 // with 0 when every test passes.
 'use strict';

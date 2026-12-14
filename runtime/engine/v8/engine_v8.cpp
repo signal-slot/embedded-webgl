@@ -1,4 +1,4 @@
-// mbrt::Engine on V8.
+// ewgl::Engine on V8.
 
 #include "engine/engine.h"
 #include "engine/v8/v8access.h"
@@ -22,11 +22,11 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#if defined(MBRT_ICU_HEADERS)
+#if defined(EWGL_ICU_HEADERS)
 #include <unicode/udata.h>
 #endif
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -142,7 +142,7 @@ Platform *platform = nullptr;
 // then does it its way.
 bool mapIcuData(const char *file)
 {
-#if defined(MBRT_ICU_HEADERS)
+#if defined(EWGL_ICU_HEADERS)
     const int fd = open(file, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return false;
@@ -435,7 +435,7 @@ v8::Local<v8::Value> local(v8::Isolate *isolate, const Value &value)
 
 } // namespace
 
-#define MBRT_VALUE_PREDICATE(name, test)                    \
+#define EWGL_VALUE_PREDICATE(name, test)                    \
     bool Value::name() const                                \
     {                                                       \
         if (!m_impl)                                        \
@@ -444,13 +444,13 @@ v8::Local<v8::Value> local(v8::Isolate *isolate, const Value &value)
         v8::HandleScope scope(m_impl->d->isolate);          \
         return m_impl->local()->test();                     \
     }
-MBRT_VALUE_PREDICATE(isNull, IsNull)
-MBRT_VALUE_PREDICATE(isBoolean, IsBoolean)
-MBRT_VALUE_PREDICATE(isNumber, IsNumber)
-MBRT_VALUE_PREDICATE(isString, IsString)
-MBRT_VALUE_PREDICATE(isObject, IsObject)
-MBRT_VALUE_PREDICATE(isFunction, IsFunction)
-#undef MBRT_VALUE_PREDICATE
+EWGL_VALUE_PREDICATE(isNull, IsNull)
+EWGL_VALUE_PREDICATE(isBoolean, IsBoolean)
+EWGL_VALUE_PREDICATE(isNumber, IsNumber)
+EWGL_VALUE_PREDICATE(isString, IsString)
+EWGL_VALUE_PREDICATE(isObject, IsObject)
+EWGL_VALUE_PREDICATE(isFunction, IsFunction)
+#undef EWGL_VALUE_PREDICATE
 
 bool Value::isUndefined() const
 {
@@ -721,7 +721,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     if (options.cpuProfile) {
         d->profiler = v8::CpuProfiler::New(d->isolate);
         d->profiler->SetSamplingInterval(500); // microseconds
-        d->profiler->StartProfiling(newString(d->isolate, "mbrt"), true);
+        d->profiler->StartProfiling(newString(d->isolate, "ewgl"), true);
     }
     return engine;
 }
@@ -1299,7 +1299,7 @@ std::string Engine::stopCpuProfile()
     if (!m_d->profiler)
         return {};
     Private::Scope scope(m_d.get());
-    v8::CpuProfile *profile = m_d->profiler->StopProfiling(newString(m_d->isolate, "mbrt"));
+    v8::CpuProfile *profile = m_d->profiler->StopProfiling(newString(m_d->isolate, "ewgl"));
     struct Text : v8::OutputStream {
         std::string text;
         void EndOfStream() override {}
@@ -1369,7 +1369,7 @@ Value v8access::wrap(Engine &engine, v8::Local<v8::Value> value)
 
 v8::Local<v8::Value> v8access::local(Engine &engine, const Value &value)
 {
-    return mbrt::local(engine.d()->isolate, value);
+    return ewgl::local(engine.d()->isolate, value);
 }
 
-} // namespace mbrt
+} // namespace ewgl

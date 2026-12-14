@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-namespace mbrt::pixels {
+namespace ewgl::pixels {
 
 // Bytes of one pixel for an OpenGL ES 3.0 format and type; 0 when the pair
 // is not known.
@@ -35,4 +35,4 @@ void unpremultiply(uint8_t *rgba, size_t pixelCount);
 // `luminanceAlpha` red and alpha (for LUMINANCE_ALPHA).
 std::vector<uint8_t> reduceChannels(const uint8_t *rgba, size_t pixelCount, uint32_t format);
 
-} // namespace mbrt::pixels
+} // namespace ewgl::pixels

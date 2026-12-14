@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -100,7 +100,7 @@ bool QtGlSurface::createGlContext()
             return;
         Gl functions;
         if (functions.load([&context](const char *name) {
-                return strncmp(name, "mbrt", 4) ? reinterpret_cast<void *>(context->getProcAddress(name)) : nullptr;
+                return strncmp(name, "ewgl", 4) ? reinterpret_cast<void *>(context->getProcAddress(name)) : nullptr;
             }))
             return;
         m_queue->setFunctions(functions);
@@ -386,7 +386,7 @@ void QtGlSurface::showLoop()
             QMetaObject::invokeMethod(this, [this] { frameShown(); }, Qt::QueuedConnection);
         }
     }
-    if (qEnvironmentVariableIsSet("MBRT_GLQUEUE_STATS"))
+    if (qEnvironmentVariableIsSet("EWGL_GLQUEUE_STATS"))
         fprintf(stderr, "show thread: %ld frames shown, %ld not shown (the window was not exposed)\n", shown, notShown);
     if (context.makeCurrent(m_window)) {
         QOpenGLExtraFunctions *f = context.extraFunctions();
@@ -428,8 +428,8 @@ QImage QtGlSurface::grab()
         }
         m_context->makeCurrent(&m_offscreen);
     });
-    mbrt::limitToAlpha(image);
-    image = mbrt::flippedVertically(image);
+    ewgl::limitToAlpha(image);
+    image = ewgl::flippedVertically(image);
     if (m_overlay) {
         // Without a window a CSS pixel is a pixel of the frame.
         const QSizeF size = m_window ? QSizeF(m_window->size()) : QSizeF(image.size());
@@ -514,4 +514,4 @@ bool QtGlSurface::eventFilter(QObject *watched, QEvent *event)
     return QObject::eventFilter(watched, event);
 }
 
-} // namespace mbrt
+} // namespace ewgl

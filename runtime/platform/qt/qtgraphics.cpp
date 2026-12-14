@@ -1,5 +1,5 @@
 // The native half of Canvas 2D and ImageBitmap (js/29-canvas.js is the other
-// half).  Written against mbrt::Engine only: these functions are called a few
+// half).  Written against ewgl::Engine only: these functions are called a few
 // thousand times per session, not per frame.
 //
 // What differs from QPainter's defaults is listed in docs/research/canvas2d.md, 4.1.
@@ -28,7 +28,7 @@
 #include <optional>
 #include <unordered_map>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -714,7 +714,7 @@ QImage cropped(const QImage &image, const QRect &rect, bool flipY)
     if (!sizeAllowed(rect.width(), rect.height()))
         return {};
     QImage out = rect == image.rect() ? image : image.copy(rect);
-    return flipY ? mbrt::flippedVertically(out) : out;
+    return flipY ? ewgl::flippedVertically(out) : out;
 }
 
 } // namespace
@@ -1316,4 +1316,4 @@ void QtGraphics::install(Host &host)
     host.internal().set("canvas2d", api);
 }
 
-} // namespace mbrt
+} // namespace ewgl

@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace mbrt {
+namespace ewgl {
 
 void installFrames(Host &host)
 {
@@ -58,4 +58,4 @@ void installFrames(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

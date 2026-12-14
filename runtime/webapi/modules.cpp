@@ -8,7 +8,7 @@
 #include <iterator>
 #include <string>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -109,4 +109,4 @@ void installModules(Host &host)
     }));
 }
 
-} // namespace mbrt
+} // namespace ewgl

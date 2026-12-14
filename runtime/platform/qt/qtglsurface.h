@@ -1,4 +1,4 @@
-// mbrt::Surface on QOpenGLContext: a window, or nothing visible.
+// ewgl::Surface on QOpenGLContext: a window, or nothing visible.
 //
 // The contexts share their textures.  The page draws in one.  Another reads
 // frames (grab()), so that this does not touch the OpenGL state of the page.
@@ -39,7 +39,7 @@ class QPainter;
 class QThread;
 class QWindow;
 
-namespace mbrt {
+namespace ewgl {
 
 class QtGlSurface : public QObject, public Surface {
 public:
@@ -122,4 +122,4 @@ private:
     std::unique_ptr<GlQueue> m_queue; // made before, and destroyed after, the contexts
 };
 
-} // namespace mbrt
+} // namespace ewgl

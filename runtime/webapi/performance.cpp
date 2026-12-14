@@ -4,7 +4,7 @@
 
 #include "host.h"
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -72,7 +72,7 @@ void installPerformance(Host &host)
     Value native = engine.object();
     native.set("now", engine.function("now", [&host](CallInfo &call) { return call.engine.number(host.loop().now()); }));
     native.set("timeOrigin", engine.number(host.loop().timeOrigin()));
-    runInternal(host, "mbrt:performance", script, native);
+    runInternal(host, "ewgl:performance", script, native);
 }
 
-} // namespace mbrt
+} // namespace ewgl

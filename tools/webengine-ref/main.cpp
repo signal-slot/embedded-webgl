@@ -1,4 +1,4 @@
-// webengine-ref: runs a script written for mbgl-run in Qt WebEngine, as the
+// webengine-ref: runs a script written for ewgl-run in Qt WebEngine, as the
 // reference to compare the runtime with (SoW 7).
 //
 //   webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... [--module] MAPBOX_GL_DIST_DIR SCRIPT.js
@@ -6,7 +6,7 @@
 // The page loads mapbox-gl.css and mapbox-gl.js from the directory and then
 // the script.  With --module it imports the ES module build (esm/mapbox-gl.js)
 // instead and gives the script the same global through
-// tests/runtime/lib/mapbox-module.js, as mbgl-run --import does.  Chromium
+// tests/runtime/lib/mapbox-module.js, as ewgl-run --import does.  Chromium
 // does not import modules from files by default; --module turns that on
 // (--allow-file-access-from-files).  tools/webengine-ref/shim.js gives the script `__runner`.
 // The environment variables the script may read are MAPBOX_ACCESS_TOKEN,
@@ -157,7 +157,7 @@ int main(int argc, char **argv)
     script.setWorldId(QWebEngineScript::MainWorld);
     script.setSourceCode(QStringLiteral("window.__host = %1;\n").arg(QString::fromUtf8(QJsonDocument(host).toJson(QJsonDocument::Compact))) + QString::fromUtf8(shim.readAll()));
 
-    // Nothing is kept between runs: every run starts cold, as mbgl-run does.
+    // Nothing is kept between runs: every run starts cold, as ewgl-run does.
     QWebEngineProfile profile;
     Page page(&profile);
     page.scripts().insert(script);

@@ -3,7 +3,7 @@
 
 #pragma once
 
-namespace mbrt {
+namespace ewgl {
 
 struct EmbeddedScript {
     const char *name;   // file name; the leading number is the load order
@@ -13,4 +13,4 @@ struct EmbeddedScript {
 extern const EmbeddedScript embeddedScripts[];
 extern const int embeddedScriptCount;
 
-} // namespace mbrt
+} // namespace ewgl

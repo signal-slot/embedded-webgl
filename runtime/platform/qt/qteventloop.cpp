@@ -5,7 +5,7 @@
 
 #include <cmath>
 
-namespace mbrt {
+namespace ewgl {
 
 QtEventLoop::QtEventLoop(QObject *parent) : QObject(parent), m_timeOrigin(double(QDateTime::currentMSecsSinceEpoch()))
 {
@@ -79,4 +79,4 @@ double QtEventLoop::timeOrigin() const
     return m_timeOrigin;
 }
 
-} // namespace mbrt
+} // namespace ewgl

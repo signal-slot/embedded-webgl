@@ -9,7 +9,7 @@
 #include <malloc.h>
 #endif
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -154,7 +154,7 @@ Host::~Host()
             fwrite(profile.data(), 1, profile.size(), file);
             fclose(file);
         } else {
-            fprintf(stderr, "mbrt: cannot write %s\n", path.c_str());
+            fprintf(stderr, "ewgl: cannot write %s\n", path.c_str());
         }
     }
     for (auto it = m_cleanups.rbegin(); it != m_cleanups.rend(); ++it)
@@ -224,10 +224,10 @@ void runInternal(Host &host, std::string_view name, std::string_view source, con
         function = function->call({}, args);
     }
     if (!function) {
-        fprintf(stderr, "mbrt: internal script %.*s failed: %s\n%s\n", int(name.size()), name.data(),
+        fprintf(stderr, "ewgl: internal script %.*s failed: %s\n%s\n", int(name.size()), name.data(),
                 function.error().message.c_str(), function.error().stack.c_str());
         abort();
     }
 }
 
-} // namespace mbrt
+} // namespace ewgl

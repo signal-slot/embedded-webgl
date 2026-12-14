@@ -1,6 +1,6 @@
-// mbgl-run: evaluates JavaScript files in the runtime and runs its event loop.
+// ewgl-run: evaluates JavaScript files in the runtime and runs its event loop.
 //
-// Usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
+// Usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
 //                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links]
 //                 [--import-map FILE] FILE... [-e EXPRESSION]...
 //
@@ -72,8 +72,8 @@
 
 #include <cstdio>
 
-#ifndef MBRT_DEFAULT_ICU_DATA
-#define MBRT_DEFAULT_ICU_DATA ""
+#ifndef EWGL_DEFAULT_ICU_DATA
+#define EWGL_DEFAULT_ICU_DATA ""
 #endif
 
 int main(int argc, char **argv)
@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     QElapsedTimer processClock;
     processClock.start();
     // As the map item does: before any thread starts (platform/allocator.h).
-    mbrt::tuneAllocator();
+    ewgl::tuneAllocator();
     // Canvas 2D needs the GUI part of Qt for its fonts.  Without a surface
     // nothing is shown, so no display is needed either.
     bool gui = false;
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
     QStringList files, expressions, scriptArgs;
     QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile;
     bool visible = false;
-    QString icu = QStringLiteral(MBRT_DEFAULT_ICU_DATA);
+    QString icu = QStringLiteral(EWGL_DEFAULT_ICU_DATA);
     int timeout = 10000;
     bool verbose = false, wait = false, worker = false, openLinks = false;
     const QStringList args = app.arguments();
@@ -118,18 +118,18 @@ int main(int argc, char **argv)
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
-        fprintf(stderr, "usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
+        fprintf(stderr, "usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
                         "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
         return 2;
     }
 
-    mbrt::QtEventLoop loop;
-    mbrt::HostOptions options;
+    ewgl::QtEventLoop loop;
+    ewgl::HostOptions options;
     options.engine.icuDataFile = icu.toStdString();
-    // MBGL_V8_FLAGS are flags for V8, as for the Qt Quick item.
-    options.engine.flags = qEnvironmentVariable("MBGL_V8_FLAGS").toStdString();
-    options.engine.codeCacheDirectory = mbrt::qtCodeCacheDirectory();
-    mbrt::qtSystemEnvironment(options.environment);
+    // EWGL_V8_FLAGS are flags for V8, as for the Qt Quick item.
+    options.engine.flags = qEnvironmentVariable("EWGL_V8_FLAGS").toStdString();
+    options.engine.codeCacheDirectory = ewgl::qtCodeCacheDirectory();
+    ewgl::qtSystemEnvironment(options.environment);
     // --worker gives the scripts the global scope of a worker instead of a window.
     if (!pageUrl.isEmpty())
         options.environment.url = pageUrl.toStdString();
@@ -138,39 +138,39 @@ int main(int argc, char **argv)
     if (!importMapFile.isEmpty()) {
         QFile file(importMapFile);
         if (!file.open(QIODevice::ReadOnly)) {
-            fprintf(stderr, "mbgl-run: cannot read the import map %s: %s\n", qPrintable(importMapFile), qPrintable(file.errorString()));
+            fprintf(stderr, "ewgl-run: cannot read the import map %s: %s\n", qPrintable(importMapFile), qPrintable(file.errorString()));
             return 2;
         }
         options.environment.importMap = file.readAll().toStdString();
         options.environment.importMapBase = QUrl::fromLocalFile(QFileInfo(importMapFile).absoluteFilePath()).toString().toStdString();
     }
-    options.kind = worker ? mbrt::HostOptions::Kind::Worker : mbrt::HostOptions::Kind::Window;
+    options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
     options.profileDirectory = profileDirectory.toStdString();
     options.measureWebGL = !frameCsv.isEmpty();
-    mbrt::QtHttpClient http;
-    mbrt::QtThreadFactory threads;
+    ewgl::QtHttpClient http;
+    ewgl::QtThreadFactory threads;
 
     std::unique_ptr<QWindow> window;
-    std::unique_ptr<mbrt::QtGlSurface> surface;
+    std::unique_ptr<ewgl::QtGlSurface> surface;
     if (gui) {
         const QStringList size = surfaceSize.split(QLatin1Char('x'));
         const int width = size.value(0).toInt(), height = size.value(1).toInt();
         if (width <= 0 || height <= 0) {
-            fprintf(stderr, "mbgl-run: the size must be WIDTHxHEIGHT\n");
+            fprintf(stderr, "ewgl-run: the size must be WIDTHxHEIGHT\n");
             return 2;
         }
         if (visible)
             window = std::make_unique<QWindow>();
-        surface = std::make_unique<mbrt::QtGlSurface>(window.get());
+        surface = std::make_unique<ewgl::QtGlSurface>(window.get());
         if (!surface->createGlContext()) {
-            fprintf(stderr, "mbgl-run: no OpenGL ES 3 context on platform %s\n", qPrintable(QGuiApplication::platformName()));
+            fprintf(stderr, "ewgl-run: no OpenGL ES 3 context on platform %s\n", qPrintable(QGuiApplication::platformName()));
             return 77;
         }
         surface->destroyGlContext();
         options.environment.width = width;
         options.environment.height = height;
         if (window) {
-            window->setTitle(QStringLiteral("mbgl-run"));
+            window->setTitle(QStringLiteral("ewgl-run"));
             window->resize(width, height);
             window->show();
             options.environment.devicePixelRatio = window->devicePixelRatio();
@@ -182,10 +182,10 @@ int main(int argc, char **argv)
             options.environment.screenHeight = screen->size().height();
         }
     }
-    mbrt::QtGraphics graphics;
+    ewgl::QtGraphics graphics;
     QElapsedTimer clock;
     clock.start();
-    mbrt::Host host(mbrt::Platform{loop, &http, &threads, surface.get(), &graphics}, options);
+    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), &graphics}, options);
     FILE *frames = frameCsv.isEmpty() ? nullptr : fopen(qPrintable(frameCsv), "w");
     if (frames) {
         fprintf(frames, "start_ms,script_ms,present_ms,mark,gl_calls,gl_ms\n");
@@ -210,7 +210,7 @@ int main(int argc, char **argv)
 
     // The logo and the attribution are painted over the map; input goes
     // through the same translation whether a window or a test sends it.
-    mbrt::QtMapOverlay overlay;
+    ewgl::QtMapOverlay overlay;
     if (cssFile.isEmpty()) {
         for (const QString &name : files) {
             const QString beside = QFileInfo(name).absolutePath() + QStringLiteral("/mapbox-gl.css");
@@ -219,10 +219,10 @@ int main(int argc, char **argv)
         }
     }
     if (QFile css(cssFile); !cssFile.isEmpty() && (!css.open(QIODevice::ReadOnly) || !overlay.setStyleSheet(css.readAll())))
-        fprintf(stderr, "mbgl-run: no Mapbox logo in %s\n", qPrintable(cssFile));
+        fprintf(stderr, "ewgl-run: no Mapbox logo in %s\n", qPrintable(cssFile));
     QObject sink; // receives the events of a test when there is no window
     QObject *inputSource = window ? static_cast<QObject *>(window.get()) : &sink;
-    mbrt::QtInput input(host, inputSource, &overlay);
+    ewgl::QtInput input(host, inputSource, &overlay);
     // A link of the overlay opens the system's browser only when asked for:
     // a test presses links too.
     QStringList opened;
@@ -231,7 +231,7 @@ int main(int argc, char **argv)
         if (openLinks)
             QDesktopServices::openUrl(url);
     };
-    host.onOverlayChanged = [&](const mbrt::MapOverlay &model) {
+    host.onOverlayChanged = [&](const ewgl::MapOverlay &model) {
         if (overlay.setModel(model) && surface)
             surface->overlayChanged();
     };
@@ -240,26 +240,26 @@ int main(int argc, char **argv)
     const QPointingDevice touchScreen(QStringLiteral("test touch screen"), 1, QInputDevice::DeviceType::TouchScreen, QPointingDevice::PointerType::Finger,
                                       QInputDevice::Capability::Position, 10, 0);
     int uncaught = 0;
-    host.onUncaught = [&](const mbrt::JsError &error) {
+    host.onUncaught = [&](const ewgl::JsError &error) {
         ++uncaught;
         fprintf(stderr, "%s\n%s\n", error.message.c_str(), error.stack.c_str());
     };
 
-    mbrt::Engine &engine = host.engine();
-    mbrt::Value runner = engine.object();
-    runner.set("quit", engine.function("quit", [&](mbrt::CallInfo &call) {
+    ewgl::Engine &engine = host.engine();
+    ewgl::Value runner = engine.object();
+    runner.set("quit", engine.function("quit", [&](ewgl::CallInfo &call) {
         const int code = call.arg(0).isUndefined() ? 0 : int(call.arg(0).toNumber());
         QTimer::singleShot(0, &app, [code] { QCoreApplication::exit(code); });
-        return mbrt::Value();
+        return ewgl::Value();
     }));
     runner.set("engine", engine.string(engine.version()));
     // __runner.env(name): an environment variable, or undefined.  For what must not appear on a command line.
-    runner.set("env", engine.function("env", [](mbrt::CallInfo &call) {
+    runner.set("env", engine.function("env", [](ewgl::CallInfo &call) {
         const QByteArray name = QByteArray::fromStdString(call.arg(0).toString());
-        return qEnvironmentVariableIsSet(name.constData()) ? call.engine.string(qgetenv(name.constData()).toStdString()) : mbrt::Value();
+        return qEnvironmentVariableIsSet(name.constData()) ? call.engine.string(qgetenv(name.constData()).toStdString()) : ewgl::Value();
     }));
     // __runner.screenshot(path): the frame shown last, as an image file.  False when there is none.
-    runner.set("screenshot", engine.function("screenshot", [&](mbrt::CallInfo &call) {
+    runner.set("screenshot", engine.function("screenshot", [&](ewgl::CallInfo &call) {
         const QImage image = surface ? surface->grab() : QImage();
         return call.engine.boolean(!image.isNull() && image.save(QString::fromStdString(call.arg(0).toString())));
     }));
@@ -271,7 +271,7 @@ int main(int argc, char **argv)
     //   ('touch', 'begin' | 'update' | 'end' | 'cancel', "id:state:x:y,...") with state p(ressed), u(pdated), s(tationary), r(eleased)
     //   ('resize', width, height)
     //   ('leave')
-    runner.set("input", engine.function("input", [&, inputSource](mbrt::CallInfo &call) {
+    runner.set("input", engine.function("input", [&, inputSource](ewgl::CallInfo &call) {
         const std::string kind = call.arg(0).toString();
         const auto number = [&](size_t index) { return call.arg(index).isUndefined() ? 0.0 : call.arg(index).toNumber(); };
         const auto modifiers = [&](size_t index) {
@@ -358,16 +358,16 @@ int main(int argc, char **argv)
         }
         if (event)
             QCoreApplication::postEvent(inputSource, event);
-        return mbrt::Value();
+        return ewgl::Value();
     }));
     // __runner.mark(label): a row in the --frame-csv file that names the frames after it.
-    runner.set("mark", engine.function("mark", [&, frames](mbrt::CallInfo &call) {
+    runner.set("mark", engine.function("mark", [&, frames](ewgl::CallInfo &call) {
         if (frames)
             fprintf(frames, "%.3f,,,%s\n", loop.now(), QString::fromStdString(call.arg(0).toString()).remove(QLatin1Char(',')).toUtf8().constData());
-        return mbrt::Value();
+        return ewgl::Value();
     }));
     // __runner.memory(): {rssKb, pssKb} of the process and {heapUsed, heapTotal, external} of the window's engine in bytes, as JSON text.
-    runner.set("memory", engine.function("memory", [&](mbrt::CallInfo &call) {
+    runner.set("memory", engine.function("memory", [&](ewgl::CallInfo &call) {
         long rss = 0, pss = 0;
         QFile rollup(QStringLiteral("/proc/self/smaps_rollup"));
         if (rollup.open(QIODevice::ReadOnly)) {
@@ -393,7 +393,7 @@ int main(int argc, char **argv)
                 }
             }
         }
-        const mbrt::MemoryUsage memory = call.engine.memoryUsage();
+        const ewgl::MemoryUsage memory = call.engine.memoryUsage();
         // The CPU time of the process so far, all threads.
         rusage usage{};
         getrusage(RUSAGE_SELF, &usage);
@@ -405,11 +405,11 @@ int main(int argc, char **argv)
         return call.engine.string(text);
     }));
     // __runner.uptime(): milliseconds since the process started.
-    runner.set("uptime", engine.function("uptime", [&processClock](mbrt::CallInfo &call) { return call.engine.number(processClock.nsecsElapsed() / 1e6); }));
+    runner.set("uptime", engine.function("uptime", [&processClock](ewgl::CallInfo &call) { return call.engine.number(processClock.nsecsElapsed() / 1e6); }));
     // __runner.overlay(): what is painted over the map, as JSON text.
-    runner.set("overlay", engine.function("overlay", [&](mbrt::CallInfo &call) {
+    runner.set("overlay", engine.function("overlay", [&](ewgl::CallInfo &call) {
         static const char *const corners[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
-        const mbrt::MapOverlay &model = overlay.model();
+        const ewgl::MapOverlay &model = overlay.model();
         const auto quoted = [](const std::string &text) {
             QString out = QString::fromStdString(text);
             out.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -426,19 +426,19 @@ int main(int argc, char **argv)
         return call.engine.string(json.toStdString());
     }));
     // __runner.overlayHit(x, y): what a click there means: "", "toggle", or "link <url>".
-    runner.set("overlayHit", engine.function("overlayHit", [&](mbrt::CallInfo &call) {
+    runner.set("overlayHit", engine.function("overlayHit", [&](ewgl::CallInfo &call) {
         const QSizeF size = window ? QSizeF(window->size()) : QSizeF(host.engine().global().get("innerWidth").toNumber(), host.engine().global().get("innerHeight").toNumber());
-        const mbrt::QtMapOverlay::Hit hit = overlay.hitTest(QPointF(call.arg(0).toNumber(), call.arg(1).toNumber()), size);
-        if (hit.kind == mbrt::QtMapOverlay::Hit::Kind::Link)
+        const ewgl::QtMapOverlay::Hit hit = overlay.hitTest(QPointF(call.arg(0).toNumber(), call.arg(1).toNumber()), size);
+        if (hit.kind == ewgl::QtMapOverlay::Hit::Kind::Link)
             return call.engine.string("link " + hit.url.toStdString());
-        return call.engine.string(hit.kind == mbrt::QtMapOverlay::Hit::Kind::ToggleAttribution ? "toggle" : "");
+        return call.engine.string(hit.kind == ewgl::QtMapOverlay::Hit::Kind::ToggleAttribution ? "toggle" : "");
     }));
     // __runner.opened(): the links followed so far, one per line.
-    runner.set("opened", engine.function("opened", [&](mbrt::CallInfo &call) { return call.engine.string(opened.join(QLatin1Char('\n')).toStdString()); }));
+    runner.set("opened", engine.function("opened", [&](ewgl::CallInfo &call) { return call.engine.string(opened.join(QLatin1Char('\n')).toStdString()); }));
     // --arg VALUE, any number of times: __runner.args is their newline-joined list.
     runner.set("args", engine.string(scriptArgs.join(QLatin1Char('\n')).toStdString()));
     // __runner.imports: the address of each module given with --import, by its global name.
-    const mbrt::Value imports = engine.object();
+    const ewgl::Value imports = engine.object();
     runner.set("imports", imports);
     engine.global().set("__runner", runner);
 
@@ -451,7 +451,7 @@ int main(int argc, char **argv)
             const double start = loop.now();
             bool finished = false, failed = false;
             QEventLoop waiting;
-            host.importModule(address.toStdString(), [&](std::expected<mbrt::Value, mbrt::JsError> result) {
+            host.importModule(address.toStdString(), [&](std::expected<ewgl::Value, ewgl::JsError> result) {
                 finished = true;
                 if (!result) {
                     failed = true;
@@ -459,7 +459,7 @@ int main(int argc, char **argv)
                 } else if (!global.isEmpty()) {
                     imports.set(global.toStdString(), host.engine().string(address.toStdString()));
                     // The default export when there is one, as `import NAME from` gives it.
-                    const mbrt::Value byDefault = result->get("default");
+                    const ewgl::Value byDefault = result->get("default");
                     host.engine().global().set(global.toStdString(), byDefault.isUndefined() ? *result : byDefault);
                 }
                 waiting.quit();
@@ -467,19 +467,19 @@ int main(int argc, char **argv)
             if (!finished) {
                 QTimer::singleShot(timeout > 0 ? timeout : 60000, &waiting, [&] { waiting.exit(1); });
                 if (waiting.exec() != 0) {
-                    fprintf(stderr, "mbgl-run: %s did not load in time\n", qPrintable(module));
+                    fprintf(stderr, "ewgl-run: %s did not load in time\n", qPrintable(module));
                     return 124;
                 }
             }
             if (failed)
                 return 1;
             if (verbose)
-                fprintf(stderr, "mbgl-run: %s imported in %.1f ms\n", qPrintable(module), loop.now() - start);
+                fprintf(stderr, "ewgl-run: %s imported in %.1f ms\n", qPrintable(module), loop.now() - start);
             continue;
         }
         QFile file(name);
         if (!file.open(QIODevice::ReadOnly)) {
-            fprintf(stderr, "mbgl-run: cannot read %s\n", qPrintable(name));
+            fprintf(stderr, "ewgl-run: cannot read %s\n", qPrintable(name));
             return 2;
         }
         const QByteArray source = file.readAll();
@@ -490,7 +490,7 @@ int main(int argc, char **argv)
             return 1;
         }
         if (verbose)
-            fprintf(stderr, "mbgl-run: %s evaluated in %.1f ms\n", qPrintable(name), loop.now() - start);
+            fprintf(stderr, "ewgl-run: %s evaluated in %.1f ms\n", qPrintable(name), loop.now() - start);
     }
     for (const QString &expression : expressions) {
         const QByteArray source = expression.toUtf8();
@@ -513,7 +513,7 @@ int main(int argc, char **argv)
     // --timeout 0 waits for ever, for a window someone looks at.
     if (timeout > 0) {
         QTimer::singleShot(timeout, &app, [] {
-            fprintf(stderr, "mbgl-run: timed out\n");
+            fprintf(stderr, "ewgl-run: timed out\n");
             QCoreApplication::exit(124);
         });
     }

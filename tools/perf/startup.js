@@ -4,7 +4,7 @@
 // whoever started the process can take them from the moment before it did:
 // that includes loading the program itself.
 //
-// Runs in mbgl-run and in tools/webengine-ref, like tour.js.
+// Runs in ewgl-run and in tools/webengine-ref, like tour.js.
 // Environment: MAPBOX_ACCESS_TOKEN; MAPBOX_STYLE (default Streets v12);
 // TOUR_ZOOM, TOUR_PITCH (default 14 and 0).
 // Every run is one map load on the account of the token.

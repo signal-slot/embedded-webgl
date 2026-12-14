@@ -23,19 +23,19 @@
 #include <atomic>
 #include <mutex>
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
 // How long a response may be kept, in seconds: thirty days, the limit of the
-// terms for map data (docs/research/licenses.md, 3.6).  MBRT_HTTP_CACHE_DAYS
+// terms for map data (docs/research/licenses.md, 3.6).  EWGL_HTTP_CACHE_DAYS
 // makes it shorter, never longer.
 qint64 keptSeconds()
 {
     static const qint64 seconds = [] {
         const double limit = 30.0 * 86400;
         bool given = false;
-        const double days = qEnvironmentVariable("MBRT_HTTP_CACHE_DAYS").toDouble(&given);
+        const double days = qEnvironmentVariable("EWGL_HTTP_CACHE_DAYS").toDouble(&given);
         return qint64(given && days > 0 && days * 86400 < limit ? days * 86400 : limit);
     }();
     return seconds;
@@ -225,13 +225,13 @@ void prepareNetworkOnce()
 
 QString cacheDirectory()
 {
-    const QString choice = qEnvironmentVariable("MBRT_HTTP_CACHE");
+    const QString choice = qEnvironmentVariable("EWGL_HTTP_CACHE");
     if (choice == QLatin1String("off"))
         return {};
     if (!choice.isEmpty())
         return QDir(choice).absolutePath();
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
-    return cache.isEmpty() ? QString() : QDir(cache).filePath(QStringLiteral("mbrt/http"));
+    return cache.isEmpty() ? QString() : QDir(cache).filePath(QStringLiteral("ewgl/http"));
 }
 
 } // namespace
@@ -245,7 +245,7 @@ QtHttpClient::QtHttpClient(QObject *parent) : QObject(parent)
         auto *cache = new DiskCache(&m_manager);
         cache->setCacheDirectory(directory);
         bool given = false;
-        const qint64 megabytes = qEnvironmentVariable("MBRT_HTTP_CACHE_MB").toLongLong(&given);
+        const qint64 megabytes = qEnvironmentVariable("EWGL_HTTP_CACHE_MB").toLongLong(&given);
         cache->setMaximumCacheSize((given && megabytes > 0 ? megabytes : 200) * 1024 * 1024);
         m_manager.setCache(cache);
         sweepLater(directory);
@@ -304,4 +304,4 @@ void QtHttpClient::abort(RequestId id)
         reply->abort(); // emits finished(), which reports the abort
 }
 
-} // namespace mbrt
+} // namespace ewgl

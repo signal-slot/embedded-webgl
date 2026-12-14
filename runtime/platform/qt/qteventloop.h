@@ -1,4 +1,4 @@
-// mbrt::EventLoop on the Qt event loop of the thread that creates it.
+// ewgl::EventLoop on the Qt event loop of the thread that creates it.
 
 #pragma once
 
@@ -10,7 +10,7 @@
 
 class QTimer;
 
-namespace mbrt {
+namespace ewgl {
 
 class QtEventLoop : public QObject, public EventLoop {
 public:
@@ -38,4 +38,4 @@ private:
     int m_background = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

@@ -4,7 +4,7 @@
 
 #include "host.h"
 
-namespace mbrt {
+namespace ewgl {
 
 namespace {
 
@@ -60,4 +60,4 @@ void overlay::toggleAttribution(Host &host)
     });
 }
 
-} // namespace mbrt
+} // namespace ewgl

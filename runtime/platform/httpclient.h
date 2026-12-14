@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 struct HttpRequest {
     std::string method = "GET";
@@ -51,4 +51,4 @@ public:
     virtual void abort(RequestId id) = 0;
 };
 
-} // namespace mbrt
+} // namespace ewgl

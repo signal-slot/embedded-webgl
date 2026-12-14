@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace mbrt {
+namespace ewgl {
 
 // The image upside down.  QImage::flipped() is new in Qt 6.9; Debian 13 on
 // the Raspberry Pi has Qt 6.8, where mirrored() does the same.
@@ -65,4 +65,4 @@ inline QRect paintedRect(const QImage &image)
     return top < 0 ? QRect() : QRect(QPoint(left, top), QPoint(right, bottom));
 }
 
-} // namespace mbrt
+} // namespace ewgl

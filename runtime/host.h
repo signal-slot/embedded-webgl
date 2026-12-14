@@ -16,7 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace mbrt {
+namespace ewgl {
 
 enum class LogLevel { Debug, Log, Info, Warn, Error };
 
@@ -25,7 +25,7 @@ enum class LogLevel { Debug, Log, Info, Warn, Error };
 // made up (docs/research/licenses.md, 3.3).
 struct Environment {
     std::string url = "http://localhost/";     // the page's address; requests carry it as the referrer
-    std::string userAgent = "qt-mapbox-gl-js";
+    std::string userAgent = "embedded-webgl";
     std::vector<std::string> languages = {"en-US"};
     std::string platform = "Linux";
     int hardwareConcurrency = 1;
@@ -211,4 +211,4 @@ void installScripts(Host &host);
 // function it yields with `native` and the host's internal object.  Aborts when the source is broken.
 void runInternal(Host &host, std::string_view name, std::string_view source, const Value &native);
 
-} // namespace mbrt
+} // namespace ewgl

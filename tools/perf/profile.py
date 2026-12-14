@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lists where a .cpuprofile (written by `mbgl-run --profile DIR`) spent its time.
+"""Lists where a .cpuprofile (written by `ewgl-run --profile DIR`) spent its time.
 
 Usage: profile.py FILE.cpuprofile [COUNT]
 

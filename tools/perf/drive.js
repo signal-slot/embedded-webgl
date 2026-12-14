@@ -1,5 +1,5 @@
 // The drive of the Qt Quick example (examples/quick/NaviDemo.qml) as a page
-// script, for measuring it in mbgl-run and in Qt WebEngine
+// script, for measuring it in ewgl-run and in Qt WebEngine
 // (tools/webengine-ref) alike: the same route, the same layers for the route
 // and the car, the guiding view (zoom 18, direction of travel up), the camera
 // and the car moved together once per animation frame at 60 km/h, to the end

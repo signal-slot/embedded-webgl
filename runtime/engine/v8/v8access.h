@@ -1,5 +1,5 @@
 // For the parts of the runtime that talk to V8 directly instead of going
-// through mbrt::Value: the WebGL binding, whose functions are called
+// through ewgl::Value: the WebGL binding, whose functions are called
 // thousands of times per frame (docs/architecture.md, 4.1).
 
 #pragma once
@@ -8,7 +8,7 @@
 
 #include <v8.h>
 
-namespace mbrt::v8access {
+namespace ewgl::v8access {
 
 v8::Isolate *isolate(Engine &engine);
 // Needs a HandleScope of the engine's isolate.
@@ -34,4 +34,4 @@ inline NativeObject *nativeObject(v8::Local<v8::Value> value)
     return static_cast<NativeObject *>(object->GetAlignedPointerFromInternalField(0, v8::kEmbedderDataTypeTagDefault));
 }
 
-} // namespace mbrt::v8access
+} // namespace ewgl::v8access

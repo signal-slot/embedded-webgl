@@ -7,13 +7,13 @@
 
 #pragma once
 
-namespace mbrt {
+namespace ewgl {
 
 // Limits the allocator to two areas and lets blocks of 64 kB and more be
 // mapped on their own, so that they go back to the system when freed.  For
 // the whole process, so the application decides: call it early, before the
 // threads start.  Does nothing where the allocator is not glibc's, and when
-// MBRT_ALLOCATOR=default is in the environment (for measurements).
+// EWGL_ALLOCATOR=default is in the environment (for measurements).
 void tuneAllocator();
 
-} // namespace mbrt
+} // namespace ewgl

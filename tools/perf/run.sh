@@ -6,9 +6,9 @@
 # With `profile` the runtime also writes CPU profiles; sampling slows it
 # down, so times and memory are compared from runs without it.
 #
-# `runtime` is this project's mbgl-run in a window; `webengine` is the same
+# `runtime` is this project's ewgl-run in a window; `webengine` is the same
 # script in Qt WebEngine (tools/webengine-ref), the reference of SoW 7.
-# MBGL_RUN names another mbgl-run to measure (another build, for a comparison).
+# EWGL_RUN names another ewgl-run to measure (another build, for a comparison).
 # The token comes from ~/.env (MAPBOX_ACCESS_TOKEN); the style and the camera
 # from MAPBOX_STYLE, TOUR_ZOOM and TOUR_PITCH.  Results go to build/perf/NAME/:
 # the log (access token removed), frames.csv, summary.csv, a picture of the
@@ -27,7 +27,7 @@ if [ "${3:-}" = profile ]; then profile="--profile $out"; fi
 redact() { sed -E 's/access_token=[A-Za-z0-9._-]+/access_token=.../g'; }
 case $engine in
 runtime)
-    "${MBGL_RUN:-$root/build/runtime/mbgl-run}" --window 800x600 --timeout 150000 --wait --log startup,worker,webgl,net,frame,memory \
+    "${EWGL_RUN:-$root/build/runtime/ewgl-run}" --window 800x600 --timeout 150000 --wait --log startup,worker,webgl,net,frame,memory \
 $profile --frame-csv "$out/frames.csv" --arg "$out/map.png" "$dist/mapbox-gl.js" "$root/tools/perf/tour.js" 2>&1 | redact > "$out/run.log" ;;
 webengine)
     QTWEBENGINE_CHROMIUM_FLAGS="--force-device-scale-factor=1" "$root/build/runtime/webengine-ref" --size 800x600 \

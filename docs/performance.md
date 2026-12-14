@@ -5,7 +5,7 @@ SoW の Phase 1 受入基準「起動・描画・Worker・WebGL 各段階のロ�
 
 - 計測日：2026-11-21
 - 対象：Mapbox GL JS 3.35.0、800×600、画素比 1、アクセストークンあり
-- ランタイム：V8 15.2、Qt 6.11.3、ウィンドウ表示（`mbgl-run --window`）
+- ランタイム：V8 15.2、Qt 6.11.3、ウィンドウ表示（`ewgl-run --window`）
 - 比較対象：Qt WebEngine 6.11.3（Chromium 140）、`QWebEngineView`
 - マシン：x86_64 Linux、22 論理コア、Intel Arc Graphics（Mesa 26.3.1、OpenGL ES 3.2）、Wayland
 - 道具：`tools/perf/`、`tools/webengine-ref/`
@@ -162,7 +162,7 @@ python3 tools/perf/compare-images.py A.png B.png DIFF.png --skip-bottom 30
 
 | 項目 | ランタイム | Qt WebEngine |
 | --- | ---: | ---: |
-| 本体 | 36.5 MB（`mbgl-run`、V8 を静的に結合、シンボルを除いたあと） | 205.7 MB（`libQt6WebEngineCore.so`） |
+| 本体 | 36.5 MB（`ewgl-run`、V8 を静的に結合、シンボルを除いたあと） | 205.7 MB（`libQt6WebEngineCore.so`） |
 | 付属のデータ | 10.9 MB（ICU のデータ） | 15 MB（`resources` ディレクトリ） |
 
 - ランタイムは、ほかに Qt の Core、Gui、Network、OpenGL、Svg を使う。
@@ -239,9 +239,9 @@ Streets の操作 1 回分の、スレッドごとの内訳である（`tools/pe
 
 | 目的 | 方法 |
 | --- | --- |
-| 段階ごとのログ | `mbgl-run --log startup,worker,webgl,net,frame,memory`（`all` で全部） |
-| フレームごとの記録 | `mbgl-run --frame-csv FILE`。区切りは `__runner.mark(名前)`。集計は `tools/perf/frames.py` |
-| CPU プロファイル | `mbgl-run --profile DIR`。`window.cpuprofile` と Worker ごとのファイルができる。Chrome の DevTools で開けるほか、`tools/perf/profile.py` で上位の関数を出せる |
+| 段階ごとのログ | `ewgl-run --log startup,worker,webgl,net,frame,memory`（`all` で全部） |
+| フレームごとの記録 | `ewgl-run --frame-csv FILE`。区切りは `__runner.mark(名前)`。集計は `tools/perf/frames.py` |
+| CPU プロファイル | `ewgl-run --profile DIR`。`window.cpuprofile` と Worker ごとのファイルができる。Chrome の DevTools で開けるほか、`tools/perf/profile.py` で上位の関数を出せる |
 | メモリと CPU 時間 | スクリプトから `__runner.memory()` |
 | 画像の比較 | `tools/perf/compare-images.py` |
 | 組み込み側から | `Host::onLog`、`Host::onFrame`、`HostOptions::profileDirectory`、`HostOptions::measureWebGL`、`Engine::memoryUsage()` |
