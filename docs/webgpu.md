@@ -95,7 +95,9 @@ How a frame is shown today:
    `alphaMode: "opaque"` sets the alpha to 1. `bgra8unorm` and `rgba16float` are converted.
 3. `PixelPresenter` (`webgpu.cpp`) uploads the pixels into a texture of the surface's OpenGL ES context and calls `Surface::present()`.
 
-So every surface shows WebGPU frames without knowing of WebGPU: `__runner.screenshot`, the C library, Slint, Flutter and Qt.
+So a surface shows WebGPU frames without knowing of WebGPU.
+This was run with the two runners (`ewgl-run`, `ewgl-run-native`) and with the C library.
+The Slint and Flutter views and the Qt Quick item use the same surfaces, but were not run with a WebGPU page.
 The cost is one readback and one upload for each frame, and a wait for the GPU.
 
 The surface shows one canvas: the one that got its context last.
