@@ -15,6 +15,7 @@ use embedded_webgl::{Options, directory_url, file_url};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -74,6 +75,21 @@ fn number(json: &str, name: &str) -> Option<f64> {
     rest.split([',', '}']).next()?.trim().parse().ok()
 }
 
+// The handler of the page's messages must be Send, which the view is not; it
+// runs on the UI thread, where the view lives.
+thread_local!(static PAGE: RefCell<Option<embedded_webgl::slint::WebGlView>> = const { RefCell::new(None) });
+
+/// What the self test ends the process with; the first result counts.
+static SELF_TEST_EXIT: AtomicI32 = AtomicI32::new(-1);
+
+/// Ends the self test.  It does not call `std::process::exit` here: the page
+/// still draws on its own threads, and exiting under them crashes in the
+/// OpenGL driver.  The event loop ends instead, and `main` destroys the view.
+fn end_self_test(code: i32) {
+    let _ = SELF_TEST_EXIT.compare_exchange(-1, code, Ordering::SeqCst, Ordering::SeqCst);
+    let _ = slint::quit_event_loop();
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().collect();
     let self_test = arguments.iter().position(|a| a == "--self-test").map(|i| arguments.get(i + 1).cloned().ok_or("--self-test needs a file name")).transpose()?;
@@ -112,15 +128,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.set_status(message.into());
             }
             if self_test {
-                std::process::exit(1);
+                end_self_test(1);
             }
         }
     });
     view.on_message({
         let weak = app.as_weak();
         let self_test = self_test.clone();
-        // The handler must be Send, which the view is not; it runs on this thread, where the view lives.
-        thread_local!(static PAGE: RefCell<Option<embedded_webgl::slint::WebGlView>> = const { RefCell::new(None) });
         PAGE.set(Some(view.clone()));
         move |json| {
             let Some(app) = weak.upgrade() else { return };
@@ -136,7 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Err(reason) = &result {
                     eprintln!("self test FAILED: {reason}");
                 }
-                std::process::exit(if result.is_ok() { 0 } else { 1 });
+                end_self_test(if result.is_ok() { 0 } else { 1 });
             };
             STEP.with_borrow_mut(|(step, before)| {
                 use slint::platform::{PointerEventButton, WindowEvent};
@@ -257,16 +271,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match result {
                 Ok(()) => {
                     eprintln!("self test: wrote {output} ({width}x{height})");
-                    std::process::exit(0);
+                    end_self_test(0);
                 }
                 Err(reason) => {
                     eprintln!("self test FAILED: {output}: {reason}");
-                    std::process::exit(1);
+                    end_self_test(1);
                 }
             }
         });
     }
 
     app.run()?;
-    Ok(())
+    // The page has threads of its own that draw.  They must be gone before
+    // the process exits: destroy every view first.
+    PAGE.set(None);
+    drop(view);
+    drop(app);
+    match SELF_TEST_EXIT.load(Ordering::SeqCst) {
+        -1 | 0 => Ok(()),
+        code => std::process::exit(code),
+    }
 }

@@ -48,9 +48,11 @@ test('a render pass clears to the clear value', async () => {
     const device = await newDevice();
     const texture = target(device, 4, 4);
     await valid(device, async () => {
-        draw(device, texture, null, null, {clearValue: {r: 1, g: 0.5, b: 0, a: 1}});
+        // 0.4 is 102 of 255 exactly.  A value between two steps, such as 0.5
+        // (127.5), may be rounded either way: GPUs differ.
+        draw(device, texture, null, null, {clearValue: {r: 1, g: 0.4, b: 0, a: 1}});
         const pixels = await readPixels(device, texture);
-        for (let i = 0; i < 16; i++) assertEqual(Array.from(pixels.subarray(i * 4, i * 4 + 4)), [255, 128, 0, 255], `pixel ${i}`);
+        for (let i = 0; i < 16; i++) assertEqual(Array.from(pixels.subarray(i * 4, i * 4 + 4)), [255, 102, 0, 255], `pixel ${i}`);
     });
 });
 
@@ -209,7 +211,7 @@ test('blending, the blend constant, the scissor and the write mask', async () =>
     const device = await newDevice();
     const texture = target(device, 4, 4);
     const module = device.createShaderModule({code: `${fullScreen}
-        @fragment fn fragment() -> @location(0) vec4f { return vec4f(1, 1, 1, 0.5); }`});
+        @fragment fn fragment() -> @location(0) vec4f { return vec4f(1, 1, 1, 0.4); }`});
     await valid(device, async () => {
         const blended = device.createRenderPipeline({layout: 'auto', vertex: {module}, fragment: {module, targets: [{
             format, blend: {color: {srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add'}, alpha: {srcFactor: 'one', dstFactor: 'zero'}}
@@ -218,7 +220,7 @@ test('blending, the blend constant, the scissor and the write mask', async () =>
             format, blend: {color: {srcFactor: 'constant', dstFactor: 'zero'}, alpha: {srcFactor: 'one', dstFactor: 'zero'}}, writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN
         }]}});
         draw(device, texture, blended, (pass) => {
-            // Row 0: white at half alpha over black.
+            // Row 0: white at an alpha of 0.4 over black: 102 of 255 exactly.
             pass.setScissorRect(0, 0, 4, 1);
             pass.draw(3);
             // Row 1: white times the constant, and blue is not written.
@@ -228,7 +230,7 @@ test('blending, the blend constant, the scissor and the write mask', async () =>
             pass.draw(3);
         }, {clearValue: [0, 0, 0, 1]});
         const pixels = await readPixels(device, texture);
-        assertEqual(pixelAt(pixels, 4, 2, 0), [128, 128, 128, 128]);
+        assertEqual(pixelAt(pixels, 4, 2, 0), [102, 102, 102, 102]);
         assertEqual(pixelAt(pixels, 4, 2, 1), [51, 102, 0, 255]);
         assertEqual(pixelAt(pixels, 4, 2, 2), [0, 0, 0, 255], 'outside the scissor');
     });

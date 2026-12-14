@@ -103,7 +103,10 @@ typedef struct ewgl_view_options {
 /* Makes a view and starts its thread.  Returns null when that fails, with
  * the reason in *error if `error` is not null; free it with ewgl_free(). */
 EWGL_API ewgl_view *ewgl_view_create(const ewgl_view_options *options, char **error);
-/* Ends the page, waits for its thread, and frees the view and its textures. */
+/* Ends the page, waits for its thread, and frees the view and its textures.
+ * Destroy every view before the process exits (exit(), or a return from
+ * main): a page draws on threads of its own, and an OpenGL driver that is
+ * unloaded under them crashes. */
 EWGL_API void ewgl_view_destroy(ewgl_view *view);
 EWGL_API void ewgl_free(void *memory);
 
