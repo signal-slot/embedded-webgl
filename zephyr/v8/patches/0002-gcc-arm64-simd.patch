@@ -1,0 +1,132 @@
+gcc on arm64: SVE code for clang only, explicit Neon vector types
+
+simd.cc did not compile with gcc for arm64, for two reasons.
+
+- The SVE search is written with clang's builtins (__builtin_sve_*) and
+  clang's spelling of the target attribute ("sve"; gcc wants "+sve").  It is
+  now compiled only by clang (SVE64).  With gcc the Neon code is used, as on
+  a CPU without SVE.
+- The hex decoder passes uint8x16_t where the Neon functions take uint16x8_t
+  or return uint64x2_t.  clang converts between vectors of one size; gcc does
+  not.  The conversions are now written out (vreinterpretq_*), which
+  generates the same code.
+
+diff --git a/src/objects/simd.cc b/src/objects/simd.cc
+index 77e3ae9b..7bbfb0b8 100644
+--- a/src/objects/simd.cc
++++ b/src/objects/simd.cc
+@@ -31,6 +31,11 @@
+ // types are not available). Note that ARM64 is guaranteed to have Neon.
+ #define NEON64
+ #include <arm_neon.h>
++// The SVE code below is written with clang's builtins (__builtin_sve_*) and
++// clang's spelling of the target attribute; gcc has neither.
++#ifdef __clang__
++#define SVE64
++#endif
+ #endif
+ 
+ namespace v8 {
+@@ -55,11 +60,11 @@ inline SimdKinds get_vectorization_kind() {
+     return SimdKinds::kSSE;
+   }
+ #elif defined(NEON64)
+-#if V8_TARGET_ARCH_ARM64
++#if V8_TARGET_ARCH_ARM64 && defined(SVE64)
+   if (CpuFeatures::IsSupported(SVE)) {
+     return SimdKinds::kSVE;
+   }
+-#endif  // V8_TARGET_ARCH_ARM64
++#endif  // V8_TARGET_ARCH_ARM64 && defined(SVE64)
+ 
+   // No need for a runtime check since all Arm64 CPUs have Neon.
+   return SimdKinds::kNeon;
+@@ -348,7 +353,7 @@ uintptr_t fast_search_avx(T* array, uintptr_t array_len, uintptr_t index,
+ }
+ #endif  // ifdef __SSE3__
+ 
+-#ifdef NEON64
++#ifdef SVE64
+ 
+ template <typename ScalarType>
+ struct SVEOperations {
+@@ -628,7 +633,7 @@ TARGET_SVE inline uintptr_t fast_search_sve(T* array, uintptr_t array_len,
+   return no_match;
+ }
+ 
+-#endif  // NEON64
++#endif  // SVE64
+ 
+ #undef IS_CLANG_WIN
+ #undef VECTORIZED_LOOP_Neon
+@@ -637,15 +642,15 @@ TARGET_SVE inline uintptr_t fast_search_sve(T* array, uintptr_t array_len,
+ template <typename T>
+ inline uintptr_t search(T* array, uintptr_t array_len, uintptr_t index,
+                         T search_element) {
+-#ifdef NEON64
++#if defined(SVE64)
+   if (get_vectorization_kind() == SimdKinds::kSVE) {
+     return fast_search_sve(array, array_len, index, search_element);
+   }
+-#else
++#elif !defined(NEON64)
+   if (get_vectorization_kind() == SimdKinds::kAVX2) {
+     return fast_search_avx(array, array_len, index, search_element);
+   }
+-#endif  // NEON64
++#endif
+ 
+   return fast_search_noavx(array, array_len, index, search_element);
+ }
+@@ -1256,7 +1261,8 @@ bool Uint8ArrayFromHexWithNeon(const base::Vector<T>& input_vector,
+       uint8x16_t second_part_first_batch =
+           vld1q_u8(reinterpret_cast<const uint8_t*>(&input_vector[i + 8]));
+       first_batch =
+-          vmovn_high_u16(vmovn_u16(first_batch), second_part_first_batch);
++          vmovn_high_u16(vmovn_u16(vreinterpretq_u16_u8(first_batch)),
++                         vreinterpretq_u16_u8(second_part_first_batch));
+     }
+ 
+     // Load second batch of 16 hex characters into a Neon register
+@@ -1269,7 +1275,8 @@ bool Uint8ArrayFromHexWithNeon(const base::Vector<T>& input_vector,
+       uint8x16_t second_part_second_batch =
+           vld1q_u8(reinterpret_cast<const uint8_t*>(&input_vector[i + 24]));
+       second_batch =
+-          vmovn_high_u16(vmovn_u16(second_batch), second_part_second_batch);
++          vmovn_high_u16(vmovn_u16(vreinterpretq_u16_u8(second_batch)),
++                         vreinterpretq_u16_u8(second_part_second_batch));
+     }
+ 
+     // low nibbles are values with even indexes in fist_batch.
+@@ -1287,15 +1294,17 @@ bool Uint8ArrayFromHexWithNeon(const base::Vector<T>& input_vector,
+     // Append low nibbles of first batch and second batch and remove 0x00s.
+     // (0x36, 0x66, 0x46, 0x32, 0x31, 0x32, 0x31, 0x32, 0x36, 0x66, 0x66, 0x32,
+     // 0x31, 0x32, 0x31, 0x66)
+-    uint8x16_t lo_nibbles = vmovn_high_u16(vmovn_u16(first_batch_lo_nibbles),
+-                                           second_batch_lo_nibbles);
++    uint8x16_t lo_nibbles = vmovn_high_u16(
++        vmovn_u16(vreinterpretq_u16_u8(first_batch_lo_nibbles)),
++        vreinterpretq_u16_u8(second_batch_lo_nibbles));
+ 
+     // high nibbles are values with odd indexes in loaded batchs.
+     // vmovn_high_u16 and vmovn_u16 narrow input words by dropping most
+     // significant byte. (0x36, 0x36, 0x36, 0x36, 0x36, 0x37, 0x36, 0x37, 0x36,
+     // 0x36, 0x36, 0x36, 0x36, 0x37, 0x36, 0x66)
+     uint8x16_t hi_nibbles =
+-        vmovn_high_u16(vmovn_u16(first_batch), second_batch);
++        vmovn_high_u16(vmovn_u16(vreinterpretq_u16_u8(first_batch)),
++                       vreinterpretq_u16_u8(second_batch));
+ 
+     // mapping low nibbles to uint8_t values.
+     // (0x06, 0x0f, 0x0f, 0x02, 0x01, 0x02, 0x01, 0x02, 0x06, 0x0f, 0x0f, 0x02,
+@@ -1325,8 +1334,8 @@ bool Uint8ArrayFromHexWithNeon(const base::Vector<T>& input_vector,
+     // uint8_t values.
+     // (0x60, 0x60, 0x60, 0x60, 0x60, 0x70, 0x60, 0x70, 0x60, 0x60, 0x60, 0x60,
+     // 0x60, 0x70, 0x60, 0xf0)
+-    uint8x16_t uint8_shifted_high_nibbles =
+-        vshlq_n_u64(vreinterpretq_u64_u8(uint8_high_nibbles), 4);
++    uint8x16_t uint8_shifted_high_nibbles = vreinterpretq_u8_u64(
++        vshlq_n_u64(vreinterpretq_u64_u8(uint8_high_nibbles), 4));
+ 
+     // final result of combining pairs of uint8_t values of low and high
+     // nibbles.

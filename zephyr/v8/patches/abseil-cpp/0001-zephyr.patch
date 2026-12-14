@@ -1,0 +1,122 @@
+abseil: build and link for Zephyr (picolibc, Zephyr's POSIX API)
+
+Apply in V8's third_party/abseil-cpp (its own git checkout).
+
+- config.h: ABSL_HAVE_MMAP on Zephyr with an MMU and POSIX mapped files.
+  Zephyr's mmap() maps anonymous pages.  Without it LowLevelAlloc and the
+  code that waits on a Mutex are compiled to nothing, and V8 did not link
+  (CreateThreadIdentity, AbslInternalPerThreadSemWait).
+- thread_identity.h: the identity of a thread is kept in a thread_local
+  variable (ABSL_THREAD_IDENTITY_MODE_USE_CPP11), not with
+  pthread_setspecific().  Zephyr's pthread_setspecific() fails on a thread
+  that pthread_create() did not start, such as main.  Main then got a new
+  identity on every call, waited on a semaphore that nobody posted, and V8
+  hung in the first garbage collection that used a worker thread.
+- config.h: no ABSL_HAVE_ALARM: Zephyr has no alarm().
+- elf_mem_image.h: no ABSL_HAVE_ELF_MEM_IMAGE: there is no <link.h> and no
+  dynamic loader.
+- sysinfo.cc: O_CLOEXEC only where it exists (Zephyr has no exec).
+- time_zone_libc.cc: picolibc's struct tm has no tm_gmtoff and tm_zone, and
+  Zephyr keeps no time zone: local time is UTC.
+- time_zone_format.cc: no strptime().  A Zephyr application is compiled
+  with _POSIX_C_SOURCE alone, and picolibc declares strptime() for XSI only.
+  The portable parser that MSVC uses is taken.
+
+diff --git a/absl/base/config.h b/absl/base/config.h
+index 4a35ff1..c296b22 100644
+--- a/absl/base/config.h
++++ b/absl/base/config.h
+@@ -382,6 +382,10 @@ static_assert(ABSL_INTERNAL_INLINE_NAMESPACE_STR[0] != 'h' ||
+     defined(__hexagon__) || defined(__XTENSA__) ||                        \
+     defined(_WASI_EMULATED_MMAN)
+ #define ABSL_HAVE_MMAP 1
++#elif defined(__ZEPHYR__) && defined(CONFIG_MMU) && \
++    defined(CONFIG_POSIX_MAPPED_FILES)
++// Zephyr's mmap() maps anonymous pages when the kernel runs with an MMU.
++#define ABSL_HAVE_MMAP 1
+ #endif
+ 
+ // ABSL_HAVE_PTHREAD_GETSCHEDPARAM
+@@ -457,6 +461,8 @@ static_assert(ABSL_INTERNAL_INLINE_NAMESPACE_STR[0] != 'h' ||
+ #elif defined(__Fuchsia__)
+ // Signals don't exist on fuchsia.
+ #elif defined(__hexagon__)
++#elif defined(__ZEPHYR__)
++// Zephyr has no alarm().
+ #else
+ // other standard libraries
+ #define ABSL_HAVE_ALARM 1
+diff --git a/absl/base/internal/sysinfo.cc b/absl/base/internal/sysinfo.cc
+index b103f49..ab6fe0c 100644
+--- a/absl/base/internal/sysinfo.cc
++++ b/absl/base/internal/sysinfo.cc
+@@ -202,7 +202,7 @@ static double GetNominalCPUFrequency() {
+ // and the memory location pointed to by value is set to the value read.
+ static bool ReadLongFromFile(const char *file, long *value) {
+   bool ret = false;
+-#if defined(_POSIX_C_SOURCE)
++#if defined(_POSIX_C_SOURCE) && defined(O_CLOEXEC)
+   const int file_mode = (O_RDONLY | O_CLOEXEC);
+ #else
+   const int file_mode = O_RDONLY;
+diff --git a/absl/base/internal/thread_identity.h b/absl/base/internal/thread_identity.h
+index 0c2d619..84383ca 100644
+--- a/absl/base/internal/thread_identity.h
++++ b/absl/base/internal/thread_identity.h
+@@ -273,6 +273,11 @@ void ClearCurrentThreadIdentity();
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+ #elif defined(__APPLE__) && defined(ABSL_HAVE_THREAD_LOCAL)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
++#elif defined(__ZEPHYR__) && defined(ABSL_HAVE_THREAD_LOCAL)
++// Zephyr's pthread_setspecific() fails on a thread that pthread_create() did
++// not start, such as main.  With the identity kept there, main would get a
++// new identity on every call and wait on a semaphore that nobody posts.
++#define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+ #elif ABSL_PER_THREAD_TLS && defined(__GOOGLE_GRTE_VERSION__) && \
+     (__GOOGLE_GRTE_VERSION__ >= 20140228L)
+ // Support for async-safe TLS was specifically added in GRTEv4.  It's not
+diff --git a/absl/debugging/internal/elf_mem_image.h b/absl/debugging/internal/elf_mem_image.h
+index c8a1036..f30f6b8 100644
+--- a/absl/debugging/internal/elf_mem_image.h
++++ b/absl/debugging/internal/elf_mem_image.h
+@@ -35,7 +35,7 @@
+ #if defined(__ELF__) && !defined(__OpenBSD__) && !defined(__QNX__) &&    \
+     !defined(__asmjs__) && !defined(__wasm__) && !defined(__HAIKU__) &&  \
+     !defined(__sun) && !defined(__VXWORKS__) && !defined(__hexagon__) && \
+-    !defined(__XTENSA__)
++    !defined(__XTENSA__) && !defined(__ZEPHYR__)
+ #define ABSL_HAVE_ELF_MEM_IMAGE 1
+ #endif
+ 
+diff --git a/absl/time/internal/cctz/src/time_zone_format.cc b/absl/time/internal/cctz/src/time_zone_format.cc
+index 91b4621..be0e161 100644
+--- a/absl/time/internal/cctz/src/time_zone_format.cc
++++ b/absl/time/internal/cctz/src/time_zone_format.cc
+@@ -13,7 +13,10 @@
+ //   limitations under the License.
+ 
+ #if !defined(HAS_STRPTIME)
+-#if defined(_MSC_VER) || defined(__MINGW32__) || defined(__VXWORKS__)
++#if defined(_MSC_VER) || defined(__MINGW32__) || defined(__VXWORKS__) || \
++    defined(__ZEPHYR__)
++// Zephyr: applications are compiled with _POSIX_C_SOURCE alone, and
++// picolibc declares strptime() only for XSI.
+ #define HAS_STRPTIME 0
+ #else
+ #define HAS_STRPTIME 1  // Assume everyone else has strptime().
+diff --git a/absl/time/internal/cctz/src/time_zone_libc.cc b/absl/time/internal/cctz/src/time_zone_libc.cc
+index 362da1a..3e4ffb6 100644
+--- a/absl/time/internal/cctz/src/time_zone_libc.cc
++++ b/absl/time/internal/cctz/src/time_zone_libc.cc
+@@ -71,6 +71,11 @@ auto tm_zone(const std::tm& tm) -> decltype(tzname[0]) {
+   const bool is_dst = tm.tm_isdst > 0;
+   return tzname[is_dst];
+ }
++#elif defined(__ZEPHYR__)
++// picolibc's std::tm has no zone fields, and Zephyr keeps no time zone:
++// local time is UTC.
++long tm_gmtoff(const std::tm&) { return 0; }
++const char* tm_zone(const std::tm&) { return "UTC"; }
+ #elif defined(__VXWORKS__)
+ // Uses the globals: 'timezone' and 'tzname'.
+ auto tm_gmtoff(const std::tm& tm) -> decltype(timezone + 0) {

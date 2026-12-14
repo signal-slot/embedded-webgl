@@ -1,0 +1,696 @@
+Zephyr: a platform for V8 (V8_OS_ZEPHYR, platform-zephyr.cc, v8_zephyr)
+
+V8 is built for Zephyr with Zephyr's gcc, picolibc and Zephyr's POSIX API
+(tools/build-v8-zephyr.sh).  The compiler defines neither __linux__ nor any
+other system V8 knows, so V8_OS_POSIX was not set and nothing of
+src/base/platform compiled.
+
+- v8config.h: __ZEPHYR__ gives V8_OS_ZEPHYR and V8_OS_POSIX (semaphores,
+  clocks and time come from the POSIX code).
+- gni/v8.gni: the GN arg v8_zephyr.  v8_current_os_is_zephyr is true only in
+  the default toolchain, so mksnapshot and torque, which run on the build
+  machine, are built as before.
+- BUILD.gn: for Zephyr, v8_libbase takes platform-zephyr.cc and
+  stack_trace_zephyr.cc in place of platform-posix.cc, platform-linux.cc and
+  stack_trace_posix.cc.  Those use mmap, mprotect, signals, prctl, /proc and
+  getrusage, which Zephyr does not have.
+- platform-zephyr.cc: pages come from the C library's heap (there is no
+  address space to reserve, and nothing can be made executable: V8 must be
+  jitless); threads are pthreads; thread local keys and thread ids are C++
+  thread_local, because Zephyr's pthread_setspecific() fails on a thread that
+  pthread_create() did not start, such as main; the stack bounds come from
+  the kernel; there are no files and no time zone.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 1b38ef86..f61c01dd 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -7356,7 +7356,14 @@ v8_component("v8_libbase") {
+     defines = [ "BUILDING_V8_BASE_SHARED" ]
+   }
+ 
+-  if (is_posix || is_fuchsia) {
++  if (v8_current_os_is_zephyr) {
++    # Zephyr's POSIX API has no mmap of memory, no signals and no /proc:
++    # one file takes the place of platform-posix.cc and platform-linux.cc.
++    sources += [
++      "src/base/debug/stack_trace_zephyr.cc",
++      "src/base/platform/platform-zephyr.cc",
++    ]
++  } else if (is_posix || is_fuchsia) {
+     sources += [
+       "src/base/platform/platform-posix.cc",
+       "src/base/platform/platform-posix.h",
+@@ -7369,7 +7376,9 @@ v8_component("v8_libbase") {
+     }
+   }
+ 
+-  if (is_linux || is_chromeos) {
++  if (v8_current_os_is_zephyr) {
++    # Nothing more: the Zephyr toolchain's current_os is "linux".
++  } else if (is_linux || is_chromeos) {
+     sources += [
+       "src/base/debug/stack_trace_posix.cc",
+       "src/base/platform/platform-linux.cc",
+diff --git a/gni/v8.gni b/gni/v8.gni
+index b0dc87c8..1ad4b197 100644
+--- a/gni/v8.gni
++++ b/gni/v8.gni
+@@ -31,6 +31,11 @@ declare_args() {
+   # Indicate if gcmole was fetched as a hook to make it available on swarming.
+   v8_gcmole = false
+ 
++  # Builds V8 for Zephyr: the default toolchain is then a Zephyr one (gcc,
++  # picolibc, Zephyr's POSIX API).  The tools that run on the build machine
++  # (mksnapshot, torque) are built by another toolchain and stay as they are.
++  v8_zephyr = false
++
+   # Turns on compiler optimizations in V8 in Debug build.
+   v8_optimized_debug = true
+ 
+@@ -292,6 +297,9 @@ declare_args() {
+   v8_enable_verification_features = v8_enable_debugging_features
+ }
+ 
++# True in the toolchain that compiles for Zephyr.
++v8_current_os_is_zephyr = v8_zephyr && current_toolchain == default_toolchain
++
+ assert(!v8_enable_debugging_features || v8_enable_verification_features,
+        "Debugging features require verification features.")
+ 
+diff --git a/include/v8config.h b/include/v8config.h
+index b36169f1..5669101c 100644
+--- a/include/v8config.h
++++ b/include/v8config.h
+@@ -94,6 +94,7 @@ path. Add it with -I<path> to the command line
+ //  V8_OS_STARBOARD     - Starboard (platform abstraction for Cobalt)
+ //  V8_OS_AIX           - AIX
+ //  V8_OS_WIN           - Microsoft Windows
++//  V8_OS_ZEPHYR        - Zephyr (with its POSIX API)
+ //  V8_OS_ZOS           - z/OS
+ 
+ #if defined(__ANDROID__)
+@@ -183,6 +184,11 @@ path. Add it with -I<path> to the command line
+ # define V8_OS_POSIX 1
+ # define V8_OS_ZOS 1
+ # define V8_OS_STRING "zos"
++
++#elif defined(__ZEPHYR__)
++# define V8_OS_POSIX 1
++# define V8_OS_ZEPHYR 1
++# define V8_OS_STRING "zephyr"
+ #endif
+ 
+ // -----------------------------------------------------------------------------
+diff --git a/src/base/debug/stack_trace_zephyr.cc b/src/base/debug/stack_trace_zephyr.cc
+new file mode 100644
+index 00000000..f32195fb
+--- /dev/null
++++ b/src/base/debug/stack_trace_zephyr.cc
+@@ -0,0 +1,36 @@
++// Copyright 2026 the V8 project authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Stack traces on Zephyr.  There are no signals to catch and no symbols in
++// the image, so no trace is collected: a StackTrace is empty.
++
++#include <ostream>
++
++#include "src/base/debug/stack_trace.h"
++#include "src/base/platform/platform.h"
++
++namespace v8 {
++namespace base {
++namespace debug {
++
++bool EnableInProcessStackDumping() { return false; }
++
++void DisableSignalStackDump() {}
++
++StackTrace::StackTrace() {}
++
++void StackTrace::Print() const {
++  std::string backtrace = ToString();
++  OS::Print("%s\n", backtrace.c_str());
++}
++
++void StackTrace::OutputToStream(std::ostream* os) const {
++  for (size_t i = 0; i < count_; ++i) {
++    *os << "#" << i << " " << trace_[i] << "\n";
++  }
++}
++
++}  // namespace debug
++}  // namespace base
++}  // namespace v8
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+new file mode 100644
+index 00000000..a1d62ecc
+--- /dev/null
++++ b/src/base/platform/platform-zephyr.cc
+@@ -0,0 +1,544 @@
++// Copyright 2026 the V8 project authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Platform-specific code for Zephyr goes here.
++//
++// Zephyr is built with its POSIX API (CONFIG_POSIX_API), picolibc and thread
++// local storage.  What differs from the other POSIX platforms:
++//
++// - There is no mmap for memory and no address space to reserve.  Pages come
++//   from the C library's heap, they are always readable and writable, and
++//   they cannot be given back in part.  V8 must run without a JIT compiler.
++// - There is one process, no signals, no /proc and maybe no file system.
++// - The pthread functions that are about the calling thread fail on a thread
++//   that pthread_create() did not start, such as main.  Thread local keys
++//   and thread ids are therefore kept in C++ thread_local variables.
++
++#include <errno.h>
++#include <pthread.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <zephyr/kernel.h>
++
++#include <algorithm>
++#include <atomic>
++#include <map>
++#include <optional>
++
++#include "src/base/lazy-instance.h"
++#include "src/base/macros.h"
++#include "src/base/platform/mutex.h"
++#include "src/base/platform/platform.h"
++#include "src/base/platform/time.h"
++#include "src/base/timezone-cache.h"
++
++#if !defined(CONFIG_THREAD_STACK_INFO)
++#error "V8 needs CONFIG_THREAD_STACK_INFO to find the stack of a thread."
++#endif
++
++namespace v8 {
++namespace base {
++
++namespace {
++
++// The page size V8 sees.  The pages are plain heap memory, so any power of
++// two works; this is the size V8 uses on most 64-bit Arm systems.
++constexpr size_t kPageSize = 4096;
++
++// The blocks that OS::Allocate() handed out, by their address.  OS::Free()
++// can only free a whole block, and checks that here.
++using AllocationMap = std::map<void*, size_t>;
++LazyInstance<AllocationMap>::type allocations = LAZY_INSTANCE_INITIALIZER;
++LazyMutex allocations_mutex = LAZY_MUTEX_INITIALIZER;
++
++// Thread local keys: slots of a thread_local array.
++constexpr int kMaxThreadLocalKeys = 64;
++std::atomic<int> next_thread_local_key{0};
++thread_local void* thread_local_values[kMaxThreadLocalKeys];
++
++std::atomic<int> next_thread_id{1};
++
++}  // namespace
++
++void OS::Initialize(const char* const gc_fake_mmap) {}
++
++bool OS::IsHardwareEnforcedShadowStacksEnabled() { return false; }
++
++void OS::EnsureAlternativeSignalStackIsAvailableForCurrentThread() {}
++
++int OS::GetUserTime(uint32_t* secs, uint32_t* usecs) { return -1; }
++
++int OS::GetPeakMemoryUsageKb() { return 0; }
++
++double OS::TimeCurrentMillis() { return Time::Now().ToJsTime(); }
++
++int OS::ActivationFrameAlignment() { return 16; }
++
++// static
++size_t OS::AllocatePageSize() { return kPageSize; }
++
++// static
++size_t OS::CommitPageSize() { return kPageSize; }
++
++// static
++void OS::SetRandomMmapSeed(int64_t seed) {}
++
++// static
++void* OS::GetRandomMmapAddr() { return nullptr; }
++
++// ----------------------------------------------------------------------------
++// Memory.
++//
++// A block is real memory from the moment it is allocated, whatever access was
++// asked for.  V8 expects new and recommitted pages to hold zeros, as mmap
++// gives them: a block is cleared when it is allocated and when it is
++// decommitted.
++
++// static
++void* OS::Allocate(void* hint, size_t size, size_t alignment,
++                   MemoryPermission access,
++                   std::optional<SharedMemoryHandle> handle) {
++  DCHECK_EQ(0, size % AllocatePageSize());
++  DCHECK_EQ(0, alignment % AllocatePageSize());
++  // Shared memory would need a second mapping of the same pages.
++  if (handle.has_value()) return nullptr;
++  // Code cannot be made executable here.
++  if (access == MemoryPermission::kReadWriteExecute ||
++      access == MemoryPermission::kReadExecute ||
++      access == MemoryPermission::kNoAccessWillJitLater) {
++    return nullptr;
++  }
++  void* result = aligned_alloc(alignment, size);
++  if (result == nullptr) return nullptr;
++  memset(result, 0, size);
++  MutexGuard guard(allocations_mutex.Pointer());
++  allocations.Pointer()->emplace(result, size);
++  return result;
++}
++
++// static
++void OS::Free(void* address, size_t size) {
++  {
++    MutexGuard guard(allocations_mutex.Pointer());
++    // Only a whole block can go back to the heap.  OS::Release() may have
++    // made V8's idea of its size smaller.
++    auto it = allocations.Pointer()->find(address);
++    CHECK(it != allocations.Pointer()->end());
++    CHECK_LE(size, it->second);
++    allocations.Pointer()->erase(it);
++  }
++  free(address);
++}
++
++// static
++void OS::Release(void* address, size_t size) {
++  // The end of a block cannot be given back alone: it stays with the block
++  // until OS::Free().
++}
++
++// static
++bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
++  // There is no protection to change.  Data pages stay readable and
++  // writable; a request for executable pages cannot be met.
++  return access == MemoryPermission::kNoAccess ||
++         access == MemoryPermission::kRead ||
++         access == MemoryPermission::kReadWrite;
++}
++
++// static
++void OS::SetDataReadOnly(void* address, size_t size) {}
++
++// static
++bool OS::SetMemoryRegionName(const void* address, size_t size,
++                             const char* name) {
++  return false;
++}
++
++// static
++bool OS::RecommitPages(void* address, size_t size, MemoryPermission access) {
++  return SetPermissions(address, size, access);
++}
++
++// static
++bool OS::DiscardSystemPages(void* address, size_t size) {
++  // The pages may keep their contents.
++  return true;
++}
++
++// static
++bool OS::DecommitPages(void* address, size_t size) {
++  memset(address, 0, size);
++  return true;
++}
++
++// static
++bool OS::SealPages(void* address, size_t size) { return false; }
++
++// static
++bool OS::HasLazyCommits() { return false; }
++
++// static
++bool OS::CanReserveAddressSpace() { return false; }
++
++// static
++std::optional<AddressSpaceReservation> OS::CreateAddressSpaceReservation(
++    void* hint, size_t size, size_t alignment, MemoryPermission max_permission,
++    std::optional<SharedMemoryHandle> handle) {
++  return std::nullopt;
++}
++
++// static
++void OS::FreeAddressSpaceReservation(AddressSpaceReservation reservation) {
++  UNREACHABLE();
++}
++
++// static
++void* OS::AllocateShared(size_t size, MemoryPermission access) {
++  return nullptr;
++}
++
++// static
++void* OS::AllocateShared(void* hint, size_t size, MemoryPermission access,
++                         SharedMemoryHandle handle, uint64_t offset) {
++  return nullptr;
++}
++
++// static
++void OS::FreeShared(void* address, size_t size) { UNREACHABLE(); }
++
++// static
++std::optional<SharedMemoryHandle> OS::CreateSharedMemoryHandleForTesting(
++    size_t size) {
++  return std::nullopt;
++}
++
++// static
++void OS::DestroySharedMemoryHandle(SharedMemoryHandle handle) {
++  UNREACHABLE();
++}
++
++// static
++std::optional<OS::MemoryRange> OS::GetFirstFreeMemoryRangeWithin(
++    OS::Address boundary_start, OS::Address boundary_end, size_t minimum_size,
++    size_t alignment) {
++  return std::nullopt;
++}
++
++// OS::CanReserveAddressSpace() is false, so no reservation exists and these
++// are never called.
++
++std::optional<AddressSpaceReservation>
++AddressSpaceReservation::CreateSubReservation(
++    void* address, size_t size, OS::MemoryPermission max_permission) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::FreeSubReservation(
++    AddressSpaceReservation reservation) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::Allocate(void* address, size_t size,
++                                       OS::MemoryPermission access) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::Free(void* address, size_t size) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
++                                             OS::MemoryPermission access,
++                                             SharedMemoryHandle handle,
++                                             uint64_t offset) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::SetPermissions(void* address, size_t size,
++                                             OS::MemoryPermission access) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::RecommitPages(void* address, size_t size,
++                                            OS::MemoryPermission access) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::DiscardSystemPages(void* address, size_t size) {
++  UNREACHABLE();
++}
++
++bool AddressSpaceReservation::DecommitPages(void* address, size_t size) {
++  UNREACHABLE();
++}
++
++// ----------------------------------------------------------------------------
++// The process.
++
++const char* OS::GetGCFakeMMapFile() { return nullptr; }
++
++void OS::Sleep(TimeDelta interval) {
++  int64_t microseconds = std::max<int64_t>(interval.InMicroseconds(), 0);
++  struct timespec time;
++  time.tv_sec = microseconds / Time::kMicrosecondsPerSecond;
++  time.tv_nsec = (microseconds % Time::kMicrosecondsPerSecond) *
++                 Time::kNanosecondsPerMicrosecond;
++  nanosleep(&time, nullptr);
++}
++
++void OS::Abort() {
++  // picolibc's abort() ends in a kernel panic, which prints the registers.
++  abort();
++}
++
++void OS::DebugBreak() {
++#if V8_HOST_ARCH_ARM64
++  asm("brk 0");
++#elif V8_HOST_ARCH_ARM
++  asm("bkpt 0");
++#elif V8_HOST_ARCH_X64 || V8_HOST_ARCH_IA32
++  asm("int $3");
++#elif V8_HOST_ARCH_RISCV64 || V8_HOST_ARCH_RISCV32
++  asm("ebreak");
++#else
++#error Unsupported host architecture.
++#endif
++}
++
++int OS::GetCurrentProcessId() { return 0; }
++
++int OS::GetCurrentThreadIdInternal() {
++  return next_thread_id.fetch_add(1, std::memory_order_relaxed);
++}
++
++void OS::ExitProcess(int exit_code) {
++  fflush(stdout);
++  fflush(stderr);
++  _exit(exit_code);
++}
++
++int OS::GetLastError() { return errno; }
++
++std::vector<OS::SharedLibraryAddress> OS::GetSharedLibraryAddresses() {
++  return {};
++}
++
++void OS::SignalCodeMovingGC() {}
++
++void OS::AdjustSchedulingParams() {}
++
++// ----------------------------------------------------------------------------
++// Files.  An application may have no file system: V8 itself opens none.
++
++FILE* OS::FOpen(const char* path, const char* mode) { return nullptr; }
++
++bool OS::Remove(const char* path) { return false; }
++
++char OS::DirectorySeparator() { return '/'; }
++
++bool OS::isDirectorySeparator(const char ch) {
++  return ch == DirectorySeparator();
++}
++
++FILE* OS::OpenTemporaryFile() { return nullptr; }
++
++const char* const OS::LogFileOpenMode = "w+";
++
++// static
++OS::MemoryMappedFile* OS::MemoryMappedFile::open(const char* name,
++                                                 FileMode mode) {
++  return nullptr;
++}
++
++// static
++OS::MemoryMappedFile* OS::MemoryMappedFile::create(const char* name,
++                                                   size_t size, void* initial) {
++  return nullptr;
++}
++
++// ----------------------------------------------------------------------------
++// Printing: stdout and stderr are the console.
++
++void OS::Print(const char* format, ...) {
++  va_list args;
++  va_start(args, format);
++  VPrint(format, args);
++  va_end(args);
++}
++
++void OS::VPrint(const char* format, va_list args) { vprintf(format, args); }
++
++void OS::FPrint(FILE* out, const char* format, ...) {
++  va_list args;
++  va_start(args, format);
++  VFPrint(out, format, args);
++  va_end(args);
++}
++
++void OS::VFPrint(FILE* out, const char* format, va_list args) {
++  vfprintf(out, format, args);
++}
++
++void OS::PrintError(const char* format, ...) {
++  va_list args;
++  va_start(args, format);
++  VPrintError(format, args);
++  va_end(args);
++  fflush(stderr);
++}
++
++void OS::VPrintError(const char* format, va_list args) {
++  vfprintf(stderr, format, args);
++}
++
++int OS::SNPrintF(char* str, int length, const char* format, ...) {
++  va_list args;
++  va_start(args, format);
++  int result = VSNPrintF(str, length, format, args);
++  va_end(args);
++  return result;
++}
++
++int OS::VSNPrintF(char* str, int length, const char* format, va_list args) {
++  int n = vsnprintf(str, length, format, args);
++  if (n < 0 || n >= length) {
++    // If the length is zero, the assignment fails.
++    if (length > 0) str[length - 1] = '\0';
++    return -1;
++  } else {
++    return n;
++  }
++}
++
++void OS::StrNCpy(char* dest, int length, const char* src, size_t n) {
++  strncpy(dest, src, n);
++}
++
++// ----------------------------------------------------------------------------
++// Threads.
++
++class Thread::PlatformData {
++ public:
++  pthread_t thread_;
++  // On Zephyr the attributes own the stack the thread runs on: they are
++  // kept until the thread has ended.
++  pthread_attr_t attr_;
++  bool has_attr_ = false;
++};
++
++Thread::Thread(const Options& options)
++    : data_(new PlatformData),
++      stack_size_(options.stack_size()),
++      priority_(options.priority()),
++      start_semaphore_(nullptr) {
++  set_name(options.name());
++}
++
++Thread::~Thread() { delete data_; }
++
++static void* ThreadEntry(void* arg) {
++  Thread* thread = reinterpret_cast<Thread*>(arg);
++#if defined(CONFIG_THREAD_NAME)
++  k_thread_name_set(k_current_get(), thread->name());
++#endif
++  thread->NotifyStartedAndDispatch();
++  return nullptr;
++}
++
++void Thread::set_name(const char* name) {
++  strncpy(name_, name, sizeof(name_) - 1);
++  name_[sizeof(name_) - 1] = '\0';
++}
++
++bool Thread::Start() {
++  // Without a size the thread gets Zephyr's default stack
++  // (CONFIG_DYNAMIC_THREAD_STACK_SIZE), which pthread_create() then owns.
++  if (stack_size_ == 0) {
++    return pthread_create(&data_->thread_, nullptr, ThreadEntry, this) == 0;
++  }
++  if (pthread_attr_init(&data_->attr_) != 0) return false;
++  if (pthread_attr_setstacksize(&data_->attr_, stack_size_) != 0 ||
++      pthread_create(&data_->thread_, &data_->attr_, ThreadEntry, this) != 0) {
++    pthread_attr_destroy(&data_->attr_);
++    return false;
++  }
++  data_->has_attr_ = true;
++  return true;
++}
++
++void Thread::Join() {
++  pthread_join(data_->thread_, nullptr);
++  if (data_->has_attr_) {
++    // Frees the stack.
++    pthread_attr_destroy(&data_->attr_);
++    data_->has_attr_ = false;
++  }
++}
++
++Thread::LocalStorageKey Thread::CreateThreadLocalKey() {
++  // Keys are not handed out again: V8 makes a few, once.
++  int key = next_thread_local_key.fetch_add(1, std::memory_order_relaxed);
++  CHECK_LT(key, kMaxThreadLocalKeys);
++  return static_cast<LocalStorageKey>(key);
++}
++
++void Thread::DeleteThreadLocalKey(LocalStorageKey key) {}
++
++void* Thread::GetThreadLocal(LocalStorageKey key) {
++  return thread_local_values[static_cast<int>(key)];
++}
++
++void Thread::SetThreadLocal(LocalStorageKey key, void* value) {
++  thread_local_values[static_cast<int>(key)] = value;
++}
++
++// ----------------------------------------------------------------------------
++// The stack: Zephyr records each thread's stack (CONFIG_THREAD_STACK_INFO).
++
++// static
++Stack::StackSlot Stack::ObtainCurrentThreadStackStart() {
++  const k_thread* thread = k_current_get();
++  return reinterpret_cast<void*>(thread->stack_info.start +
++                                 thread->stack_info.size);
++}
++
++// static
++Stack::StackSlot Stack::ObtainCurrentThreadStackReservedLimit() {
++  return reinterpret_cast<void*>(k_current_get()->stack_info.start);
++}
++
++// static
++void Stack::SetCurrentThreadStackBounds(uintptr_t, uintptr_t) { UNREACHABLE(); }
++
++// static
++Stack::StackSlot Stack::GetCurrentStackPosition() {
++  return __builtin_frame_address(0);
++}
++
++// ----------------------------------------------------------------------------
++// Time zones: Zephyr keeps none, local time is UTC.
++
++namespace {
++
++class UtcTimezoneCache : public TimezoneCache {
++ public:
++  const char* LocalTimezone(double time_ms) override { return "UTC"; }
++  double DaylightSavingsOffset(double time_ms) override { return 0; }
++  double LocalTimeOffset(double time_ms, bool is_utc) override { return 0; }
++  void Clear(TimeZoneDetection time_zone_detection) override {}
++};
++
++}  // namespace
++
++TimezoneCache* OS::CreateTimezoneCache() { return new UtcTimezoneCache(); }
++
++}  // namespace base
++}  // namespace v8

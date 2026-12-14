@@ -11,6 +11,12 @@
 #define EWGL_ZEPHYR_PRELUDE_H
 
 #ifdef __cplusplus
+// Zephyr's <signal.h> for picolibc declares pthread_sigmask() outside
+// extern "C", so C++ code would call a C++ function that does not exist.
+// Its first declaration decides: it is read here as C.
+extern "C" {
+#include <signal.h>
+}
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 

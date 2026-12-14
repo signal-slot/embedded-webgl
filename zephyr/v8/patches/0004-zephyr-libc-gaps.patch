@@ -1,0 +1,157 @@
+Zephyr: what its C library and POSIX API lack or do differently
+
+- memory.h: no malloc_usable_size().  malloc() is Zephyr's own (sys_heap),
+  and Zephyr has no malloc_usable_size(); the linker took the one of
+  picolibc's malloc, which read a size from a block that was not its own.
+  V8 then used more memory than the block had, and the heap was corrupted
+  (a data abort in sys_heap during the first large garbage collection).
+- time.cc: no thread CPU clock.  picolibc defines _POSIX_THREAD_CPUTIME, but
+  Zephyr has CLOCK_THREAD_CPUTIME_ID only with CONFIG_POSIX_THREAD_CPUTIME.
+- semaphore.cc: Zephyr's sem_timedwait() takes a timespec that is not const.
+- sys-info.cc: no _SC_NPROCESSORS_ONLN, _SC_PHYS_PAGES or getrlimit().  The
+  number of CPUs comes from the kernel, the memory is the size of the C
+  library's heap.
+- random-number-generator.cc: /dev/urandom is not opened.  It does not
+  exist, and Zephyr's file system logs an error for each attempt.
+
+diff --git a/src/base/platform/memory.h b/src/base/platform/memory.h
+index 32161ba8..23d3bc96 100644
+--- a/src/base/platform/memory.h
++++ b/src/base/platform/memory.h
+@@ -27,7 +27,12 @@
+ #include <malloc.h>
+ #endif
+ 
+-#if (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS && !V8_OS_ZOS && !V8_OS_OPENBSD) || V8_OS_WIN
++// Zephyr: malloc() is Zephyr's own, on its sys_heap, and Zephyr has no
++// malloc_usable_size().  The linker would take the one of picolibc's malloc,
++// which reads the header of a block that is not its own and returns nonsense.
++#if (V8_OS_POSIX && !V8_OS_AIX && !V8_OS_SOLARIS && !V8_OS_ZOS && \
++     !V8_OS_OPENBSD && !V8_OS_ZEPHYR) ||                           \
++    V8_OS_WIN
+ #define V8_HAS_MALLOC_USABLE_SIZE 1
+ #endif
+ 
+diff --git a/src/base/platform/semaphore.cc b/src/base/platform/semaphore.cc
+index 2ac431db..6c4a2494 100644
+--- a/src/base/platform/semaphore.cc
++++ b/src/base/platform/semaphore.cc
+@@ -82,7 +82,13 @@ void Semaphore::Wait() {
+ bool Semaphore::WaitFor(const TimeDelta& rel_time) {
+   // Compute the time for end of timeout.
+   const Time time = Time::NowFromSystemTime() + rel_time;
++#if V8_OS_ZEPHYR
++  // Zephyr declares sem_timedwait() with a pointer to a timespec that is
++  // not const.
++  struct timespec ts = time.ToTimespec();
++#else
+   const struct timespec ts = time.ToTimespec();
++#endif
+ 
+   // Wait for semaphore signalled or timeout.
+   while (true) {
+diff --git a/src/base/platform/time.cc b/src/base/platform/time.cc
+index 8c824e3a..d49ea1c3 100644
+--- a/src/base/platform/time.cc
++++ b/src/base/platform/time.cc
+@@ -782,6 +782,10 @@ bool ThreadTicks::IsSupported() {
+ #elif defined(__PASE__)
+   // Thread CPU time accounting is unavailable in PASE
+   return false;
++#elif V8_OS_ZEPHYR
++  // picolibc announces _POSIX_THREAD_CPUTIME, but Zephyr has the clock only
++  // with CONFIG_POSIX_THREAD_CPUTIME.
++  return false;
+ #elif (defined(_POSIX_THREAD_CPUTIME) && (_POSIX_THREAD_CPUTIME >= 0)) || \
+     defined(V8_OS_DARWIN) || defined(V8_OS_ANDROID) ||                    \
+     defined(V8_OS_SOLARIS) || defined(V8_OS_ZOS)
+@@ -804,6 +808,8 @@ ThreadTicks ThreadTicks::Now() {
+   return ThreadTicks(ComputeThreadTicks());
+ #elif V8_OS_FUCHSIA
+   return ThreadTicks(GetFuchsiaThreadTicks());
++#elif V8_OS_ZEPHYR
++  UNREACHABLE();
+ #elif (defined(_POSIX_THREAD_CPUTIME) && (_POSIX_THREAD_CPUTIME >= 0)) || \
+     defined(V8_OS_ANDROID) || defined(V8_OS_ZOS)
+   return ThreadTicks(ClockNow(CLOCK_THREAD_CPUTIME_ID));
+diff --git a/src/base/sys-info.cc b/src/base/sys-info.cc
+index 4bab9166..1362e516 100644
+--- a/src/base/sys-info.cc
++++ b/src/base/sys-info.cc
+@@ -9,11 +9,15 @@
+ #include <sys/time.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+-#if !V8_OS_FUCHSIA
++#if !V8_OS_FUCHSIA && !V8_OS_ZEPHYR
+ #include <sys/resource.h>
+ #endif
+ #endif
+ 
++#if V8_OS_ZEPHYR
++#include <zephyr/kernel.h>
++#endif
++
+ #if V8_OS_BSD
+ #include <sys/sysctl.h>
+ #endif
+@@ -46,6 +50,10 @@ int SysInfo::NumberOfProcessors() {
+ #elif V8_OS_ZOS
+   // This is from zoslib:
+   return __get_num_online_cpus();
++#elif V8_OS_ZEPHYR
++  // Zephyr's sysconf() does not know _SC_NPROCESSORS_ONLN: the kernel is
++  // asked.
++  return static_cast<int>(arch_num_cpus());
+ #elif V8_OS_POSIX
+   long result = sysconf(_SC_NPROCESSORS_ONLN);  // NOLINT(runtime/int)
+   if (result == -1) {
+@@ -103,6 +111,16 @@ int64_t SysInfo::AmountOfPhysicalMemory() {
+   int pages = __get_num_frames();
+   long page_size = sysconf(_SC_PAGESIZE);
+   return static_cast<uint64_t>(pages) * page_size;
++#elif V8_OS_ZEPHYR
++  // V8's pages come from the C library's heap (platform-zephyr.cc), so that
++  // is the memory V8 can count on.  A heap that takes all free RAM has no
++  // size at build time: 0 means "not known".
++#if defined(CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE) && \
++    CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE > 0
++  return CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE;
++#else
++  return 0;
++#endif
+ #elif V8_OS_POSIX
+   long pages = sysconf(_SC_PHYS_PAGES);    // NOLINT(runtime/int)
+   long page_size = sysconf(_SC_PAGESIZE);  // NOLINT(runtime/int)
+@@ -118,7 +136,7 @@ int64_t SysInfo::AmountOfPhysicalMemory() {
+ 
+ // static
+ int64_t SysInfo::AmountOfVirtualMemory() {
+-#if V8_OS_WIN || V8_OS_FUCHSIA
++#if V8_OS_WIN || V8_OS_FUCHSIA || V8_OS_ZEPHYR
+   return 0;
+ #elif V8_OS_POSIX
+   struct rlimit rlim;
+diff --git a/src/base/utils/random-number-generator.cc b/src/base/utils/random-number-generator.cc
+index afe71b2f..738de706 100644
+--- a/src/base/utils/random-number-generator.cc
++++ b/src/base/utils/random-number-generator.cc
+@@ -66,7 +66,9 @@ RandomNumberGenerator::RandomNumberGenerator() {
+ #elif V8_OS_STARBOARD
+   SetSeed(SbSystemGetRandomUInt64());
+ #else
+-  // Gather entropy from /dev/urandom if available.
++#if !V8_OS_ZEPHYR
++  // Gather entropy from /dev/urandom if available.  (Zephyr has no such
++  // file, and its file system logs an error for every path it cannot open.)
+   FILE* fp = base::Fopen("/dev/urandom", "rb");
+   if (fp != nullptr) {
+     int64_t seed;
+@@ -77,6 +79,7 @@ RandomNumberGenerator::RandomNumberGenerator() {
+       return;
+     }
+   }
++#endif  // !V8_OS_ZEPHYR
+ 
+   // We cannot assume that random() or rand() were seeded
+   // properly, so instead of relying on random() or rand(),

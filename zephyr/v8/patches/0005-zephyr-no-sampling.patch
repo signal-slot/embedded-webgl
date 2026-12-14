@@ -1,0 +1,48 @@
+Zephyr: the sampler takes no samples
+
+The sampler interrupts a thread with SIGPROF and reads its registers from
+the signal context.  Zephyr has no signals that interrupt a thread and no
+ucontext.  USE_SIGNALS is off for Zephyr, and Sampler::DoSample() does
+nothing, so the CPU profiler gets no ticks there.
+
+diff --git a/src/libsampler/sampler.cc b/src/libsampler/sampler.cc
+index 16cd153d..991dcee0 100644
+--- a/src/libsampler/sampler.cc
++++ b/src/libsampler/sampler.cc
+@@ -321,6 +321,10 @@ class Sampler::PlatformData {
+   zx_handle_t profiled_thread_ = ZX_HANDLE_INVALID;
+ };
+ 
++#elif V8_OS_ZEPHYR
++
++class Sampler::PlatformData {};
++
+ #endif  // USE_SIGNALS
+ 
+ #if defined(USE_SIGNALS)
+@@ -691,6 +695,11 @@ void Sampler::DoSample() {
+ #undef ZX_THREAD_STATE_GENERAL_REGS
+ #endif
+ 
++#elif V8_OS_ZEPHYR
++
++// A thread cannot be stopped from outside to read its registers.
++void Sampler::DoSample() {}
++
+ #endif  // USE_SIGNALS
+ 
+ }  // namespace sampler
+diff --git a/src/libsampler/sampler.h b/src/libsampler/sampler.h
+index 9c75d3a0..3576476a 100644
+--- a/src/libsampler/sampler.h
++++ b/src/libsampler/sampler.h
+@@ -13,7 +13,8 @@
+ #include "src/base/lazy-instance.h"
+ #include "src/base/macros.h"
+ 
+-#if V8_OS_POSIX && !V8_OS_CYGWIN && !V8_OS_FUCHSIA
++// Zephyr has no signals that interrupt a thread: nothing is sampled there.
++#if V8_OS_POSIX && !V8_OS_CYGWIN && !V8_OS_FUCHSIA && !V8_OS_ZEPHYR
+ #define USE_SIGNALS
+ #endif
+ 

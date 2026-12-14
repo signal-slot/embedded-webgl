@@ -1,0 +1,41 @@
+gcc: keep __has_warning() out of an #if line that gcc reads
+
+macros.h tests `defined(__clang__) && defined(__has_warning) &&
+__has_warning("...")` in one #if.  The preprocessor of gcc reads the whole
+line even when the first test is false, and __has_warning( is a syntax error
+for it.  The test is now a macro, V8_HAS_WARNING(), that is 0 when the
+compiler has no __has_warning.  Nothing changes for clang.
+
+diff --git a/src/base/macros.h b/src/base/macros.h
+index c2c24e82..1567cdd8 100644
+--- a/src/base/macros.h
++++ b/src/base/macros.h
+@@ -667,9 +667,16 @@ static_assert(V8_ENABLE_SIMD128);
+ #define END_ALLOW_MISSING_DESIGNATED_FIELD_INITIALIZERS()
+ #endif  // defined(__clang__)
+ 
++// Whether the compiler knows a warning.  gcc reads a whole #if line, so
++// __has_warning(...) cannot stand behind "defined(__has_warning) &&" there.
++#if defined(__clang__) && defined(__has_warning)
++#define V8_HAS_WARNING(warning) __has_warning(warning)
++#else
++#define V8_HAS_WARNING(warning) 0
++#endif
++
+ // Disable/enable -Wlifetime-safety warnings in code.
+-#if defined(__clang__) && defined(__has_warning) && \
+-    __has_warning("-Wlifetime-safety")
++#if V8_HAS_WARNING("-Wlifetime-safety")
+ #define START_IGNORE_LIFETIME_SAFETY_WARNINGS() \
+   _Pragma("clang diagnostic push")              \
+       _Pragma("clang diagnostic ignored \"-Wlifetime-safety\"")
+@@ -680,8 +687,7 @@ static_assert(V8_ENABLE_SIMD128);
+ #endif  // defined(__clang__)
+ 
+ // Disable/enable -Wreturn-stack-address warnings in code.
+-#if defined(__clang__) && defined(__has_warning) && \
+-    __has_warning("-Wreturn-stack-address")
++#if V8_HAS_WARNING("-Wreturn-stack-address")
+ #define START_IGNORE_RETURN_STACK_ADDRESS_WARNINGS() \
+   _Pragma("clang diagnostic push")                   \
+       _Pragma("clang diagnostic ignored \"-Wreturn-stack-address\"")
