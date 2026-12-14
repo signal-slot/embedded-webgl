@@ -285,8 +285,9 @@ foreach(test ${webgl_tests})
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
     # The same on the platform adapter without Qt, on its EGL surface.  It has
-    # no images yet, which "context" needs for its textures.
-    if(NOT name STREQUAL "context")
+    # no images and no Canvas 2D yet, which these three use (textures from
+    # images, toDataURL, a 2D canvas as a source).
+    if(NOT name MATCHES "^(context|methods|unpack-buffer)$")
         add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
             ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
         set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
@@ -354,10 +355,15 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # The library and its addons by their bare names, through the import map.
     add_test(NAME three.addons COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
+    # What three.js draws through WebGL extensions (multi-draw, compressed textures), read back and checked.
+    add_test(NAME three.extensions COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/three-extensions.png ${three}/extensions.js)
     # Without Qt.  The addons test waits for images there (a PNG in a glTF file).
     add_test(NAME native.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
-    set_tests_properties(three.scene three.addons native.three.scene PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME native.three.extensions COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-extensions.png ${three}/extensions.js)
+    set_tests_properties(three.scene three.addons three.extensions native.three.scene native.three.extensions PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).

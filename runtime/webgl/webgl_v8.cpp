@@ -21,9 +21,9 @@
 // One Host has at most one context at a time: the contexts of a Host would
 // share one OpenGL context, and with it the state.
 //
-// Not implemented: transform feedback, samplers, queries, compressed
-// textures, pixel unpack buffers, copyBufferSubData, the get* functions
-// Mapbox GL JS does not call, and restoring a lost context.
+// Not implemented: transform feedback, samplers, queries, copyBufferSubData,
+// the get* functions Mapbox GL JS and three.js do not call, and restoring a
+// lost context.
 
 #include "engine/v8/v8access.h"
 #include "host.h"
@@ -33,9 +33,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -52,8 +54,21 @@ enum : GLenum {
     UNPACK_FLIP_Y_WEBGL = 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL = 0x9241, CONTEXT_LOST_WEBGL = 0x9242,
     UNPACK_COLORSPACE_CONVERSION_WEBGL = 0x9243, BROWSER_DEFAULT_WEBGL = 0x9244,
     UNMASKED_VENDOR_WEBGL = 0x9245, UNMASKED_RENDERER_WEBGL = 0x9246,
-    COMPLETION_STATUS_KHR = 0x91B1, MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF, MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT = 0x88FC
+    COMPLETION_STATUS_KHR = 0x91B1, MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF, MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT = 0x88FC,
+    MAX_CLIENT_WAIT_TIMEOUT_WEBGL = 0x9247,
+    // WEBGL_clip_cull_distance (EXT_clip_cull_distance)
+    MAX_CLIP_DISTANCES_EXT = 0x0D32, MAX_CULL_DISTANCES_EXT = 0x82F9, MAX_COMBINED_CLIP_AND_CULL_DISTANCES_EXT = 0x82FA,
+    CLIP_DISTANCE0_EXT = 0x3000, CLIP_DISTANCE7_EXT = 0x3007,
+    // EXT_clip_control
+    CLIP_ORIGIN_EXT = 0x935C, CLIP_DEPTH_MODE_EXT = 0x935D,
+    // EXT_texture_norm16
+    R16_EXT = 0x822A, RG16_EXT = 0x822C, RGB16_EXT = 0x8054, RGBA16_EXT = 0x805B,
+    R16_SNORM_EXT = 0x8F98, RG16_SNORM_EXT = 0x8F99, RGB16_SNORM_EXT = 0x8F9A, RGBA16_SNORM_EXT = 0x8F9B
 };
+
+// The uniform that stands for gl_DrawID of WEBGL_multi_draw (translateShader()).
+// WebGL keeps names that start with "webgl_" for itself: a page cannot have one.
+constexpr char drawIdUniform[] = "webgl_DrawID";
 
 enum Kind : uint32_t {
     KindContext = 0x57470000, KindBuffer, KindTexture, KindProgram, KindShader, KindFramebuffer, KindRenderbuffer,
@@ -64,6 +79,51 @@ const char *const kindNames[objectKinds] = {"WebGLBuffer", "WebGLTexture", "WebG
                                              "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync"};
 
 struct Context;
+
+// The extensions whose use this layer checks itself, as bits of
+// Context::enabled.  getExtension() sets the bit; until then the formats and
+// functions of the extension are refused, as WebGL asks.
+enum Extension : uint32_t {
+    ExtS3tc = 1 << 0, ExtS3tcSrgb = 1 << 1, ExtRgtc = 1 << 2, ExtBptc = 1 << 3, ExtEtc = 1 << 4, ExtAstc = 1 << 5,
+    ExtMultiDraw = 1 << 6, ExtClipCullDistance = 1 << 7, ExtClipControl = 1 << 8, ExtNorm16 = 1 << 9
+};
+
+// A compressed texture format: blocks of `blockWidth` x `blockHeight` pixels,
+// each `blockBytes` long.
+struct CompressedFormat {
+    GLenum format;
+    uint8_t blockWidth, blockHeight, blockBytes;
+    uint32_t extension;
+};
+// The two ASTC formats (RGBA and sRGB) of a block size.
+#define ASTC(index, width, height) {0x93B0 + index, width, height, 16, ExtAstc}, {0x93D0 + index, width, height, 16, ExtAstc}
+constexpr CompressedFormat compressedFormats[] = {
+    // WEBGL_compressed_texture_s3tc: RGB and RGBA DXT1, DXT3, DXT5
+    {0x83F0, 4, 4, 8, ExtS3tc}, {0x83F1, 4, 4, 8, ExtS3tc}, {0x83F2, 4, 4, 16, ExtS3tc}, {0x83F3, 4, 4, 16, ExtS3tc},
+    // WEBGL_compressed_texture_s3tc_srgb: the same four
+    {0x8C4C, 4, 4, 8, ExtS3tcSrgb}, {0x8C4D, 4, 4, 8, ExtS3tcSrgb}, {0x8C4E, 4, 4, 16, ExtS3tcSrgb}, {0x8C4F, 4, 4, 16, ExtS3tcSrgb},
+    // EXT_texture_compression_rgtc: RED and SIGNED_RED RGTC1, RED_GREEN and SIGNED_RED_GREEN RGTC2
+    {0x8DBB, 4, 4, 8, ExtRgtc}, {0x8DBC, 4, 4, 8, ExtRgtc}, {0x8DBD, 4, 4, 16, ExtRgtc}, {0x8DBE, 4, 4, 16, ExtRgtc},
+    // EXT_texture_compression_bptc: RGBA and SRGB_ALPHA UNORM, RGB SIGNED_FLOAT and UNSIGNED_FLOAT
+    {0x8E8C, 4, 4, 16, ExtBptc}, {0x8E8D, 4, 4, 16, ExtBptc}, {0x8E8E, 4, 4, 16, ExtBptc}, {0x8E8F, 4, 4, 16, ExtBptc},
+    // WEBGL_compressed_texture_etc: R11, SIGNED_R11, RG11, SIGNED_RG11, RGB8 and SRGB8 ETC2, the same with
+    // PUNCHTHROUGH_ALPHA1, RGBA8 and SRGB8_ALPHA8 ETC2_EAC
+    {0x9270, 4, 4, 8, ExtEtc}, {0x9271, 4, 4, 8, ExtEtc}, {0x9272, 4, 4, 16, ExtEtc}, {0x9273, 4, 4, 16, ExtEtc},
+    {0x9274, 4, 4, 8, ExtEtc}, {0x9275, 4, 4, 8, ExtEtc}, {0x9276, 4, 4, 8, ExtEtc}, {0x9277, 4, 4, 8, ExtEtc},
+    {0x9278, 4, 4, 16, ExtEtc}, {0x9279, 4, 4, 16, ExtEtc},
+    // WEBGL_compressed_texture_astc
+    ASTC(0, 4, 4), ASTC(1, 5, 4), ASTC(2, 5, 5), ASTC(3, 6, 5), ASTC(4, 6, 6), ASTC(5, 8, 5), ASTC(6, 8, 6), ASTC(7, 8, 8),
+    ASTC(8, 10, 5), ASTC(9, 10, 6), ASTC(10, 10, 8), ASTC(11, 10, 10), ASTC(12, 12, 10), ASTC(13, 12, 12),
+};
+#undef ASTC
+
+const CompressedFormat *compressedFormat(GLenum format)
+{
+    for (const CompressedFormat &entry : compressedFormats)
+        if (entry.format == format)
+            return &entry;
+    return nullptr;
+}
 
 // What a WebGL object (WebGLBuffer, ...) is on the native side.  It lives as
 // long as its JavaScript object, which is held weakly while nothing in the
@@ -147,6 +207,9 @@ struct Program : Object {
     uint32_t generation = 0; // counts links; a uniform location belongs to one
     bool inspected = false, linked = false;
     uint32_t attributes = 0; // locations the program reads
+    // The uniform that stands for gl_DrawID: its location, and its index
+    // among the active uniforms, which the page must not see.  -1 without.
+    GLint drawId = -1, drawIdIndex = -1;
     struct Block {
         GLuint binding;
         GLint dataSize;
@@ -156,6 +219,8 @@ struct Program : Object {
 
 struct Shader : Object {
     static constexpr Kind kindId = KindShader;
+    GLenum type = 0;
+    std::string source; // as the page gave it to shaderSource
 };
 
 struct Renderbuffer : Object {
@@ -165,6 +230,8 @@ struct Renderbuffer : Object {
 struct Framebuffer : Object {
     static constexpr Kind kindId = KindFramebuffer;
     std::map<GLenum, Ref<Object>> attachments;
+    // As set with drawBuffers(): entry i is COLOR_ATTACHMENT0 + i or NONE.
+    std::vector<GLenum> drawBuffers{GL_COLOR_ATTACHMENT0};
 };
 
 struct Attribute {
@@ -224,11 +291,14 @@ struct Context : NativeObject {
     bool alpha = true, dirty = false, presentPosted = false;
 
     GLint maxAttributes = 0, maxUnits = 0, maxUniformBindings = 0, maxTextureSize = 0, maxRenderbufferSize = 0;
+    GLint maxDrawBuffers = 1;
     GLint uniformOffsetAlignment = 1;
     std::vector<std::string> extensions; // WebGL names
+    uint32_t enabled = 0; // Extension bits
+    bool astcHdr = false; // the driver decodes the HDR profile of ASTC too
 
     // The bindings.
-    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer;
+    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer;
     struct Indexed {
         Ref<Buffer> buffer;
         size_t offset = 0;
@@ -252,6 +322,8 @@ struct Context : NativeObject {
     bool flipY = false, premultiply = false;
     GLint unpackAlignment = 4, packAlignment = 4;
     bool scissorTest = false, rasterizerDiscard = false;
+    // readBuffer() and drawBuffers() of the drawing buffer: BACK, or NONE.
+    bool readBack = true, drawBack = true;
     // A frame was shown: the drawing buffer is to be cleared before the page
     // uses it again (touchDrawingBuffer()).
     bool clearPending = false;
@@ -366,7 +438,7 @@ void dropReferences(Object *object)
 
 Context::~Context()
 {
-    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop();
+    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop(); pixelUnpackBuffer.drop();
     for (Indexed &binding : uniformBindings)
         binding.buffer.drop();
     dropReferences(&defaultVertexArray);
@@ -446,7 +518,12 @@ bool Context::createDrawingBuffer(int w, int h)
             gl.GenTextures(1, &ownColor);
         color = ownColor;
         gl.BindTexture(GL_TEXTURE_2D, color);
+        // With a pixel unpack buffer bound, null would be an offset into it.
+        if (pixelUnpackBuffer)
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         gl.TexImage2D(GL_TEXTURE_2D, 0, alpha ? GL_RGBA8 : GL_RGB8, w, h, 0, alpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+        if (pixelUnpackBuffer)
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pixelUnpackBuffer->name);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -620,7 +697,7 @@ void Context::lose()
     lost = true;
     m.host.log("webgl", "context lost");
     releaseNative();
-    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset();
+    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset(); pixelUnpackBuffer.reset();
     for (Indexed &binding : uniformBindings)
         binding.buffer.reset();
     boundVertexArray.reset();
@@ -915,8 +992,40 @@ DIRECT(finish, Finish())
 DIRECT(generateMipmap, GenerateMipmap(U(a, 0)))
 DIRECT(texParameteri, TexParameteri(U(a, 0), U(a, 1), I(a, 2)))
 DIRECT(texParameterf, TexParameterf(U(a, 0), U(a, 1), F(a, 2)))
-DIRECT(texStorage2D, TexStorage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4)))
-DIRECT(texStorage3D, TexStorage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5)))
+
+// An internal format of an extension is known to WebGL only when the
+// extension is enabled.  The driver would take it without.
+bool usableFormat(Context *c, GLenum format, const char *function)
+{
+    uint32_t extension = 0;
+    switch (format) {
+    case R16_EXT: case RG16_EXT: case RGB16_EXT: case RGBA16_EXT:
+    case R16_SNORM_EXT: case RG16_SNORM_EXT: case RGB16_SNORM_EXT: case RGBA16_SNORM_EXT:
+        extension = ExtNorm16;
+        break;
+    default:
+        if (const CompressedFormat *compressed = compressedFormat(format))
+            extension = compressed->extension;
+        break;
+    }
+    if (!extension || (c->enabled & extension))
+        return true;
+    c->fail(GL_INVALID_ENUM, function, "a format whose extension is not enabled");
+    return false;
+}
+
+METHOD(texStorage2D)
+{
+    SELF;
+    if (usableFormat(c, U(a, 2), "texStorage2D"))
+        c->gl.TexStorage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4));
+}
+METHOD(texStorage3D)
+{
+    SELF;
+    if (usableFormat(c, U(a, 2), "texStorage3D"))
+        c->gl.TexStorage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5));
+}
 // WebGL 2 keeps DEPTH_STENCIL, the format of WebGL 1 without a size, for
 // renderbuffers (WebGL 2.0, 3.7.5); OpenGL ES 3 has only the sized formats
 // and refuses it.  Mapbox GL JS asks for it for the depth and stencil of the
@@ -936,6 +1045,8 @@ void renderbufferStorageCommon(const Info &a, bool multisample)
         return c->fail(GL_INVALID_OPERATION, function, "no renderbuffer is bound");
     if (w < 0 || h < 0 || samples < 0 || w > c->maxRenderbufferSize || h > c->maxRenderbufferSize)
         return c->fail(GL_INVALID_VALUE, function, "a negative or too large size, or a negative number of samples");
+    if (!usableFormat(c, format, function))
+        return;
     if (format == GL_DEPTH_STENCIL)
         format = GL_DEPTH24_STENCIL8;
     if (multisample)
@@ -963,11 +1074,30 @@ METHOD(copyTexSubImage2D)
     c->touchDrawingBuffer(false, true);
     c->gl.CopyTexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7));
 }
+// copyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height)
+METHOD(copyTexSubImage3D)
+{
+    SELF;
+    c->touchDrawingBuffer(false, true);
+    c->gl.CopyTexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), I(a, 8));
+}
+
+// A capability of an extension is known only when the extension is enabled.
+// The driver would take it without.
+bool usableCapability(Context *c, GLenum capability, const char *function)
+{
+    if (capability < CLIP_DISTANCE0_EXT || capability > CLIP_DISTANCE7_EXT || (c->enabled & ExtClipCullDistance))
+        return true;
+    c->fail(GL_INVALID_ENUM, function, "a capability of WEBGL_clip_cull_distance, which is not enabled");
+    return false;
+}
 
 METHOD(enable)
 {
     SELF;
     const GLenum capability = U(a, 0);
+    if (!usableCapability(c, capability, "enable"))
+        return;
     if (capability == GL_SCISSOR_TEST) c->scissorTest = true;
     else if (capability == GL_RASTERIZER_DISCARD) c->rasterizerDiscard = true;
     c->gl.Enable(capability);
@@ -977,6 +1107,8 @@ METHOD(disable)
 {
     SELF;
     const GLenum capability = U(a, 0);
+    if (!usableCapability(c, capability, "disable"))
+        return;
     if (capability == GL_SCISSOR_TEST) c->scissorTest = false;
     else if (capability == GL_RASTERIZER_DISCARD) c->rasterizerDiscard = false;
     c->gl.Disable(capability);
@@ -985,7 +1117,9 @@ METHOD(disable)
 METHOD(isEnabled)
 {
     SELF;
-    a.GetReturnValue().Set(c->gl.IsEnabled(U(a, 0)) == GL_TRUE);
+    a.GetReturnValue().Set(false);
+    if (usableCapability(c, U(a, 0), "isEnabled"))
+        a.GetReturnValue().Set(c->gl.IsEnabled(U(a, 0)) == GL_TRUE);
 }
 
 METHOD(clearColor)
@@ -1047,6 +1181,67 @@ METHOD(clear)
     SELF;
     c->touchDrawingBuffer(true, false);
     c->gl.Clear(U(a, 0));
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+
+// clearBuffer{f,i,ui}v(buffer, drawbuffer, values[, srcOffset])
+//
+// The driver reads four values for a colour buffer and one for the depth or
+// the stencil, so the list is checked here.  WebGL also refuses values whose
+// type is not the type of the colour buffer (floats for an integer buffer);
+// OpenGL ES leaves the result of that undefined.
+template <class T>
+void clearBufferVector(const Info &a, const char *function, void (*Gl::*call)(GLenum, GLint, const T *))
+{
+    SELF;
+    const GLenum buffer = U(a, 0);
+    const GLint drawBuffer = I(a, 1);
+    List<T> list;
+    if (!listArg(a, 2, list))
+        return;
+    const bool other = std::is_floating_point_v<T> ? buffer == GL_DEPTH : std::is_signed_v<T> && buffer == GL_STENCIL;
+    if (buffer != GL_COLOR && !other)
+        return c->fail(GL_INVALID_ENUM, function, "the buffer cannot be cleared with values of this type");
+    const size_t offset = a.Length() > 3 ? U(a, 3) : 0, needed = buffer == GL_COLOR ? 4 : 1;
+    if (offset > list.count || list.count - offset < needed)
+        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
+    if (drawBuffer < 0 || drawBuffer >= (buffer == GL_COLOR ? c->maxDrawBuffers : 1))
+        return c->fail(GL_INVALID_VALUE, function, "there is no such draw buffer");
+    if (buffer == GL_COLOR) {
+        // The colour buffer this draw buffer stands for, if any: without one
+        // nothing is cleared, and there is no type to compare with.
+        const Framebuffer *framebuffer = c->drawFramebuffer.get();
+        const GLenum attachment = GL_COLOR_ATTACHMENT0 + GLenum(drawBuffer);
+        const bool present = !framebuffer ? drawBuffer == 0 && c->drawBack
+            : size_t(drawBuffer) < framebuffer->drawBuffers.size() && framebuffer->drawBuffers[size_t(drawBuffer)] != GL_NONE
+                && framebuffer->attachments.count(attachment);
+        if (!present)
+            return;
+        // Its component type: the drawing buffer is RGBA8 or RGB8.
+        GLint type = GL_UNSIGNED_NORMALIZED;
+        if (framebuffer)
+            c->gl.GetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &type);
+        const bool matches = std::is_floating_point_v<T> ? type != GL_INT && type != GL_UNSIGNED_INT
+            : type == (std::is_signed_v<T> ? GL_INT : GL_UNSIGNED_INT);
+        if (!matches)
+            return c->fail(GL_INVALID_OPERATION, function, "the values do not have the type of the colour buffer");
+    }
+    c->touchDrawingBuffer(true, false);
+    (c->gl.*call)(buffer, drawBuffer, list.data + offset);
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+METHOD(clearBufferfv) { clearBufferVector<GLfloat>(a, "clearBufferfv", &Gl::ClearBufferfv); }
+METHOD(clearBufferiv) { clearBufferVector<GLint>(a, "clearBufferiv", &Gl::ClearBufferiv); }
+METHOD(clearBufferuiv) { clearBufferVector<GLuint>(a, "clearBufferuiv", &Gl::ClearBufferuiv); }
+
+// clearBufferfi(DEPTH_STENCIL, 0, depth, stencil)
+METHOD(clearBufferfi)
+{
+    SELF;
+    c->touchDrawingBuffer(true, false);
+    c->gl.ClearBufferfi(U(a, 0), I(a, 1), F(a, 2), I(a, 3));
     if (!c->drawFramebuffer)
         c->markDirty();
 }
@@ -1127,6 +1322,7 @@ Ref<Buffer> *bufferSlot(Context *c, GLenum target)
     case GL_ELEMENT_ARRAY_BUFFER: return &c->vertexArray->elements;
     case GL_UNIFORM_BUFFER: return &c->uniformBuffer;
     case GL_PIXEL_PACK_BUFFER: return &c->pixelPackBuffer;
+    case GL_PIXEL_UNPACK_BUFFER: return &c->pixelUnpackBuffer;
     default: return nullptr;
     }
 }
@@ -1234,6 +1430,13 @@ METHOD(deleteBuffer)
     if (c->arrayBuffer.get() == buffer) c->arrayBuffer.reset();
     if (c->uniformBuffer.get() == buffer) c->uniformBuffer.reset();
     if (c->pixelPackBuffer.get() == buffer) c->pixelPackBuffer.reset();
+    if (c->pixelUnpackBuffer.get() == buffer) {
+        c->pixelUnpackBuffer.reset();
+        // Said to the driver in words, although it does the same by itself:
+        // the queue of the GL thread follows this binding to know whether
+        // the pointer of an upload is an offset (glqueue.cpp).
+        c->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    }
     for (Context::Indexed &binding : c->uniformBindings)
         if (binding.buffer.get() == buffer) binding.buffer.reset();
     for (Attribute &attribute : c->vertexArray->attributes)
@@ -1554,6 +1757,29 @@ ATTRIBUTE_VALUE(vertexAttrib4f, VertexAttrib4f(U(a, 0), F(a, 1), F(a, 2), F(a, 3
 ATTRIBUTE_VALUE(vertexAttribI4i, VertexAttribI4i(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4)))
 ATTRIBUTE_VALUE(vertexAttribI4ui, VertexAttribI4ui(U(a, 0), U(a, 1), U(a, 2), U(a, 3), U(a, 4)))
 
+// vertexAttrib{1234}fv(index, values): the first values of the list.
+void attributeVector(const Info &a, size_t components, const char *function)
+{
+    SELF;
+    const GLuint index = U(a, 0);
+    List<GLfloat> list;
+    if (!listArg(a, 1, list) || !attributeIndex(c, index, function))
+        return;
+    if (list.count < components)
+        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
+    const GLfloat *v = list.data;
+    switch (components) {
+    case 1: c->gl.VertexAttrib1f(index, v[0]); break;
+    case 2: c->gl.VertexAttrib2f(index, v[0], v[1]); break;
+    case 3: c->gl.VertexAttrib3f(index, v[0], v[1], v[2]); break;
+    default: c->gl.VertexAttrib4f(index, v[0], v[1], v[2], v[3]); break;
+    }
+}
+METHOD(vertexAttrib1fv) { attributeVector(a, 1, "vertexAttrib1fv"); }
+METHOD(vertexAttrib2fv) { attributeVector(a, 2, "vertexAttrib2fv"); }
+METHOD(vertexAttrib3fv) { attributeVector(a, 3, "vertexAttrib3fv"); }
+METHOD(vertexAttrib4fv) { attributeVector(a, 4, "vertexAttrib4fv"); }
+
 // ---------------------------------------------------- shaders and programs
 
 METHOD(createShader)
@@ -1566,6 +1792,7 @@ METHOD(createShader)
         return c->fail(GL_INVALID_ENUM, "createShader", "unknown shader type");
     Shader *shader;
     a.GetReturnValue().Set(create(c, shader, c->gl.CreateShader(type)));
+    shader->type = type;
 }
 
 METHOD(createProgram)
@@ -1582,18 +1809,200 @@ METHOD(shaderSource)
     Shader *shader = required<Shader>(c, a, 0, "shaderSource");
     if (!shader)
         return;
-    // GLSL ES 3.00 goes to the driver as it is (docs/research/webgl2.md, 4.6).
-    const std::string source = utf8(a, 1);
-    const GLchar *text = source.c_str();
-    const GLint length = GLint(source.size());
-    c->gl.ShaderSource(shader->name, 1, &text, &length);
+    // It goes to the driver when the shader is compiled.
+    shader->source = utf8(a, 1);
+}
+
+METHOD(getShaderSource)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    if (Shader *shader = required<Shader>(c, a, 0, "getShaderSource"))
+        a.GetReturnValue().Set(v8::String::NewFromUtf8(a.GetIsolate(), shader->source.data(), v8::NewStringType::kNormal, int(shader->source.size())).ToLocalChecked());
+}
+
+// What the two WebGL extensions with a part in GLSL add to it, written in
+// GLSL the driver knows.  GLSL ES 3.00 goes to the driver as it is otherwise
+// (docs/research/webgl2.md, 4.6), and so does a source that names neither.
+//
+//  - WEBGL_multi_draw: "#extension GL_ANGLE_multi_draw" gives a vertex shader
+//    gl_DrawID, the number of the draw within a multi-draw.  OpenGL ES has no
+//    such variable.  It becomes a uniform that the multi-draw functions set
+//    before each draw (drawIdUniform), as in ANGLE.
+//  - WEBGL_clip_cull_distance: "#extension GL_ANGLE_clip_cull_distance" is
+//    GL_EXT_clip_cull_distance for the driver.
+//
+// Both names are also macros with the value 1 once their extension is
+// enabled ("#ifdef GL_ANGLE_multi_draw").  A shader cannot define a macro
+// whose name starts with "GL_", so the name is replaced wherever it stands
+// by one that can be defined, and that is defined after the #version line.
+// Lines keep their numbers, for the messages of the compiler: no line is
+// taken out, and "#line" follows what is put in.
+void replaceName(std::string &line, std::string_view name, std::string_view by)
+{
+    const auto letter = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (size_t at = line.find(name); at != std::string::npos; at = line.find(name, at)) {
+        const size_t end = at + name.size();
+        if ((at > 0 && letter(line[at - 1])) || (end < line.size() && letter(line[end]))) {
+            at = end;
+            continue;
+        }
+        line.replace(at, name.size(), by);
+        at += by.size();
+    }
+}
+
+std::string translateShader(const Shader &shader, uint32_t enabled)
+{
+    static constexpr std::string_view multiDraw = "GL_ANGLE_multi_draw", clipCull = "GL_ANGLE_clip_cull_distance";
+    static constexpr std::string_view multiDrawMacro = "webgl_ANGLE_multi_draw", clipCullMacro = "webgl_ANGLE_clip_cull_distance";
+    const std::string &source = shader.source;
+    const bool hasMultiDraw = (enabled & ExtMultiDraw) && source.find(multiDraw) != std::string::npos;
+    const bool hasClipCull = (enabled & ExtClipCullDistance) && source.find(clipCull) != std::string::npos;
+    if (!hasMultiDraw && !hasClipCull)
+        return source;
+
+    std::vector<std::string> lines;
+    size_t versionLine = 0;   // the number of the #version line, from 1; 0 without one
+    size_t declareAfter = 0;  // the uniform is declared after this line
+    size_t lastExtension = 0; // the last #extension line that stays one
+    bool drawId = false;      // a vertex shader that turned GL_ANGLE_multi_draw on
+    bool comment = false;     // inside /* */
+    bool first = true;        // nothing but comments so far: #version may still come
+    bool pending = false;     // the uniform is still to be declared
+    int depth = 0;            // of #if
+    for (size_t start = 0; start <= source.size();) {
+        size_t end = source.find('\n', start);
+        if (end == std::string::npos)
+            end = source.size();
+        std::string line = source.substr(start, end - start);
+        start = end + 1;
+        // The line without its comments.
+        const bool beganInComment = comment;
+        std::string code;
+        for (size_t i = 0; i < line.size(); ++i) {
+            const bool pair = i + 1 < line.size();
+            if (comment) {
+                if (pair && line[i] == '*' && line[i + 1] == '/') {
+                    comment = false;
+                    code += ' ';
+                    ++i;
+                }
+            } else if (pair && line[i] == '/' && line[i + 1] == '*') {
+                comment = true;
+                ++i;
+            } else if (pair && line[i] == '/' && line[i + 1] == '/') {
+                break;
+            } else {
+                code += line[i];
+            }
+        }
+        const std::string_view text = code;
+        size_t at = text.find_first_not_of(" \t\r");
+        // A directive: '#' is the first thing on the line.
+        if (at != std::string_view::npos && text[at] == '#') {
+            const auto word = [&] {
+                at = std::min(text.find_first_not_of(" \t", at), text.size());
+                const size_t from = at;
+                while (at < text.size() && (isalnum(static_cast<unsigned char>(text[at])) || text[at] == '_'))
+                    ++at;
+                return text.substr(from, at - from);
+            };
+            ++at;
+            const std::string_view directive = word();
+            std::string replaced;
+            bool replace = false;
+            if (directive == "version" && first) {
+                versionLine = lines.size() + 1;
+            } else if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
+                ++depth;
+            } else if (directive == "endif") {
+                --depth;
+            } else if (directive == "extension") {
+                const std::string_view name = word();
+                at = std::min(text.find_first_not_of(" \t", at), text.size());
+                if (at < text.size() && text[at] == ':')
+                    ++at;
+                const std::string_view behavior = word();
+                if (hasMultiDraw && name == multiDraw) {
+                    // The directive goes; a vertex shader that turns the extension on gets gl_DrawID.
+                    replace = true;
+                    if (shader.type == GL_VERTEX_SHADER && behavior != "disable") {
+                        replaced = std::string("#define gl_DrawID ") + drawIdUniform;
+                        drawId = true;
+                    }
+                } else {
+                    if (hasClipCull && name == clipCull) {
+                        replace = true;
+                        replaced = "#extension GL_EXT_clip_cull_distance : " + std::string(behavior);
+                    }
+                    lastExtension = lines.size() + 1;
+                }
+            }
+            // A comment that ends or begins on the line is kept whole.
+            if (replace)
+                line = (beganInComment ? "*/ " : "") + replaced + (comment ? " /*" : "");
+        }
+        if (at != std::string_view::npos)
+            first = false;
+        if (hasMultiDraw)
+            replaceName(line, multiDraw, multiDrawMacro);
+        if (hasClipCull)
+            replaceName(line, clipCull, clipCullMacro);
+        lines.push_back(std::move(line));
+        // The driver takes no #extension after a declaration, so the uniform
+        // is declared after the last one, and outside every #if.
+        if (lastExtension == lines.size())
+            pending = true;
+        if (pending && depth <= 0) {
+            declareAfter = lines.size();
+            pending = false;
+        }
+    }
+    // Without another #extension: at the start.
+    if (!declareAfter)
+        declareAfter = versionLine;
+
+    std::string prologue;
+    if (hasMultiDraw)
+        prologue += "#define " + std::string(multiDrawMacro) + " 1\n";
+    if (hasClipCull)
+        prologue += "#define " + std::string(clipCullMacro) + " 1\n";
+    // "#line n": the line after it is line n (GLSL ES 3.00, 3.4; Mesa does
+    // the same for GLSL ES 1.00).
+    std::string out;
+    out.reserve(source.size() + 256);
+    const std::string declaration = drawId ? std::string("uniform highp int ") + drawIdUniform + ";\n" : std::string();
+    if (!versionLine)
+        out += prologue + (declareAfter ? std::string() : declaration) + "#line 1\n";
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const size_t number = i + 1;
+        out += lines[i];
+        if (number == versionLine || (drawId && number == declareAfter)) {
+            out += '\n';
+            if (number == versionLine)
+                out += prologue;
+            if (number == declareAfter)
+                out += declaration;
+            out += "#line " + std::to_string(number + 1);
+        }
+        if (number < lines.size())
+            out += '\n';
+    }
+    return out;
 }
 
 METHOD(compileShader)
 {
     SELF;
-    if (Shader *shader = required<Shader>(c, a, 0, "compileShader"))
-        c->gl.CompileShader(shader->name);
+    Shader *shader = required<Shader>(c, a, 0, "compileShader");
+    if (!shader)
+        return;
+    const std::string source = translateShader(*shader, c->enabled);
+    const GLchar *text = source.c_str();
+    const GLint length = GLint(source.size());
+    c->gl.ShaderSource(shader->name, 1, &text, &length);
+    c->gl.CompileShader(shader->name);
 }
 
 METHOD(deleteShader)
@@ -1709,6 +2118,7 @@ void Context::inspect(Program *program)
     program->inspected = true;
     program->attributes = 0;
     program->blocks.clear();
+    program->drawId = program->drawIdIndex = -1;
     GLint value = 0;
     gl.GetProgramiv(program->name, GL_LINK_STATUS, &value);
     program->linked = value != 0;
@@ -1730,6 +2140,21 @@ void Context::inspect(Program *program)
             : type == GL_FLOAT_MAT4 || type == GL_FLOAT_MAT4x2 || type == GL_FLOAT_MAT4x3 ? 4 : 1;
         for (int k = 0; k < columns && location + k < maxAttributes; ++k)
             program->attributes |= 1u << (location + k);
+    }
+    if (enabled & ExtMultiDraw) {
+        program->drawId = gl.GetUniformLocation(program->name, drawIdUniform);
+        if (program->drawId >= 0) {
+            gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORMS, &count);
+            gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORM_MAX_LENGTH, &nameLength);
+            name.assign(size_t(std::max(nameLength, 1)), '\0');
+            for (GLint i = 0; i < count && program->drawIdIndex < 0; ++i) {
+                GLint size = 0;
+                GLenum type = 0;
+                gl.GetActiveUniform(program->name, GLuint(i), GLsizei(name.size()), nullptr, &size, &type, name.data());
+                if (!strcmp(name.c_str(), drawIdUniform))
+                    program->drawIdIndex = i;
+            }
+        }
     }
     gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORM_BLOCKS, &count);
     for (GLint i = 0; i < count; ++i) {
@@ -1762,6 +2187,17 @@ METHOD(deleteProgram)
     c->gl.DeleteProgram(program->name); // OpenGL keeps it while it is in use
 }
 
+// The index of the active uniform the page must not see (the one that stands
+// for gl_DrawID), or -1.
+GLint hiddenUniform(Context *c, Program *program)
+{
+    if (!(c->enabled & ExtMultiDraw))
+        return -1;
+    if (!program->inspected)
+        c->inspect(program);
+    return program->drawIdIndex;
+}
+
 METHOD(getProgramParameter)
 {
     SELF;
@@ -1786,6 +2222,8 @@ METHOD(getProgramParameter)
         return a.GetReturnValue().Set(value != 0);
     case GL_ATTACHED_SHADERS: case GL_ACTIVE_ATTRIBUTES: case GL_ACTIVE_UNIFORMS: case GL_ACTIVE_UNIFORM_BLOCKS:
         c->gl.GetProgramiv(program->name, name, &value);
+        if (name == GL_ACTIVE_UNIFORMS && hiddenUniform(c, program) >= 0)
+            --value;
         return a.GetReturnValue().Set(value);
     default: break;
     }
@@ -1825,9 +2263,14 @@ void activeInfo(const Info &a, bool attribute)
     GLint count = 0, nameLength = 0;
     c->gl.GetProgramiv(program->name, attribute ? GL_ACTIVE_ATTRIBUTES : GL_ACTIVE_UNIFORMS, &count);
     c->gl.GetProgramiv(program->name, attribute ? GL_ACTIVE_ATTRIBUTE_MAX_LENGTH : GL_ACTIVE_UNIFORM_MAX_LENGTH, &nameLength);
-    const GLuint index = U(a, 1);
+    GLuint index = U(a, 1);
+    const GLint hidden = attribute ? -1 : hiddenUniform(c, program);
+    if (hidden >= 0)
+        --count;
     if (index >= GLuint(count))
         return c->fail(GL_INVALID_VALUE, attribute ? "getActiveAttrib" : "getActiveUniform", "the index is out of range");
+    if (hidden >= 0 && index >= GLuint(hidden))
+        ++index; // the driver's index
     std::string name(size_t(std::max(nameLength, 1)), '\0');
     GLsizei written = 0;
     GLint size = 0;
@@ -1854,8 +2297,12 @@ METHOD(getUniformLocation)
     Program *program = required<Program>(c, a, 0, "getUniformLocation");
     if (!program)
         return;
+    // Names that start so are WebGL's own (the uniform that stands for gl_DrawID).
+    const std::string name = utf8(a, 1);
+    if (name.starts_with("webgl_") || name.starts_with("_webgl_"))
+        return;
     // Mapbox GL JS relies on null for a uniform the shader variant does not have.
-    const GLint location = c->gl.GetUniformLocation(program->name, utf8(a, 1).c_str());
+    const GLint location = c->gl.GetUniformLocation(program->name, name.c_str());
     if (location < 0)
         return;
     UniformLocation *result;
@@ -1932,7 +2379,7 @@ UNIFORM(uniform2ui, Uniform2ui(location, U(a, 1), U(a, 2)))
 UNIFORM(uniform3ui, Uniform3ui(location, U(a, 1), U(a, 2), U(a, 3)))
 UNIFORM(uniform4ui, Uniform4ui(location, U(a, 1), U(a, 2), U(a, 3), U(a, 4)))
 
-// uniform{1234}{fi}v(location, list[, srcOffset[, srcLength]])
+// uniform{1234}{f,i,ui}v(location, list[, srcOffset[, srcLength]])
 #define UNIFORM_VECTOR(name, T, components, function)                                                  \
     METHOD(name)                                                                                       \
     {                                                                                                  \
@@ -1953,6 +2400,10 @@ UNIFORM_VECTOR(uniform1iv, GLint, 1, Uniform1iv)
 UNIFORM_VECTOR(uniform2iv, GLint, 2, Uniform2iv)
 UNIFORM_VECTOR(uniform3iv, GLint, 3, Uniform3iv)
 UNIFORM_VECTOR(uniform4iv, GLint, 4, Uniform4iv)
+UNIFORM_VECTOR(uniform1uiv, GLuint, 1, Uniform1uiv)
+UNIFORM_VECTOR(uniform2uiv, GLuint, 2, Uniform2uiv)
+UNIFORM_VECTOR(uniform3uiv, GLuint, 3, Uniform3uiv)
+UNIFORM_VECTOR(uniform4uiv, GLuint, 4, Uniform4uiv)
 
 // uniformMatrix{234}fv(location, transpose, list[, srcOffset[, srcLength]])
 #define UNIFORM_MATRIX(name, components, function)                                                     \
@@ -2050,7 +2501,9 @@ METHOD(deleteTexture)
     c->gl.DeleteTextures(1, &texture->name);
 }
 
-// The pixels of an upload from an array, after the checks WebGL asks for.
+// The pixels of an upload from an array, or from the buffer bound to
+// PIXEL_UNPACK_BUFFER (then `pixels` is the offset into it), after the checks
+// WebGL asks for.
 struct Upload {
     const void *pixels = nullptr;
     std::vector<uint8_t> converted;
@@ -2061,6 +2514,42 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
                    GLenum format, GLenum type, bool allowNull, bool applyUnpack)
 {
     Upload out;
+    if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
+        size_t offset;
+        if (!a[dataIndex]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; an offset is expected");
+            return out;
+        }
+        if (c->flipY || c->premultiply) {
+            c->fail(GL_INVALID_OPERATION, function, "UNPACK_FLIP_Y_WEBGL and UNPACK_PREMULTIPLY_ALPHA_WEBGL do not apply to a pixel unpack buffer");
+            return out;
+        }
+        if (!offsetArg(a, dataIndex, offset)) {
+            c->fail(GL_INVALID_VALUE, function, "the offset is negative");
+            return out;
+        }
+        const int pixelBytes = pixels::bytesPerPixel(format, type);
+        if (!pixelBytes) {
+            c->fail(GL_INVALID_ENUM, function, "unknown format or type");
+            return out;
+        }
+        const auto needed = pixels::imageBytes(width, height, depth, pixelBytes, c->unpackAlignment);
+        if (!needed) {
+            c->fail(GL_INVALID_VALUE, function, "the size is negative or too large");
+            return out;
+        }
+        if (offset > buffer->size || *needed > buffer->size - offset) {
+            c->fail(GL_INVALID_OPERATION, function, "the pixel unpack buffer is too small for the image");
+            return out;
+        }
+        out.pixels = reinterpret_cast<const void *>(uintptr_t(offset));
+        out.ok = true;
+        return out;
+    }
+    if (a[dataIndex]->IsNumber()) {
+        c->fail(GL_INVALID_OPERATION, function, "an offset was given and no pixel unpack buffer is bound");
+        return out;
+    }
     if (nullish(a, dataIndex)) {
         if (!allowNull) {
             c->fail(GL_INVALID_VALUE, function, "no pixel data");
@@ -2125,11 +2614,15 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
 }
 
 // texImage2D(target, level, internalformat, width, height, border, format, type, view[, srcOffset])
+// texImage2D(target, level, internalformat, width, height, border, format, type, offset)   with a pixel unpack buffer bound
+// The other functions of this group have the same two forms.
 METHOD(texImage2D)
 {
     SELF;
     if (a.Length() < 9)
         return throwTypeError(a, "texImage2D: this overload is handled by the runtime's script");
+    if (!usableFormat(c, U(a, 2), "texImage2D"))
+        return;
     const Upload upload = arrayUpload(c, a, "texImage2D", 8, I(a, 3), I(a, 4), 1, U(a, 6), U(a, 7), true, true);
     if (upload.ok)
         c->gl.TexImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
@@ -2150,6 +2643,8 @@ METHOD(texSubImage2D)
 METHOD(texImage3D)
 {
     SELF;
+    if (!usableFormat(c, U(a, 2), "texImage3D"))
+        return;
     const Upload upload = arrayUpload(c, a, "texImage3D", 9, I(a, 3), I(a, 4), I(a, 5), U(a, 7), U(a, 8), true, false);
     if (upload.ok)
         c->gl.TexImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), U(a, 7), U(a, 8), upload.pixels);
@@ -2164,6 +2659,118 @@ METHOD(texSubImage3D)
         c->gl.TexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9), upload.pixels);
 }
 
+// The data of a compressed upload, after the checks that keep the driver
+// inside it: the size must be the size the format has for the width, the
+// height and the depth.  `size` and `offset` or `data` start at `dataIndex`:
+//   ..., view[, srcOffset[, srcLengthOverride]]
+//   ..., imageSize, offset                        with a pixel unpack buffer bound
+struct CompressedUpload {
+    const void *data = nullptr;
+    GLsizei size = 0;
+    bool ok = false;
+};
+
+CompressedUpload compressedUpload(Context *c, const Info &a, const char *function, int dataIndex, GLenum format, int width, int height, int depth)
+{
+    CompressedUpload out;
+    const CompressedFormat *compressed = compressedFormat(format);
+    if (!compressed || !(c->enabled & compressed->extension)) {
+        c->fail(GL_INVALID_ENUM, function, "not a compressed format of an enabled extension");
+        return out;
+    }
+    if (width < 0 || height < 0 || depth < 0) {
+        c->fail(GL_INVALID_VALUE, function, "negative size");
+        return out;
+    }
+    const auto blocks = [](int pixels, int block) { return static_cast<unsigned __int128>((pixels + block - 1) / block); };
+    const unsigned __int128 expected = blocks(width, compressed->blockWidth) * blocks(height, compressed->blockHeight)
+        * compressed->blockBytes * static_cast<unsigned __int128>(depth);
+    if (expected > static_cast<unsigned __int128>(INT32_MAX)) {
+        c->fail(GL_INVALID_VALUE, function, "the size is too large");
+        return out;
+    }
+    if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
+        size_t offset;
+        if (!a[dataIndex]->IsNumber() || !a[dataIndex + 1]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; a size and an offset are expected");
+            return out;
+        }
+        if (!offsetArg(a, dataIndex + 1, offset)) {
+            c->fail(GL_INVALID_VALUE, function, "the offset is negative");
+            return out;
+        }
+        if (I(a, dataIndex) != GLsizei(expected)) {
+            c->fail(GL_INVALID_VALUE, function, "the size is not the size of the image in this format");
+            return out;
+        }
+        if (offset > buffer->size || uint64_t(expected) > buffer->size - offset) {
+            c->fail(GL_INVALID_OPERATION, function, "the pixel unpack buffer is too small for the image");
+            return out;
+        }
+        out.data = reinterpret_cast<const void *>(uintptr_t(offset));
+    } else {
+        if (a[dataIndex]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a size and an offset were given and no pixel unpack buffer is bound");
+            return out;
+        }
+        if (!a[dataIndex]->IsArrayBufferView()) {
+            throwTypeError(a, "the compressed data must be a view of an ArrayBuffer");
+            return out;
+        }
+        const Bytes bytes = bytesOf(a[dataIndex]);
+        const size_t offset = a.Length() > dataIndex + 1 ? size_t(U(a, dataIndex + 1)) * bytes.elementSize : 0;
+        const size_t length = a.Length() > dataIndex + 2 ? size_t(U(a, dataIndex + 2)) * bytes.elementSize : 0;
+        if (offset > bytes.size || length > bytes.size - offset) {
+            c->fail(GL_INVALID_VALUE, function, "srcOffset and srcLengthOverride are outside the array");
+            return out;
+        }
+        if ((length ? length : bytes.size - offset) != size_t(expected)) {
+            c->fail(GL_INVALID_VALUE, function, "the length of the data is not the size of the image in this format");
+            return out;
+        }
+        out.data = bytes.data + offset;
+    }
+    out.size = GLsizei(expected);
+    out.ok = true;
+    return out;
+}
+
+// compressedTexImage2D(target, level, internalformat, width, height, border, data...)
+METHOD(compressedTexImage2D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexImage2D", 6, U(a, 2), I(a, 3), I(a, 4), 1);
+    if (upload.ok)
+        c->gl.CompressedTexImage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5), upload.size, upload.data);
+}
+
+// compressedTexSubImage2D(target, level, x, y, width, height, format, data...)
+METHOD(compressedTexSubImage2D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexSubImage2D", 7, U(a, 6), I(a, 4), I(a, 5), 1);
+    if (upload.ok)
+        c->gl.CompressedTexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), upload.size, upload.data);
+}
+
+// compressedTexImage3D(target, level, internalformat, width, height, depth, border, data...)
+METHOD(compressedTexImage3D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexImage3D", 7, U(a, 2), I(a, 3), I(a, 4), I(a, 5));
+    if (upload.ok)
+        c->gl.CompressedTexImage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), upload.size, upload.data);
+}
+
+// compressedTexSubImage3D(target, level, x, y, z, width, height, depth, format, data...)
+METHOD(compressedTexSubImage3D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexSubImage3D", 9, U(a, 8), I(a, 5), I(a, 6), I(a, 7));
+    if (upload.ok)
+        c->gl.CompressedTexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), upload.size, upload.data);
+}
+
 // An upload from an image.  The runtime's script has turned the image into
 // tightly packed RGBA8 rows, top row first:
 //   (sub, target, level, internalformat or 0, x, y, format, type, width, height, pixels, premultiplied)
@@ -2176,6 +2783,8 @@ METHOD(texImageSource)
     const GLint level = I(a, 2), width = I(a, 8), height = I(a, 9);
     const Bytes bytes = bytesOf(a[10]);
     const bool sourcePremultiplied = B(a, 11);
+    if (c->pixelUnpackBuffer)
+        return c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; an offset is expected");
     const auto needed = pixels::imageBytes(width, height, 1, 4, 1);
     if (!bytes.valid || !needed || *needed > bytes.size)
         return c->fail(GL_INVALID_VALUE, function, "the image has no pixels");
@@ -2384,11 +2993,26 @@ METHOD(drawBuffers)
     std::vector<GLenum> buffers;
     if (!enumList(a, 0, buffers))
         return;
-    if (!c->drawFramebuffer) {
+    if (Framebuffer *framebuffer = c->drawFramebuffer.get()) {
+        // What the driver refuses, so that the list kept here is the driver's
+        // (clearBufferVector() reads it).
+        if (buffers.size() > size_t(c->maxDrawBuffers))
+            return c->fail(GL_INVALID_VALUE, "drawBuffers", "more buffers than MAX_DRAW_BUFFERS");
+        for (size_t i = 0; i < buffers.size(); ++i) {
+            const GLenum buffer = buffers[i];
+            if (buffer == GL_NONE || buffer == GL_COLOR_ATTACHMENT0 + i)
+                continue;
+            if (buffer == GL_BACK || (buffer >= GL_COLOR_ATTACHMENT0 && buffer <= GL_COLOR_ATTACHMENT31))
+                return c->fail(GL_INVALID_OPERATION, "drawBuffers", "entry i of a framebuffer object takes COLOR_ATTACHMENTi or NONE");
+            return c->fail(GL_INVALID_ENUM, "drawBuffers", "not a colour attachment, BACK or NONE");
+        }
+        framebuffer->drawBuffers = buffers;
+    } else {
         // The drawing buffer is called BACK in WebGL and is colour attachment 0 here.
         if (buffers.size() != 1 || (buffers[0] != GL_BACK && buffers[0] != GL_NONE))
             return c->fail(GL_INVALID_OPERATION, "drawBuffers", "the drawing buffer takes [BACK] or [NONE]");
-        if (buffers[0] == GL_BACK)
+        c->drawBack = buffers[0] == GL_BACK;
+        if (c->drawBack)
             buffers[0] = GL_COLOR_ATTACHMENT0;
     }
     c->gl.DrawBuffers(GLsizei(buffers.size()), buffers.data());
@@ -2417,6 +3041,27 @@ METHOD(blitFramebuffer)
     c->gl.BlitFramebuffer(I(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9));
     if (!c->drawFramebuffer)
         c->markDirty();
+}
+
+// readBuffer(BACK, NONE or COLOR_ATTACHMENTi): where readPixels and the copies
+// read from.  The drawing buffer is a framebuffer object here, and BACK is
+// its colour attachment 0.
+METHOD(readBuffer)
+{
+    SELF;
+    const GLenum source = U(a, 0);
+    const bool attachment = source >= GL_COLOR_ATTACHMENT0 && source <= GL_COLOR_ATTACHMENT31;
+    if (source != GL_BACK && source != GL_NONE && !attachment)
+        return c->fail(GL_INVALID_ENUM, "readBuffer", "not BACK, NONE or a colour attachment");
+    if (c->readFramebuffer) {
+        if (source == GL_BACK)
+            return c->fail(GL_INVALID_OPERATION, "readBuffer", "a framebuffer object has no BACK");
+        return c->gl.ReadBuffer(source); // the driver refuses an attachment beyond MAX_COLOR_ATTACHMENTS
+    }
+    if (attachment)
+        return c->fail(GL_INVALID_OPERATION, "readBuffer", "the drawing buffer takes BACK or NONE");
+    c->readBack = source == GL_BACK;
+    c->gl.ReadBuffer(c->readBack ? GLenum(GL_COLOR_ATTACHMENT0) : GLenum(GL_NONE));
 }
 
 // readPixels(x, y, width, height, format, type, view[, dstOffset])
@@ -2485,6 +3130,22 @@ METHOD(getSyncParameter)
     a.GetReturnValue().Set(uint32_t(value));
 }
 
+// clientWaitSync(sync, flags, timeout): whether the fence was reached.  It
+// never waits: MAX_CLIENT_WAIT_TIMEOUT_WEBGL is 0, as WebGL allows, so that a
+// page cannot stop the thread that runs it.
+METHOD(clientWaitSync)
+{
+    SELF;
+    a.GetReturnValue().Set(uint32_t(GL_WAIT_FAILED));
+    Sync *sync = required<Sync>(c, a, 0, "clientWaitSync");
+    if (!sync)
+        return;
+    const double timeout = D(a, 2);
+    if (std::isfinite(timeout) && std::trunc(timeout) != 0)
+        return c->fail(GL_INVALID_OPERATION, "clientWaitSync", "the timeout is beyond MAX_CLIENT_WAIT_TIMEOUT_WEBGL, which is 0");
+    a.GetReturnValue().Set(uint32_t(c->gl.ClientWaitSync(sync->sync, U(a, 1), 0)));
+}
+
 METHOD(deleteSync)
 {
     SELF;
@@ -2498,6 +3159,10 @@ METHOD(deleteSync)
 }
 
 // ---------------------------------------------------------------- drawing
+
+// How many ranges of an index buffer have their largest index kept.  A
+// multi-draw draws from many ranges of one buffer, frame after frame.
+constexpr size_t maxIndexRanges = 1024;
 
 // The largest index in a range of an index buffer, not counting the
 // primitive restart marker; -1 when there is none.
@@ -2525,7 +3190,7 @@ int64_t largestIndex(Buffer *buffer, size_t offset, GLsizei count, GLenum type)
         for (GLsizei i = 0; i < count; ++i)
             if (data[i] != 0xFF && data[i] > largest) largest = data[i];
     }
-    if (buffer->maxIndex.size() >= 64)
+    if (buffer->maxIndex.size() >= maxIndexRanges)
         buffer->maxIndex.clear();
     buffer->maxIndex.emplace(range, largest);
     return largest;
@@ -2635,6 +3300,135 @@ void drawElementsCommon(const Info &a, bool instanced)
 METHOD(drawElements) { drawElementsCommon(a, false); }
 METHOD(drawElementsInstanced) { drawElementsCommon(a, true); }
 
+// WEBGL_multi_draw: several draws in one call.  Each draw is checked as a
+// single draw is; when one of them is refused, none is drawn.  The draws go to
+// the driver one by one, with the uniform that stands for gl_DrawID set to
+// the number of the draw (translateShader()), and back to 0, its value in
+// every other draw, at the end.
+
+// A list argument: `count` values from the offset that follows the list.
+bool drawList(Context *c, const Info &a, int index, GLsizei count, List<GLint> &list, const char *function)
+{
+    if (!listArg(a, index, list))
+        return false;
+    const size_t offset = U(a, index + 1);
+    if (offset > list.count || size_t(count) > list.count - offset) {
+        c->fail(GL_INVALID_OPERATION, function, "the draws lie outside a list");
+        return false;
+    }
+    list.data += offset;
+    return true;
+}
+
+// multiDrawArrays(mode, firsts, firstsOffset, counts, countsOffset, drawCount)
+// multiDrawArraysInstanced(mode, firsts, firstsOffset, counts, countsOffset, instanceCounts, instanceCountsOffset, drawCount)
+void multiDrawArraysCommon(const Info &a, bool instanced)
+{
+    SELF;
+    const char *function = instanced ? "multiDrawArraysInstancedWEBGL" : "multiDrawArraysWEBGL";
+    const GLenum mode = U(a, 0);
+    const GLsizei draws = I(a, instanced ? 7 : 5);
+    if (draws < 0)
+        return c->fail(GL_INVALID_VALUE, function, "negative number of draws");
+    List<GLint> firsts, counts, instances;
+    if (!drawList(c, a, 1, draws, firsts, function) || !drawList(c, a, 3, draws, counts, function)
+        || (instanced && !drawList(c, a, 5, draws, instances, function)))
+        return;
+    // The attributes read per vertex depend on the largest vertex of all
+    // draws, those read per instance on the largest number of instances.
+    int64_t maxVertex = -1, maxInstances = instanced ? 0 : 1;
+    for (GLsizei i = 0; i < draws; ++i) {
+        const GLint first = firsts.data[i], count = counts.data[i], instanceCount = instanced ? instances.data[i] : 1;
+        if (first < 0 || count < 0 || instanceCount < 0)
+            return c->fail(GL_INVALID_VALUE, function, "negative first, count or instance count");
+        if (count)
+            maxVertex = std::max(maxVertex, int64_t(first) + count - 1);
+        maxInstances = std::max<int64_t>(maxInstances, instanceCount);
+    }
+    if (!c->validateDraw(function, maxVertex, maxInstances))
+        return;
+    const GLint drawId = c->program->drawId;
+    bool drawn = false;
+    for (GLsizei i = 0; i < draws; ++i) {
+        const GLint count = counts.data[i], instanceCount = instanced ? instances.data[i] : 1;
+        if (count == 0 || instanceCount == 0)
+            continue;
+        if (drawId >= 0)
+            c->gl.Uniform1i(drawId, i);
+        if (instanced)
+            c->gl.DrawArraysInstanced(mode, firsts.data[i], count, instanceCount);
+        else
+            c->gl.DrawArrays(mode, firsts.data[i], count);
+        drawn = true;
+    }
+    if (!drawn)
+        return;
+    if (drawId >= 0)
+        c->gl.Uniform1i(drawId, 0);
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+METHOD(multiDrawArrays) { multiDrawArraysCommon(a, false); }
+METHOD(multiDrawArraysInstanced) { multiDrawArraysCommon(a, true); }
+
+// multiDrawElements(mode, counts, countsOffset, type, offsets, offsetsOffset, drawCount)
+// multiDrawElementsInstanced(mode, counts, countsOffset, type, offsets, offsetsOffset, instanceCounts, instanceCountsOffset, drawCount)
+void multiDrawElementsCommon(const Info &a, bool instanced)
+{
+    SELF;
+    const char *function = instanced ? "multiDrawElementsInstancedWEBGL" : "multiDrawElementsWEBGL";
+    const GLenum mode = U(a, 0), type = U(a, 3);
+    const GLsizei draws = I(a, instanced ? 8 : 6);
+    if (draws < 0)
+        return c->fail(GL_INVALID_VALUE, function, "negative number of draws");
+    List<GLint> counts, offsets, instances;
+    if (!drawList(c, a, 1, draws, counts, function) || !drawList(c, a, 4, draws, offsets, function)
+        || (instanced && !drawList(c, a, 6, draws, instances, function)))
+        return;
+    const size_t indexBytes = type == GL_UNSIGNED_SHORT ? 2 : type == GL_UNSIGNED_INT ? 4 : type == GL_UNSIGNED_BYTE ? 1 : 0;
+    if (!indexBytes)
+        return c->fail(GL_INVALID_ENUM, function, "unknown index type");
+    Buffer *elements = c->vertexArray->elements.get();
+    if (!elements)
+        return c->fail(GL_INVALID_OPERATION, function, "no index buffer is bound");
+    int64_t maxVertex = -1, maxInstances = instanced ? 0 : 1;
+    for (GLsizei i = 0; i < draws; ++i) {
+        const GLint count = counts.data[i], offset = offsets.data[i], instanceCount = instanced ? instances.data[i] : 1;
+        if (count < 0 || offset < 0 || instanceCount < 0)
+            return c->fail(GL_INVALID_VALUE, function, "negative count, offset or instance count");
+        if (size_t(offset) % indexBytes || size_t(offset) > elements->size || size_t(count) > (elements->size - size_t(offset)) / indexBytes)
+            return c->fail(GL_INVALID_OPERATION, function, "the indices lie outside the index buffer");
+        if (count)
+            maxVertex = std::max(maxVertex, largestIndex(elements, size_t(offset), count, type));
+        maxInstances = std::max<int64_t>(maxInstances, instanceCount);
+    }
+    if (!c->validateDraw(function, maxVertex, maxInstances))
+        return;
+    const GLint drawId = c->program->drawId;
+    bool drawn = false;
+    for (GLsizei i = 0; i < draws; ++i) {
+        const GLint count = counts.data[i], instanceCount = instanced ? instances.data[i] : 1;
+        if (count == 0 || instanceCount == 0)
+            continue;
+        if (drawId >= 0)
+            c->gl.Uniform1i(drawId, i);
+        const void *pointer = reinterpret_cast<const void *>(uintptr_t(offsets.data[i]));
+        if (instanced)
+            c->gl.DrawElementsInstanced(mode, count, type, pointer, instanceCount);
+        else
+            c->gl.DrawElements(mode, count, type, pointer);
+        drawn = true;
+    }
+    if (!drawn)
+        return;
+    if (drawId >= 0)
+        c->gl.Uniform1i(drawId, 0);
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+METHOD(multiDrawElements) { multiDrawElementsCommon(a, false); }
+METHOD(multiDrawElementsInstanced) { multiDrawElementsCommon(a, true); }
+
 // ---------------------------------------------------------------- queries
 
 template <class Array, class T>
@@ -2660,7 +3454,7 @@ METHOD(getParameter)
     case GL_ELEMENT_ARRAY_BUFFER_BINDING: return returnObject(a, c->vertexArray->elements.get());
     case GL_UNIFORM_BUFFER_BINDING: return returnObject(a, c->uniformBuffer.get());
     case GL_PIXEL_PACK_BUFFER_BINDING: return returnObject(a, c->pixelPackBuffer.get());
-    case GL_PIXEL_UNPACK_BUFFER_BINDING: return;
+    case GL_PIXEL_UNPACK_BUFFER_BINDING: return returnObject(a, c->pixelUnpackBuffer.get());
     case GL_TEXTURE_BINDING_2D: return returnObject(a, unit.textures[0].get());
     case GL_TEXTURE_BINDING_CUBE_MAP: return returnObject(a, unit.textures[1].get());
     case GL_TEXTURE_BINDING_3D: return returnObject(a, unit.textures[2].get());
@@ -2677,7 +3471,26 @@ METHOD(getParameter)
     case UNPACK_PREMULTIPLY_ALPHA_WEBGL: return result.Set(c->premultiply);
     case UNPACK_COLORSPACE_CONVERSION_WEBGL: return result.Set(uint32_t(BROWSER_DEFAULT_WEBGL));
     case GL_MAX_VERTEX_ATTRIBS: return result.Set(c->maxAttributes);
-    case GL_COMPRESSED_TEXTURE_FORMATS: return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, nullptr, 0));
+    case MAX_CLIENT_WAIT_TIMEOUT_WEBGL: return result.Set(0);
+    // pixelStorei() refuses any other value for these.
+    case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS: case GL_UNPACK_IMAGE_HEIGHT:
+    case GL_UNPACK_SKIP_IMAGES: case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS:
+        return result.Set(0);
+    case GL_READ_BUFFER: {
+        if (!c->readFramebuffer)
+            return result.Set(uint32_t(c->readBack ? GL_BACK : GL_NONE));
+        GLint value = 0;
+        c->gl.GetIntegerv(name, &value);
+        return result.Set(uint32_t(value));
+    }
+    case GL_COMPRESSED_TEXTURE_FORMATS: {
+        // Those of the extensions that are enabled.
+        std::vector<uint32_t> formats;
+        for (const CompressedFormat &entry : compressedFormats)
+            if (c->enabled & entry.extension)
+                formats.push_back(entry.format);
+        return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, formats.data(), formats.size()));
+    }
 
     case GL_VERSION: case GL_SHADING_LANGUAGE_VERSION: {
         const char *native = reinterpret_cast<const char *>(c->gl.GetString(name));
@@ -2689,6 +3502,28 @@ METHOD(getParameter)
         const GLenum native = name == UNMASKED_VENDOR_WEBGL ? GL_VENDOR : name == UNMASKED_RENDERER_WEBGL ? GL_RENDERER : name;
         const char *text = reinterpret_cast<const char *>(c->gl.GetString(native));
         return result.Set(str(isolate, text ? text : ""));
+    }
+
+    // WEBGL_clip_cull_distance
+    case MAX_CLIP_DISTANCES_EXT: case MAX_CULL_DISTANCES_EXT: case MAX_COMBINED_CLIP_AND_CULL_DISTANCES_EXT: {
+        if (!(c->enabled & ExtClipCullDistance))
+            break;
+        GLint value = 0;
+        c->gl.GetIntegerv(name, &value);
+        return result.Set(value);
+    }
+    case CLIP_DISTANCE0_EXT: case CLIP_DISTANCE0_EXT + 1: case CLIP_DISTANCE0_EXT + 2: case CLIP_DISTANCE0_EXT + 3:
+    case CLIP_DISTANCE0_EXT + 4: case CLIP_DISTANCE0_EXT + 5: case CLIP_DISTANCE0_EXT + 6: case CLIP_DISTANCE7_EXT:
+        if (!(c->enabled & ExtClipCullDistance))
+            break;
+        return result.Set(c->gl.IsEnabled(name) == GL_TRUE);
+
+    case CLIP_ORIGIN_EXT: case CLIP_DEPTH_MODE_EXT: {
+        if (!(c->enabled & ExtClipControl))
+            break;
+        GLint value = 0;
+        c->gl.GetIntegerv(name, &value);
+        return result.Set(uint32_t(value));
     }
 
     case GL_BLEND: case GL_CULL_FACE: case GL_DEPTH_TEST: case GL_DITHER: case GL_POLYGON_OFFSET_FILL: case GL_SCISSOR_TEST:
@@ -2788,6 +3623,64 @@ METHOD(getContextAttributes)
     a.GetReturnValue().Set(result);
 }
 
+// The extensions.  An extension is offered when the native one behind it
+// exists; `native` is null for what OpenGL ES 3.0 has by itself.  `bit` is
+// the Extension that getExtension() enables, 0 when this layer has nothing to
+// check for it.
+const struct {
+    const char *native, *webgl;
+    uint32_t bit;
+} knownExtensions[] = {
+    {"GL_EXT_color_buffer_float", "EXT_color_buffer_float", 0},
+    {"GL_EXT_color_buffer_half_float", "EXT_color_buffer_half_float", 0},
+    {"GL_OES_texture_float_linear", "OES_texture_float_linear", 0},
+    {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic", 0},
+    {"GL_KHR_parallel_shader_compile", "KHR_parallel_shader_compile", 0},
+    {"GL_EXT_blend_func_extended", "WEBGL_blend_func_extended", 0},
+    {"GL_EXT_texture_compression_s3tc", "WEBGL_compressed_texture_s3tc", ExtS3tc},
+    {"GL_EXT_texture_compression_s3tc_srgb", "WEBGL_compressed_texture_s3tc_srgb", ExtS3tcSrgb},
+    {"GL_EXT_texture_compression_rgtc", "EXT_texture_compression_rgtc", ExtRgtc},
+    {"GL_EXT_texture_compression_bptc", "EXT_texture_compression_bptc", ExtBptc},
+    {"GL_KHR_texture_compression_astc_ldr", "WEBGL_compressed_texture_astc", ExtAstc},
+    {"GL_EXT_clip_cull_distance", "WEBGL_clip_cull_distance", ExtClipCullDistance},
+    {"GL_EXT_clip_control", "EXT_clip_control", ExtClipControl},
+    {"GL_EXT_texture_norm16", "EXT_texture_norm16", ExtNorm16},
+    // ETC2 and EAC are a part of OpenGL ES 3.0.
+    {nullptr, "WEBGL_compressed_texture_etc", ExtEtc},
+    // Done here with what OpenGL ES 3.0 has (multiDrawArraysCommon()): no
+    // OpenGL ES driver has gl_DrawID.
+    {nullptr, "WEBGL_multi_draw", ExtMultiDraw},
+};
+
+// enableExtension(name): getExtension() returned the extension for the first time.
+METHOD(enableExtension)
+{
+    SELF;
+    const std::string name = utf8(a, 0);
+    if (!c->hasExtension(name.c_str()))
+        return;
+    for (const auto &entry : knownExtensions)
+        if (name == entry.webgl)
+            c->enabled |= entry.bit;
+}
+
+// clipControl(origin, depth): EXT_clip_control.clipControlEXT().
+METHOD(clipControl)
+{
+    SELF;
+    if (c->enabled & ExtClipControl)
+        c->gl.ClipControlEXT(U(a, 0), U(a, 1));
+}
+
+// astcProfiles(): what WEBGL_compressed_texture_astc.getSupportedProfiles() returns.
+METHOD(astcProfiles)
+{
+    SELF;
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Value> profiles[2] = {str(isolate, "ldr"), str(isolate, "hdr")};
+    a.GetReturnValue().Set(v8::Array::New(isolate, profiles, c->astcHdr ? 2 : 1));
+}
+
 // ------------------------------------------------- the context as a whole
 
 // lose(): WEBGL_lose_context.loseContext(), and the end of a canvas.
@@ -2841,6 +3734,7 @@ void createContext(const Info &a)
     gl.GetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &c->maxUniformBindings);
     gl.GetIntegerv(GL_MAX_TEXTURE_SIZE, &c->maxTextureSize);
     gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &c->maxRenderbufferSize);
+    gl.GetIntegerv(GL_MAX_DRAW_BUFFERS, &c->maxDrawBuffers);
     gl.GetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &c->uniformOffsetAlignment);
     c->uniformOffsetAlignment = std::max(c->uniformOffsetAlignment, 1);
     c->defaultVertexArray.kind = KindVertexArray;
@@ -2849,25 +3743,26 @@ void createContext(const Info &a)
     c->units.resize(size_t(c->maxUnits));
     c->uniformBindings.resize(size_t(c->maxUniformBindings));
 
-    // An extension is offered when the native one behind it exists.
-    static const struct {
-        const char *native, *webgl;
-    } known[] = {
-        {"GL_EXT_color_buffer_float", "EXT_color_buffer_float"},
-        {"GL_EXT_color_buffer_half_float", "EXT_color_buffer_half_float"},
-        {"GL_OES_texture_float_linear", "OES_texture_float_linear"},
-        {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic"},
-        {"GL_KHR_parallel_shader_compile", "KHR_parallel_shader_compile"},
-        {"GL_EXT_blend_func_extended", "WEBGL_blend_func_extended"},
-    };
     GLint count = 0;
     gl.GetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; ++i) {
         const char *name = reinterpret_cast<const char *>(gl.GetStringi(GL_EXTENSIONS, GLuint(i)));
-        for (const auto &entry : known)
-            if (name && !strcmp(name, entry.native))
-                c->extensions.push_back(entry.webgl);
+        if (!name)
+            continue;
+        for (const auto &entry : knownExtensions) {
+            if (!entry.native || strcmp(name, entry.native))
+                continue;
+            // Not without the function of the extension.
+            if (entry.bit == ExtClipControl && !gl.ClipControlEXT)
+                continue;
+            c->extensions.push_back(entry.webgl);
+        }
+        if (!strcmp(name, "GL_KHR_texture_compression_astc_hdr"))
+            c->astcHdr = true;
     }
+    for (const auto &entry : knownExtensions)
+        if (!entry.native)
+            c->extensions.push_back(entry.webgl);
     c->extensions.push_back("WEBGL_debug_renderer_info");
     c->extensions.push_back("WEBGL_lose_context");
 
@@ -2926,8 +3821,10 @@ void measured(const Info &a)
 const MethodEntry methods[] = {
     M(activeTexture), M(attachShader), M(bindAttribLocation), M(bindBuffer), M(bindBufferBase), M(bindBufferRange), M(bindFramebuffer),
     M(bindRenderbuffer), M(bindTexture), M(bindVertexArray), M(blendColor), M(blendEquation), M(blendEquationSeparate), M(blendFunc),
-    M(blendFuncSeparate), M(blitFramebuffer), M(bufferData), M(bufferSubData), M(checkFramebufferStatus), M(clear), M(clearColor),
-    M(clearDepth), M(clearStencil), M(colorMask), M(compileShader), M(copyTexImage2D), M(copyTexSubImage2D), M(createBuffer),
+    M(blendFuncSeparate), M(blitFramebuffer), M(bufferData), M(bufferSubData), M(checkFramebufferStatus), M(clear), M(clearBufferfi),
+    M(clearBufferfv), M(clearBufferiv), M(clearBufferuiv), M(clearColor),
+    M(clearDepth), M(clearStencil), M(clientWaitSync), M(colorMask), M(compileShader),
+    M(compressedTexImage2D), M(compressedTexImage3D), M(compressedTexSubImage2D), M(compressedTexSubImage3D), M(copyTexImage2D), M(copyTexSubImage2D), M(copyTexSubImage3D), M(createBuffer),
     M(createFramebuffer), M(createProgram), M(createRenderbuffer), M(createShader), M(createTexture), M(createVertexArray), M(cullFace),
     M(deleteBuffer), M(deleteFramebuffer), M(deleteProgram), M(deleteRenderbuffer), M(deleteShader), M(deleteSync), M(deleteTexture),
     M(deleteVertexArray), M(depthFunc), M(depthMask), M(depthRange), M(detachShader), M(disable), M(disableVertexAttribArray),
@@ -2935,20 +3832,22 @@ const MethodEntry methods[] = {
     M(enableVertexAttribArray), M(fenceSync), M(finish), M(flush), M(framebufferRenderbuffer), M(framebufferTexture2D),
     M(framebufferTextureLayer), M(frontFace), M(generateMipmap), M(getActiveAttrib), M(getActiveUniform), M(getAttribLocation),
     M(getBufferParameter), M(getBufferSubData), M(getContextAttributes), M(getError), M(getParameter), M(getProgramInfoLog),
-    M(getProgramParameter), M(getShaderInfoLog), M(getShaderParameter), M(getShaderPrecisionFormat), M(getSupportedExtensions),
+    M(getProgramParameter), M(getShaderInfoLog), M(getShaderParameter), M(getShaderPrecisionFormat), M(getShaderSource), M(getSupportedExtensions),
     M(getSyncParameter), M(getUniformBlockIndex), M(getUniformLocation), M(hint), M(invalidateFramebuffer), M(isContextLost),
-    M(isEnabled), M(lineWidth), M(linkProgram), M(pixelStorei), M(polygonOffset), M(readPixels), M(renderbufferStorage),
+    M(isEnabled), M(lineWidth), M(linkProgram), M(pixelStorei), M(polygonOffset), M(readBuffer), M(readPixels), M(renderbufferStorage),
     M(renderbufferStorageMultisample), M(sampleCoverage), M(scissor), M(shaderSource), M(stencilFunc), M(stencilFuncSeparate),
     M(stencilMask), M(stencilMaskSeparate), M(stencilOp), M(stencilOpSeparate), M(texImage2D), M(texImage3D), M(texParameterf),
     M(texParameteri), M(texStorage2D), M(texStorage3D), M(texSubImage2D), M(texSubImage3D), M(uniform1f), M(uniform1fv), M(uniform1i),
-    M(uniform1iv), M(uniform1ui), M(uniform2f), M(uniform2fv), M(uniform2i), M(uniform2iv), M(uniform2ui), M(uniform3f), M(uniform3fv),
-    M(uniform3i), M(uniform3iv), M(uniform3ui), M(uniform4f), M(uniform4fv), M(uniform4i), M(uniform4iv), M(uniform4ui),
+    M(uniform1iv), M(uniform1ui), M(uniform1uiv), M(uniform2f), M(uniform2fv), M(uniform2i), M(uniform2iv), M(uniform2ui), M(uniform2uiv), M(uniform3f), M(uniform3fv),
+    M(uniform3i), M(uniform3iv), M(uniform3ui), M(uniform3uiv), M(uniform4f), M(uniform4fv), M(uniform4i), M(uniform4iv), M(uniform4ui), M(uniform4uiv),
     M(uniformBlockBinding), M(uniformMatrix2fv), M(uniformMatrix3fv), M(uniformMatrix4fv), M(useProgram), M(vertexAttrib1f),
-    M(vertexAttrib2f), M(vertexAttrib3f), M(vertexAttrib4f), M(vertexAttribDivisor), M(vertexAttribI4i), M(vertexAttribI4ui),
+    M(vertexAttrib1fv), M(vertexAttrib2f), M(vertexAttrib2fv), M(vertexAttrib3f), M(vertexAttrib3fv), M(vertexAttrib4f), M(vertexAttrib4fv), M(vertexAttribDivisor), M(vertexAttribI4i), M(vertexAttribI4ui),
     M(vertexAttribIPointer), M(vertexAttribPointer), M(viewport),
 };
 // Used by the runtime's script, not put on the prototype.
-const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize)};
+const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
+                                       M(enableExtension), M(astcProfiles), M(clipControl), M(multiDrawArrays), M(multiDrawArraysInstanced),
+                                       M(multiDrawElements), M(multiDrawElementsInstanced)};
 #undef M
 
 } // namespace
