@@ -107,6 +107,70 @@ pub fn gl_adapter(shared: &Shared, context: &Arc<GlContext>) -> Option<wgpu::Ada
     Some(unsafe { shared.instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) })
 }
 
+/// requestDevice().  The features and limits of `descriptor` are ones the adapter has.
+///
+/// A Vulkan device also gets the extension that tells OpenGL ES when a
+/// frame is finished (share.rs), when the driver has it.  wgpu switches on
+/// only the extensions it uses itself, so such a device is opened through
+/// wgpu-hal.
+pub fn open_device(adapter: &wgpu::Adapter, descriptor: &wgpu::DeviceDescriptor) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    if let Some(opened) = open_vulkan_device(adapter, descriptor) {
+        return Ok(opened);
+    }
+    block_on(adapter.request_device(descriptor)).map_err(|error| error.to_string())
+}
+
+/// A Vulkan device with VK_KHR_external_semaphore_fd.  None: the adapter is
+/// not Vulkan's or has no such extension, or the device could not be opened
+/// this way; the caller then opens it as wgpu does.
+fn open_vulkan_device(adapter: &wgpu::Adapter, descriptor: &wgpu::DeviceDescriptor) -> Option<(wgpu::Device, wgpu::Queue)> {
+    use ash::khr::external_semaphore_fd::NAME;
+    use ash::vk;
+    // SAFETY: the adapter of wgpu-hal is only asked what it supports, and for a device.
+    let hal_adapter = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    // The extension needs Vulkan 1.1 (VK_KHR_external_semaphore is a part of it).
+    let version = hal_adapter.physical_device_capabilities().properties().api_version;
+    if vk::api_version_major(version) == 1 && vk::api_version_minor(version) < 1 {
+        return None;
+    }
+    if !hal_adapter.physical_device_capabilities().supports_extension(NAME) {
+        return None;
+    }
+    // What wgpu does to the limits in request_device() and not for a device
+    // from wgpu-hal: steps 7 to 9 of "a new device" in the WebGPU standard
+    // (wgpu-core, instance.rs, normalize_max_resource_per_shader_stage_limits()).
+    let mut descriptor = descriptor.clone();
+    let limits = &mut descriptor.required_limits;
+    limits.max_storage_buffers_per_shader_stage =
+        limits.max_storage_buffers_per_shader_stage.max(limits.max_storage_buffers_in_vertex_stage).max(limits.max_storage_buffers_in_fragment_stage);
+    limits.max_storage_textures_per_shader_stage =
+        limits.max_storage_textures_per_shader_stage.max(limits.max_storage_textures_in_vertex_stage).max(limits.max_storage_textures_in_fragment_stage);
+    limits.max_storage_buffers_in_vertex_stage = limits.max_storage_buffers_per_shader_stage;
+    limits.max_storage_buffers_in_fragment_stage = limits.max_storage_buffers_per_shader_stage;
+    limits.max_storage_textures_in_vertex_stage = limits.max_storage_textures_per_shader_stage;
+    limits.max_storage_textures_in_fragment_stage = limits.max_storage_textures_per_shader_stage;
+
+    let add: Box<wgpu::hal::vulkan::CreateDeviceCallback> = Box::new(|arguments| arguments.extensions.push(NAME));
+    // SAFETY: the extension is one the physical device has; nothing else is changed.
+    let opened = unsafe { hal_adapter.open_with_callback(descriptor.required_features, &descriptor.required_limits, &descriptor.memory_hints, Some(add)) };
+    let opened = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            eprintln!("ewgl: webgpu: no Vulkan device with VK_KHR_external_semaphore_fd ({error}); opening one without");
+            return None;
+        }
+    };
+    drop(hal_adapter);
+    // SAFETY: the device is of this adapter, with the features and limits of the descriptor.
+    match unsafe { adapter.create_device_from_hal(opened, &descriptor) } {
+        Ok(made) => Some(made),
+        Err(error) => {
+            eprintln!("ewgl: webgpu: wgpu did not take the Vulkan device ({error}); opening one as wgpu does");
+            None
+        }
+    }
+}
+
 fn is_cpu(adapter: &wgpu::Adapter) -> bool {
     adapter.get_info().device_type == wgpu::DeviceType::Cpu
 }

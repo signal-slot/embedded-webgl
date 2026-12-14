@@ -192,13 +192,13 @@ impl Context {
         }
         let limits = adapter::device_limits(&chosen.limits(), &descriptor.required_limits).map_err(Failure::Operation)?;
         let backend = chosen.get_info().backend;
-        let request = chosen.request_device(&wgpu::DeviceDescriptor {
+        let (device, queue) = adapter::open_device(chosen, &wgpu::DeviceDescriptor {
             label: descriptor.label.as_deref(),
             required_features: features,
             required_limits: limits,
             ..Default::default()
-        });
-        let (device, queue) = adapter::block_on(request).map_err(|error| Failure::Operation(error.to_string()))?;
+        })
+        .map_err(Failure::Operation)?;
 
         let id = self.last_id + 1;
         let errors = self.errors.clone();
