@@ -8,7 +8,14 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network OpenGL Svg)
+# EWGL_QT=OFF builds what needs no Qt: the core, the adapter without Qt, the
+# C library and ewgl-run-native.  That is the build for a system without Qt,
+# and for cross compiling.  The tests are not registered then: most of them
+# are pairs, one with each runner.
+option(EWGL_QT "Build the Qt adapter, the Qt Quick item and ewgl-run" ON)
+if(EWGL_QT)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Network OpenGL Svg)
+endif()
 
 # V8 built by tools/build-v8.sh.
 #   V8_VARIANT   a suffix of the build directories under out/: "-pc" (the
@@ -147,6 +154,7 @@ if(EXISTS "${v8_icu_headers}/unicode/udata.h")
     set_property(SOURCE runtime/engine/v8/engine_v8.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${v8_icu_headers}")
 endif()
 
+if(EWGL_QT)
 # The Qt implementation of the platform interfaces.
 add_library(ewgl-qt STATIC
     runtime/platform/qt/qteventloop.cpp
@@ -155,6 +163,7 @@ add_library(ewgl-qt STATIC
 )
 target_compile_options(ewgl-qt PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
+endif()
 
 # Sound on ALSA (runtime/platform/native/alsaaudio.h).  It needs neither
 # ALSA's headers nor its library to build: the library is loaded when a page
@@ -164,6 +173,7 @@ add_library(ewgl-audio-alsa STATIC runtime/platform/native/alsaaudio.cpp)
 target_compile_options(ewgl-audio-alsa PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-audio-alsa PUBLIC ewgl PRIVATE dl)
 
+if(EWGL_QT)
 # Sound on QAudioSink of Qt Multimedia, from the version that asks a function
 # for the frames on its audio thread (runtime/platform/qt/qtaudio.h).
 # EWGL_QT_MULTIMEDIA=OFF builds the Qt adapter without it.
@@ -179,6 +189,7 @@ if(EWGL_QT_MULTIMEDIA AND Qt6Multimedia_FOUND)
 else()
     add_library(ewgl-qt-audio INTERFACE)
     target_link_libraries(ewgl-qt-audio INTERFACE ewgl-audio-alsa)
+endif()
 endif()
 
 # The platform interfaces without a UI toolkit: what the Slint and Flutter
@@ -218,6 +229,7 @@ if(TARGET v8-shared)
     set_target_properties(embedded-webgl PROPERTIES SOVERSION 0)
 endif()
 
+if(EWGL_QT)
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
 add_library(ewgl-qt-gui STATIC
     runtime/platform/qt/qtglsurface.cpp
@@ -269,6 +281,7 @@ endif()
 add_executable(ewgl-run examples/run/main.cpp)
 target_compile_definitions(ewgl-run PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
 target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui ewgl-qt-audio v8)
+endif()
 
 # The same runner on the platform adapter without Qt.
 add_executable(ewgl-run-native examples/run-native/main.cpp)
@@ -310,6 +323,7 @@ if(TARGET embedded-webgl)
     target_link_libraries(ewgl-capi-webgpu-test-shared PRIVATE embedded-webgl pthread)
 endif()
 
+if(EWGL_QT)
 # The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
 if(Qt6WebEngineWidgets_FOUND)
@@ -318,7 +332,11 @@ if(Qt6WebEngineWidgets_FOUND)
         WEBENGINE_REF_MODULE_GLOBAL="${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/mapbox-module.js")
     target_link_libraries(webengine-ref PRIVATE Qt6::WebEngineWidgets)
 endif()
+endif()
 
+if(NOT EWGL_QT)
+    return()
+endif()
 enable_testing()
 file(GLOB runtime_tests CONFIGURE_DEPENDS tests/runtime/*.js)
 foreach(test ${runtime_tests})
