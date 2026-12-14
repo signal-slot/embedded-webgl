@@ -1,0 +1,6 @@
+/* What libembedded-webgl.so exports: the C interface (capi/ewgl.h) and
+ * nothing of V8 or the C++ standard library that is inside it. */
+{
+    global: ewgl_*;
+    local: *;
+};

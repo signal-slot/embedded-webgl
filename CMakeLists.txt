@@ -111,7 +111,10 @@ target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
 # The platform interfaces without a UI toolkit: what the Slint and Flutter
 # bindings use.  The C++ standard library only.
-find_package(OpenGL REQUIRED COMPONENTS EGL)
+# EGL alone: CMake's OpenGL::EGL also links libOpenGL, which the adapter does
+# not use and an embedded system may not have.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
 add_library(ewgl-native STATIC
     runtime/platform/native/eglsurface.cpp
     runtime/platform/native/environment.cpp
@@ -119,7 +122,7 @@ add_library(ewgl-native STATIC
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE OpenGL::EGL)
+target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -127,6 +130,17 @@ add_library(ewgl-c STATIC runtime/capi/ewgl.cpp)
 target_compile_options(ewgl-c PRIVATE -Wall -Wextra)
 target_include_directories(ewgl-c PUBLIC runtime)
 target_link_libraries(ewgl-c PRIVATE ewgl-native)
+# The same as one shared library with V8 inside, libembedded-webgl.so: what
+# an application in Rust or Dart loads.  It exports the C interface only.
+if(TARGET v8-shared)
+    add_library(embedded-webgl SHARED runtime/capi/ewgl.cpp)
+    target_compile_options(embedded-webgl PRIVATE -Wall -Wextra -fvisibility=hidden)
+    target_include_directories(embedded-webgl PUBLIC runtime)
+    target_link_libraries(embedded-webgl PRIVATE ewgl-native v8-shared)
+    target_link_options(embedded-webgl PRIVATE -Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/runtime/capi/ewgl.map -Wl,--no-undefined)
+    set_target_properties(embedded-webgl PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/runtime/capi/ewgl.map)
+    set_target_properties(embedded-webgl PROPERTIES SOVERSION 0)
+endif()
 
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
 add_library(ewgl-qt-gui STATIC
@@ -192,6 +206,13 @@ set_target_properties(ewgl-capi-test PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
 target_compile_options(ewgl-capi-test PRIVATE -Wall -Wextra -pedantic)
 target_compile_definitions(ewgl-capi-test PRIVATE _POSIX_C_SOURCE=200809L)
 target_link_libraries(ewgl-capi-test PRIVATE ewgl-c ewgl-native v8 pthread)
+if(TARGET embedded-webgl)
+    add_executable(ewgl-capi-test-shared tests/capi/view.c)
+    set_target_properties(ewgl-capi-test-shared PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+    target_compile_options(ewgl-capi-test-shared PRIVATE -Wall -Wextra -pedantic)
+    target_compile_definitions(ewgl-capi-test-shared PRIVATE _POSIX_C_SOURCE=200809L)
+    target_link_libraries(ewgl-capi-test-shared PRIVATE embedded-webgl pthread)
+endif()
 
 # The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
@@ -229,6 +250,10 @@ foreach(test ${worker_tests})
 endforeach()
 add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat)
 set_tests_properties(capi.view PROPERTIES SKIP_RETURN_CODE 77)
+if(TARGET ewgl-capi-test-shared)
+    add_test(NAME capi.view-shared COMMAND ewgl-capi-test-shared ${v8_icu}/icudtl.dat)
+    set_tests_properties(capi.view-shared PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 add_test(NAME worker.errors COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 add_test(NAME native.worker.errors COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 # Tests of Canvas 2D and images, in a window and in a worker.
