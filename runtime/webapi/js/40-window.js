@@ -55,6 +55,8 @@
         userAgent: env.userAgent, language: env.languages[0], languages: Object.freeze(env.languages.slice()), onLine: true,
         platform: env.platform, vendor: '', hardwareConcurrency: env.hardwareConcurrency, maxTouchPoints: 0, cookieEnabled: false
     };
+    // navigator.gpu (js/36-webgpu.js).
+    internal.defineGpu?.(navigator);
     const screen = {
         get width() { return env.screenWidth; }, get height() { return env.screenHeight; },
         get availWidth() { return env.screenWidth; }, get availHeight() { return env.screenHeight; },

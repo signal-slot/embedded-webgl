@@ -1,15 +1,13 @@
 # The graphics part of the platform adapter without Qt: Canvas 2D, ImageBitmap,
-# image decoding and encoding.  Built by the top-level CMakeLists.txt as a
-# static library and linked into ewgl-native; ewgl_graphics.h is its C
-# interface, and ../nativegraphics.cpp the code that uses it.
+# image decoding and encoding.  ewgl_graphics.h is its C interface, and
+# ../nativegraphics.cpp the code that uses it.  Built as a part of the one
+# Rust library of the runtime (runtime/rust), which sets the build profile;
+# on its own this crate is built only for `cargo test`.
 [package]
 name = "ewgl-graphics"
 version = "0.1.0"
 edition = "2024"
 publish = false
-
-[lib]
-crate-type = ["staticlib"]
 
 [dependencies]
 # Drawing.  Without its PNG support: images go through the `image` crate.
@@ -28,11 +26,5 @@ fontdb = { version = "0.23", default-features = false, features = ["std", "fs", 
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # Colour profiles of images (already a dependency of `image`).
 moxcms = "0.8"
-
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-debug = false
 
 [workspace]

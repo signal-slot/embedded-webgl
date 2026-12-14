@@ -1,0 +1,19 @@
+# WebGPU for the runtime: the objects and the rules behind the JavaScript
+# classes of js/36-webgpu.js, on the `wgpu` crate.  ewgl_webgpu.h is its C
+# interface, and webgpu.cpp the code that uses it.  Built as a part of the one
+# Rust library of the runtime (../rust).
+[package]
+name = "ewgl-webgpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# OpenGL ES for systems without Vulkan, Vulkan for the rest.  WGSL is the
+# only shader language of WebGPU.  `serde`: the names of WebGPU's enums.
+wgpu = { version = "31", default-features = false, features = ["gles", "vulkan", "wgsl", "std", "serde"] }
+# The descriptors arrive as JSON text.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]

@@ -1,0 +1,8 @@
+{
+    "imports": {
+        "three": "../../third_party/three/npm/build/three.webgpu.js",
+        "three/webgpu": "../../third_party/three/npm/build/three.webgpu.js",
+        "three/tsl": "../../third_party/three/npm/build/three.tsl.js",
+        "three/addons/": "../../third_party/three/npm/examples/jsm/"
+    }
+}

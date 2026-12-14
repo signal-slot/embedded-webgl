@@ -263,6 +263,21 @@ int main(int argc, char **argv)
         const QImage image = surface ? surface->grab() : QImage();
         return call.engine.boolean(!image.isNull() && image.save(QString::fromStdString(call.arg(0).toString())));
     }));
+    // __runner.frame(): the frame shown last as {width, height, data}, or null when there is none.
+    // `data` is an ArrayBuffer of RGBA pixels, premultiplied, top row first.
+    runner.set("frame", engine.function("frame", [&](ewgl::CallInfo &call) {
+        if (!surface)
+            return call.engine.null();
+        auto image = std::make_shared<QImage>(surface->grab().convertToFormat(QImage::Format_RGBA8888_Premultiplied));
+        if (image->isNull())
+            return call.engine.null();
+        // The rows of this format have no padding: 4 bytes a pixel.
+        const ewgl::Value frame = call.engine.object();
+        frame.set("width", call.engine.number(image->width()));
+        frame.set("height", call.engine.number(image->height()));
+        frame.set("data", call.engine.arrayBuffer(image->bits(), size_t(image->sizeInBytes()), [image] {}));
+        return frame;
+    }));
     // __runner.input(kind, ...): posts a Qt event to the window, as a user's action would.
     //   ('mouse', 'press' | 'release' | 'move' | 'dblclick', x, y, button, buttons, modifiers)
     //       button: 0 left, 1 middle, 2 right; buttons: 1 left, 2 right, 4 middle; modifiers: 1 shift, 2 control, 4 alt, 8 meta

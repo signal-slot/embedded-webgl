@@ -1,8 +1,9 @@
 /* The C interface with a scene: this program's own EGL context plays the
  * scene.  The page draws frames; the scene takes each as a texture and reads
  * it in its own context, as a renderer that samples it would.
- * Usage: scene [ICU_DATA_FILE].  Exits with 77 when the machine has no
- * OpenGL ES 3 without a window system. */
+ * Usage: scene [ICU_DATA_FILE [webgpu]].  With "webgpu" the page draws with
+ * WebGPU instead of WebGL.  Exits with 77 when the machine has no OpenGL ES 3
+ * without a window system. */
 
 #include "capi/ewgl.h"
 
@@ -54,6 +55,7 @@ static void check(int ok, const char *what)
 
 int main(int argc, char **argv)
 {
+    const int webgpu = argc > 2 && strcmp(argv[2], "webgpu") == 0;
     /* The scene's context. */
     EGLDisplay display = EGL_NO_DISPLAY;
     const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
@@ -98,19 +100,42 @@ int main(int argc, char **argv)
 
     /* Each frame has another colour: red is the number of the frame.  The
      * canvas gets its size after the context was made, as three.js does it. */
-    ewgl_view_run_script(view,
-        "const canvas = document.createElement('canvas');\n"
-        "document.body.appendChild(canvas);\n"
-        "const gl = canvas.getContext('webgl2');\n"
-        "canvas.width = innerWidth; canvas.height = innerHeight;\n"
-        "let frame = 0;\n"
-        "(function draw() {\n"
-        "    ++frame;\n"
-        "    gl.viewport(0, 0, canvas.width, canvas.height);\n"
-        "    gl.clearColor(frame / 255, 0.5, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);\n"
-        "    if (frame < 40) requestAnimationFrame(draw);\n"
-        "})();\n",
-        "draw.js");
+    if (!webgpu) {
+        ewgl_view_run_script(view,
+            "const canvas = document.createElement('canvas');\n"
+            "document.body.appendChild(canvas);\n"
+            "const gl = canvas.getContext('webgl2');\n"
+            "canvas.width = innerWidth; canvas.height = innerHeight;\n"
+            "let frame = 0;\n"
+            "(function draw() {\n"
+            "    ++frame;\n"
+            "    gl.viewport(0, 0, canvas.width, canvas.height);\n"
+            "    gl.clearColor(frame / 255, 0.5, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);\n"
+            "    if (frame < 40) requestAnimationFrame(draw);\n"
+            "})();\n",
+            "draw.js");
+    } else {
+        /* The same with WebGPU.  Without an adapter nothing is drawn, and the test fails. */
+        ewgl_view_run_script(view,
+            "(async () => {\n"
+            "    const canvas = document.createElement('canvas');\n"
+            "    document.body.appendChild(canvas);\n"
+            "    const context = canvas.getContext('webgpu');\n"
+            "    canvas.width = innerWidth; canvas.height = innerHeight;\n"
+            "    const device = await (await navigator.gpu.requestAdapter()).requestDevice();\n"
+            "    context.configure({device, format: navigator.gpu.getPreferredCanvasFormat()});\n"
+            "    let frame = 0;\n"
+            "    (function draw() {\n"
+            "        ++frame;\n"
+            "        const encoder = device.createCommandEncoder();\n"
+            "        encoder.beginRenderPass({colorAttachments: [{view: context.getCurrentTexture().createView(),\n"
+            "            loadOp: 'clear', storeOp: 'store', clearValue: [frame / 255, 0.5, 0, 1]}]}).end();\n"
+            "        device.queue.submit([encoder.finish()]);\n"
+            "        if (frame < 40) requestAnimationFrame(draw);\n"
+            "    })();\n"
+            "})();\n",
+            "draw.js");
+    }
 
     /* The scene's frames: take the page's, read it, say that the scene rendered. */
     GLuint framebuffer;

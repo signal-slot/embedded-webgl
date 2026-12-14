@@ -68,8 +68,10 @@ Host::Host(const Platform &platform, const HostOptions &options)
         installFrames(*this);
         installWebGL(*this);
     }
-    if (options.kind == HostOptions::Kind::Window)
+    if (options.kind == HostOptions::Kind::Window) {
+        installWebGPU(*this);
         installOverlay(*this);
+    }
     if (platform.graphics)
         platform.graphics->install(*this);
     installScripts(*this);
