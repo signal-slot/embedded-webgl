@@ -134,10 +134,21 @@ add_library(ewgl STATIC
     runtime/webgl/glqueue.cpp
     runtime/webgl/pixels.cpp
     runtime/webgl/webgl_v8.cpp
-    runtime/webgpu/webgpu.cpp
     runtime/webaudio/nullsink.cpp
-    runtime/webaudio/webaudio.cpp
 )
+# WebGPU and Web Audio can be left out: a system without a driver for wgpu or
+# without sound (Zephyr, zephyr/runtime.cmake) builds the runtime without
+# them.  A page then finds no navigator.gpu and no AudioContext.
+option(EWGL_WEBGPU "WebGPU (navigator.gpu) in the runtime" ON)
+option(EWGL_WEBAUDIO "Web Audio (AudioContext) in the runtime" ON)
+if(EWGL_WEBGPU)
+    target_sources(ewgl PRIVATE runtime/webgpu/webgpu.cpp)
+    target_compile_definitions(ewgl PRIVATE EWGL_WEBGPU)
+endif()
+if(EWGL_WEBAUDIO)
+    target_sources(ewgl PRIVATE runtime/webaudio/webaudio.cpp)
+    target_compile_definitions(ewgl PRIVATE EWGL_WEBAUDIO)
+endif()
 # V8 is built without RTTI; these files use V8 classes directly.
 set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
 target_include_directories(ewgl PUBLIC runtime)
@@ -673,3 +684,12 @@ if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
         ${CMAKE_CURRENT_BINARY_DIR}/flutter-three.png)
     set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "EWGL_AUDIO=null")
 endif()
+
+# A build without WebGPU or Web Audio (EWGL_WEBGPU, EWGL_WEBAUDIO) does not
+# run the tests of what it leaves out: ctest shows them as disabled.
+get_property(all_tests DIRECTORY PROPERTY TESTS)
+foreach(test ${all_tests})
+    if((NOT EWGL_WEBGPU AND test MATCHES "webgpu") OR (NOT EWGL_WEBAUDIO AND test MATCHES "audio"))
+        set_tests_properties(${test} PROPERTIES DISABLED TRUE)
+    endif()
+endforeach()

@@ -72,8 +72,15 @@ Host::Host(const Platform &platform, const HostOptions &options)
         installWebGL(*this);
     }
     if (options.kind == HostOptions::Kind::Window) {
+        // Left out of a build without them (EWGL_WEBGPU, EWGL_WEBAUDIO in
+        // CMakeLists.txt): the scripts then define no navigator.gpu and no
+        // AudioContext.
+#ifdef EWGL_WEBGPU
         installWebGPU(*this);
+#endif
+#ifdef EWGL_WEBAUDIO
         installWebAudio(*this);
+#endif
         installOverlay(*this);
     }
     if (platform.graphics)
