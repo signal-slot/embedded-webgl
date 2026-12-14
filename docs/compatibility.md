@@ -408,6 +408,7 @@ Qt Quick の `MapboxGLMap` は地図のための部品で、ページを読み�
 - `document.pointerLockElement`、`document.exitPointerLock()`、`pointerlockchange`。`pointerlockchange` は、Promise が解決する前に届く。
 - ロックの間、マウスのイベント（`mousemove`、`mousedown`、`wheel` など）とポインターイベントは、ロックした要素に届く。
   `clientX`、`clientY`、`screenX`、`screenY` は、ロックが始まったときの位置のままである。動いた量は `movementX`、`movementY` に入る。
+  動いた量が 0 の移動は、イベントにならない。
   `mouseover` などの出入りのイベントは起きない。ポインターのキャプチャは解かれ、ロックの間の `setPointerCapture` は `InvalidStateError` を投げる。
 - `movementX`、`movementY` は、ロックしていないときも、前の位置からの差として入る。
 - ロックは、要素が文書から外れたとき、Escape キーが押されたとき、ウィンドウがフォーカスを失ったとき、表示されなくなったとき、組み込む側がポインターを取り戻したと伝えたときに終わる。

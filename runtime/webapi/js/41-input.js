@@ -242,6 +242,9 @@
             const movement = relative ? {movementX: dx, movementY: dy}
                 : type === 'move' && reported ? {movementX: x - reported.x, movementY: y - reported.y} : {movementX: 0, movementY: 0};
             if (!relative) reported = {x, y};
+            // A locked pointer has no position: a move that moved nothing says nothing.
+            // (A toolkit may repeat the position of the pointer, after a press for example.)
+            if (locked && type === 'move' && movement.movementX === 0 && movement.movementY === 0) return false;
             if (locked) ({x, y} = last); // the position stays where the lock began
             else last = {x, y};
             const p = mousePointer(x, y, modifiers);

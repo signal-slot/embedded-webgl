@@ -124,6 +124,12 @@ test('locked: the events go to the element, the position is frozen, the motion i
     assertEqual(seen.splice(0), ['pointermove box 40,30 40,30 60,50', 'mousemove box 40,30 40,30 60,50',
         'pointermove box 40,30 40,30 -10,5', 'mousemove box 40,30 40,30 -10,5']);
 
+    // A position that is repeated is no motion: no event.
+    __runner.input('mouse', 'move', 90, 85, 0, 0, 0);
+    __runner.input('motion', 0, 0, 0, 0);
+    await settle();
+    assertEqual(seen.splice(0), []);
+
     // Buttons and the wheel go to the element too, at the frozen position.
     __runner.input('mouse', 'press', 90, 85, 0, 1, 0);
     __runner.input('mouse', 'release', 90, 85, 0, 0, 0);
