@@ -50,3 +50,10 @@ test('after the load: scripts still run, once each', async () => {
     holder.innerHTML = "<script>log.push('from innerHTML')<\/script>";
     assertEqual(log.includes('from innerHTML'), false);
 });
+
+test('a script of the document that had no content runs when a script gives it some', async () => {
+    const empty = document.getElementById('empty-in-document');
+    log.length = 0;
+    empty.textContent = "log.push('filled')";
+    assertEqual(log, ['filled']);
+});

@@ -193,11 +193,15 @@
     const prepare = (element, fromParser) => {
         const script = internal.scriptState(element);
         if (script.started) return false;
+        // A script of the parser that cannot run now is from here on like one a script made:
+        // it runs when it gets content, or a type that is one.
+        script.parserInserted = false;
         const hasSrc = element.hasAttribute('src'), text = element.text;
         if (!hasSrc && text === '') return false;
         if (!element.isConnected || element.getRootNode() !== document) return false;
         const kind = kindOf(element);
         if (!kind) return false;
+        script.parserInserted = fromParser;
         script.started = true;
         if (kind === 'classic') {
             if (element.hasAttribute('nomodule')) return false;

@@ -123,9 +123,11 @@
             internal.treeChanged?.();
         }
         // After `child` is in its place: a script element that enters the
-        // document is prepared to run (js/43-page.js).
+        // document is prepared to run, and so is one that gets its text (js/43-page.js).
         #inserted(child) {
-            if (internal.nodeInserted && (child instanceof Element || child instanceof DocumentFragment)) internal.nodeInserted(child);
+            if (!internal.nodeInserted) return;
+            if (child instanceof Element || child instanceof DocumentFragment) internal.nodeInserted(child);
+            else if (this.localName === 'script') internal.nodeInserted(this);
         }
         // A fragment gives its children instead of itself.
         appendChild(child) {
