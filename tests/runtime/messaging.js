@@ -91,3 +91,19 @@ test('a channel posted to itself keeps pace with zero-delay timers', async () =>
     const elapsed = performance.now() - started;
     assert(elapsed < 1000, `200 round trips took ${elapsed.toFixed(0)} ms`);
 });
+
+test('a Blob is cloned as a Blob, with its bytes and its type', async () => {
+    const blob = new Blob(['héllo ', new Uint8Array([1, 2, 3])], {type: 'Text/Plain'});
+    const {copy, list} = structuredClone({copy: blob, list: [blob.slice(0, 1)]});
+    assert(copy instanceof Blob && copy !== blob, 'a Blob, and another one');
+    assertEqual([copy.size, copy.type, [...new Uint8Array(await copy.arrayBuffer())]], [blob.size, 'text/plain', [...new Uint8Array(await blob.arrayBuffer())]]);
+    assertEqual([list[0] instanceof Blob, await list[0].text(), list[0].type], [true, 'h', '']);
+    // The copy is a full Blob: it can be sliced and put into a new one.
+    assertEqual(await new Blob([copy.slice(0, 1), 'i']).text(), 'hi');
+    // A class that extends Blob keeps working; its instances arrive as Blobs.
+    class Named extends Blob { constructor(parts, name) { super(parts); this.name = name; } }
+    const named = new Named(['x'], 'n');
+    assertEqual([named instanceof Named, named.name, named.size], [true, 'n', 1]);
+    const plain = structuredClone(named);
+    assertEqual([plain instanceof Blob, plain instanceof Named, await plain.text()], [true, false, 'x']);
+});

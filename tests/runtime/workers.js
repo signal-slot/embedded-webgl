@@ -212,3 +212,17 @@ test('what is read from a blob: URL is a copy: changing it does not change the b
     assertEqual([...new Uint8Array(await (await fetch(url)).arrayBuffer())], [5, 6]);
     URL.revokeObjectURL(url);
 });
+
+test('a Blob posted to a worker arrives as a Blob, and one comes back', async () => {
+    const worker = spawn(() => {
+        self.onmessage = async (e) => {
+            const blob = e.data.blob;
+            self.postMessage({isBlob: blob instanceof Blob, type: blob.type, text: await blob.text(), back: new Blob([`${blob.size} bytes`], {type: 'text/x-size'})});
+        };
+    });
+    worker.postMessage({blob: new Blob(['from the window'], {type: 'text/plain'})});
+    const {data} = await next(worker);
+    assertEqual([data.isBlob, data.type, data.text], [true, 'text/plain', 'from the window']);
+    assertEqual([data.back instanceof Blob, data.back.type, await data.back.text()], [true, 'text/x-size', '15 bytes']);
+    worker.terminate();
+});

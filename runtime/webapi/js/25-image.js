@@ -60,6 +60,7 @@
     internal.setCloneHooks(
         (object) => {
             if (object instanceof ImageData) return ['ImageData', object.data, object.width, object.height, object.colorSpace];
+            if (object instanceof internal.Blob) return ['Blob', ...internal.blobParts(object)];
             throw new internal.DOMException('The object could not be cloned.', 'DataCloneError');
         },
         (object, value, typeName) => {
@@ -68,6 +69,8 @@
             } else if (typeName === undefined && Array.isArray(value) && value[0] === 'ImageData') {
                 Object.setPrototypeOf(object, ImageData.prototype);
                 imageData.set(object, {data: value[1], width: value[2], height: value[3], colorSpace: value[4]});
+            } else if (typeName === undefined && Array.isArray(value) && value[0] === 'Blob') {
+                internal.blobRestore(object, value[1], value[2]);
             } else {
                 throw new internal.DOMException('The object could not be deserialized.', 'DataCloneError');
             }

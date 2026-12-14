@@ -279,14 +279,18 @@
         if (ArrayBuffer.isView(part)) return new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
         return internal.utf8Encode(part);
     };
+    // A Blob is a host object, so that a structured clone keeps it a Blob
+    // (the hooks in js/25-image.js).  Its state is therefore kept beside it.
     class Blob {
         constructor(parts = [], options = {}) {
+            const self = Object.setPrototypeOf(internal.hostObject(), new.target.prototype);
             const chunks = Array.from(parts, toBytes);
             const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
             let offset = 0;
             for (const c of chunks) { bytes.set(c, offset); offset += c.length; }
             const type = options.type === undefined ? '' : String(options.type);
-            blobs.set(this, {bytes, type: /[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase()});
+            blobs.set(self, {bytes, type: /[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase()});
+            return self;
         }
         get size() { return blobs.get(this).bytes.length; }
         get type() { return blobs.get(this).type; }
@@ -300,6 +304,13 @@
         async text() { return new TextDecoder().decode(blobs.get(this).bytes); }
     }
     internal.blobBytes = (blob) => blobs.get(blob).bytes;
+    // For structured clone: what a Blob is made of, and a Blob made of it.
+    // The bytes of a Blob never change, so the clone may share them.
+    internal.blobParts = (blob) => { const b = blobs.get(blob); return [b.bytes, b.type]; };
+    internal.blobRestore = (object, bytes, type) => {
+        Object.setPrototypeOf(object, Blob.prototype);
+        blobs.set(object, {bytes, type});
+    };
 
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     const invalid = (what) => new internal.DOMException(`Failed to execute '${what}': The string contains invalid characters.`, 'InvalidCharacterError');
