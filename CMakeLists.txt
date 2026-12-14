@@ -259,6 +259,21 @@ if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")
     endif()
 endif()
 
+# three.js (tools/fetch-three.sh): the unmodified library and its addons,
+# drawing on a real OpenGL ES context.  Each test saves its last frame beside
+# the build and ends with 0 when nothing threw.
+set(THREE_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/three/npm")
+if(EXISTS "${THREE_JS}/build/three.module.js")
+    set(three ${CMAKE_CURRENT_LIST_DIR}/tests/three)
+    # The library as a global, from a classic script.
+    add_test(NAME three.scene COMMAND mbgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/three-scene.png ${three}/scene.js)
+    # The library and its addons by their bare names, through the import map.
+    add_test(NAME three.addons COMMAND mbgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
+    set_tests_properties(three.scene three.addons PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).
 set(MAPLIBRE_GL_JS_6 "${CMAKE_CURRENT_LIST_DIR}/third_party/maplibre-gl-js/npm6/dist")
 if(EXISTS "${MAPLIBRE_GL_JS_6}/maplibre-gl.mjs")

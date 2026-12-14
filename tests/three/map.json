@@ -1,0 +1,6 @@
+{
+    "imports": {
+        "three": "../../third_party/three/npm/build/three.module.js",
+        "three/addons/": "../../third_party/three/npm/examples/jsm/"
+    }
+}
