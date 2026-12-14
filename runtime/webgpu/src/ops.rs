@@ -71,6 +71,9 @@ pub fn run(context: &mut Context, op: u32, n: &[f64], text: &str, spans: &mut [&
         return Err(Failure::Type(format!("WebGPU: unknown operation {op}.")));
     };
     let a = Args { n, text, spans };
+    if !crate::writes::keeps_writes(op) {
+        context.flush_writes();
+    }
     match op {
         Op::RequestAdapter => context.request_adapter(a),
         Op::RequestDevice => context.request_device(a),
@@ -250,7 +253,7 @@ impl Context {
         // A buffer that failed has no memory behind it.
         let shadow = usage.contains(wgpu::BufferUsages::MAP_WRITE) && d.size <= device.limits().max_buffer_size;
         let shadow = shadow.then(|| vec![0; d.size as usize]);
-        self.made(Object::Buffer(BufferState { buffer, size: d.size, shadow, map_serial: 0 }))
+        self.made(Object::Buffer(BufferState { buffer, size: d.size, shadow, map_serial: 0, mapped: d.mapped_at_creation, destroyed: false }))
     }
 
     /// n: device, buffer.
@@ -259,6 +262,7 @@ impl Context {
         get!(self, Buffer, id)?.buffer.destroy();
         if let Some(Object::Buffer(state)) = self.objects.get_mut(&id) {
             state.shadow = None;
+            state.destroyed = true;
         }
         Ok(Reply::Nothing)
     }
@@ -272,6 +276,8 @@ impl Context {
             return get!(self, Buffer, id).map(|_| Reply::Nothing);
         };
         state.map_serial += 1;
+        // Also when the mapping fails: wgpu then says what is wrong with a write.
+        state.mapped = true;
         let serial = state.map_serial;
         let report = move |ok: bool| serde_json::json!({"kind": "map", "buffer": id, "serial": serial, "ok": ok}).to_string();
         // The rules of the standard that wgpu would answer with a panic.
@@ -336,6 +342,7 @@ impl Context {
             }
         }
         state.buffer.unmap();
+        state.mapped = false;
         if let Some(message) = failed {
             self.error(device_id, ErrorKind::Internal, format!("unmap: the data of a mapped range could not be written: {message}"));
         }
@@ -345,9 +352,7 @@ impl Context {
     /// n: device, buffer, offset in the buffer.  spans[0]: the bytes.
     fn write_buffer(&mut self, mut a: Args) -> Outcome {
         let (device_id, id, offset) = (a.id(0)?, a.id(1)?, a.u64(2)?);
-        let queue = &get!(self, Device, device_id)?.queue;
-        let buffer = &get!(self, Buffer, id)?.buffer;
-        queue.write_buffer(buffer, offset, a.span(0)?);
+        self.write(device_id, id, offset, a.span(0)?)?;
         Ok(Reply::Nothing)
     }
 

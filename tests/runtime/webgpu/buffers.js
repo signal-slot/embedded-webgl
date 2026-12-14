@@ -37,6 +37,64 @@ test('writeBuffer() outside the buffer is a validation error, outside the data a
     assert(thrown instanceof DOMException && thrown.name === 'OperationError', `an OperationError, got ${thrown}`);
 });
 
+// Small writes are gathered and sent together (runtime/webgpu/src/writes.rs).
+// The page must not see that: the order of the writes is kept.
+test('writeBuffer(): many small writes and a large one keep their order', async () => {
+    const device = await newDevice();
+    const large = 64 * 1024; // more than is gathered
+    const buffer = device.createBuffer({size: large, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});
+    const others = Array.from({length: 50}, () => device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST}));
+    await valid(device, async () => {
+        device.queue.writeBuffer(buffer, 0, new Uint8Array(8).fill(1));
+        others.forEach((other, index) => device.queue.writeBuffer(other, 4, new Uint8Array(8).fill(index + 1)));
+        device.queue.writeBuffer(buffer, 4, new Uint8Array(8).fill(2));
+        device.queue.writeBuffer(buffer, 0, new Uint8Array(large).fill(3)); // sent on its own, after the two before
+        device.queue.writeBuffer(buffer, 8, new Uint8Array(4).fill(4));
+        assertEqual(bytes(await readBuffer(device, buffer, 0, 16)), [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 3, 3, 3, 3]);
+        assertEqual(bytes(await readBuffer(device, others[0])), [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]);
+        assertEqual(bytes(await readBuffer(device, others[49], 4, 8)), new Array(8).fill(50));
+    });
+});
+
+test('writeBuffer() before submit() is seen by the commands, also when they were encoded before it', async () => {
+    const device = await newDevice();
+    const usage = GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    const [source, target] = [device.createBuffer({size: 8, usage}), device.createBuffer({size: 8, usage})];
+    await valid(device, async () => {
+        device.queue.writeBuffer(source, 0, new Uint8Array(8).fill(1));
+        const encoder = device.createCommandEncoder();
+        encoder.copyBufferToBuffer(source, 0, target, 0, 8);
+        const commands = encoder.finish();
+        device.queue.writeBuffer(source, 0, new Uint8Array(4).fill(2));
+        device.queue.submit([commands]);
+        device.queue.writeBuffer(source, 4, new Uint8Array(4).fill(3)); // after the copy
+        assertEqual(bytes(await readBuffer(device, target)), [2, 2, 2, 2, 1, 1, 1, 1]);
+        assertEqual(bytes(await readBuffer(device, source)), [2, 2, 2, 2, 3, 3, 3, 3]);
+    });
+});
+
+test('writeBuffer() to a mapped or a destroyed buffer is an error, and the writes around it are made', async () => {
+    const device = await newDevice();
+    const usage = GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    const good = device.createBuffer({size: 8, usage});
+    const mapped = device.createBuffer({size: 8, usage, mappedAtCreation: true});
+    const destroyed = device.createBuffer({size: 8, usage});
+    destroyed.destroy();
+    device.queue.writeBuffer(good, 0, new Uint8Array(4).fill(5));
+    for (const [buffer, what] of [[mapped, 'mapped'], [destroyed, 'destroyed']]) {
+        const error = await scoped(device, () => device.queue.writeBuffer(buffer, 0, new Uint8Array(4)));
+        assert(error instanceof GPUValidationError, `a ${what} buffer: a GPUValidationError, got ${error}`);
+    }
+    device.queue.writeBuffer(good, 4, new Uint8Array(4).fill(6));
+    await valid(device, async () => {
+        assertEqual(bytes(await readBuffer(device, good)), [5, 5, 5, 5, 6, 6, 6, 6]);
+        // After unmap() the buffer takes writes again.
+        mapped.unmap();
+        device.queue.writeBuffer(mapped, 0, new Uint8Array(8).fill(7));
+        assertEqual(bytes(await readBuffer(device, mapped)), new Array(8).fill(7));
+    });
+});
+
 test('mappedAtCreation: what is written to the mapped range is in the buffer after unmap()', async () => {
     const device = await newDevice();
     const buffer = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true});

@@ -101,6 +101,20 @@ The error scopes live in JavaScript, so `pushErrorScope` and `popErrorScope` cos
   A buffer with `MAP_WRITE` keeps a second copy in the library, so that a later mapping shows what was written before.
 - `unmap()` detaches every `ArrayBuffer` of the mapping.
 
+## Small writes
+
+`GPUQueue.writeBuffer()` with at most 16 KiB of data does not go to wgpu at once (`src/writes.rs`).
+The library gathers such writes. It sends them together: one staging buffer with all the bytes, and one command buffer that copies them.
+
+- Why: wgpu makes a staging buffer for every write. On OpenGL ES that is a buffer of the driver, made, mapped and deleted each time.
+  three.js with its `WebGPURenderer` writes two uniform buffers for each object it draws.
+- The page cannot see the difference. The gathered writes are sent before every other operation, except the release of an object and the reading of errors.
+  So a write is in the buffer before a `submit()`, a mapping or a copy that comes after it.
+- Only a write that wgpu is sure to accept is gathered: the buffer has `COPY_DST`, is not mapped and not destroyed, and the range is inside it and a multiple of 4.
+  Every other write goes to wgpu directly, and wgpu reports the error.
+
+Measured with a scene of 200 objects (403 writes for one frame), time of `render()` of three.js on the NVIDIA driver: 13.7 ms before and 5.4 ms after on Vulkan, 21.6 ms and 5.6 ms on OpenGL ES.
+
 ## Presentation
 
 A canvas with a WebGPU context shows the texture of `getCurrentTexture()` when the animation frame ends.

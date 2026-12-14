@@ -52,6 +52,7 @@ mod pass;
 mod pixels;
 mod present;
 mod share;
+mod writes;
 
 use std::collections::HashMap;
 use std::ffi::c_char;
@@ -145,6 +146,10 @@ pub struct BufferState {
     pub shadow: Option<Vec<u8>>,
     /// Counts the mapAsync() calls; an event names the call it answers.
     pub map_serial: u32,
+    /// Mapped, or asked to be: from mappedAtCreation or mapAsync() until unmap().
+    pub mapped: bool,
+    /// destroy() was called.
+    pub destroyed: bool,
 }
 
 pub struct EncoderState {
@@ -214,6 +219,8 @@ pub(crate) struct Gl {
 pub struct Context {
     /// First, so that the objects are dropped before the context they were made in.
     objects: HashMap<Id, Object>,
+    /// The writeBuffer() calls that were not sent yet (writes.rs).
+    writes: Option<writes::Writes>,
     last_id: Id,
     /// Filled by the uncaptured-error handlers of the devices, and by this layer.
     errors: Arc<Mutex<Vec<PendingError>>>,
@@ -250,6 +257,7 @@ pub(crate) use get;
 impl Context {
     fn new(share: Option<(ShareFunction, *mut std::ffi::c_void)>) -> Context {
         Context {
+            writes: None,
             share,
             presenter: None,
             gl: None,
