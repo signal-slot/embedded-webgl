@@ -47,7 +47,9 @@ The libraries are not part of this repository:
 
     cd build && ctest
 
-The tests that draw need an OpenGL ES 3 context; without one they are skipped.
+The tests that draw need an OpenGL ES 3 context; without one they are
+skipped.  `tools/run-headless.sh ctest` runs them inside a headless Weston,
+without showing anything on the display.
 
 ## Documents
 
