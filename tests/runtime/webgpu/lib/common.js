@@ -15,9 +15,17 @@ globalThis.scoped = async (device, body, filter = 'validation') => {
     return device.popErrorScope();
 };
 
-// Fails the test when `body` leaves a validation error.
+// Fails the test when `body` leaves a validation error.  When `body` fails
+// itself, the validation error is said too: it is often the reason.
 globalThis.valid = async (device, body) => {
-    const error = await scoped(device, body);
+    device.pushErrorScope('validation');
+    let failure = null;
+    try { await body(); } catch (error) { failure = error; }
+    const error = await device.popErrorScope();
+    if (failure) {
+        if (error) failure.message += `\n(validation error: ${error.message})`;
+        throw failure;
+    }
     if (error) throw new Error(`unexpected validation error: ${error.message}`);
 };
 
@@ -52,5 +60,5 @@ globalThis.readPixels = async (device, texture, {mipLevel = 0, layer = 0} = {}) 
     return pixels;
 };
 
-// The pixel at (x, y) of `pixels`, `width` wide.
-globalThis.pixelAt = (pixels, width, x, y) => Array.from(pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4));
+// The pixel at (x, y) of `pixels` (an array or a typed array), `width` wide.
+globalThis.pixelAt = (pixels, width, x, y) => Array.from(pixels.slice((y * width + x) * 4, (y * width + x) * 4 + 4));

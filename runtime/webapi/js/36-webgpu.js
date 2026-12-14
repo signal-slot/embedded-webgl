@@ -18,7 +18,7 @@
 //    its pixels are read back and given to the surface (`present`).
 //
 // Not implemented: see docs/webgpu.md.
-// Without an adapter there is no navigator.gpu.
+// Without an adapter there is no navigator.gpu; the classes are there all the same.
 (function (native, internal) {
     'use strict';
     const gpu = internal.gpu;
@@ -149,6 +149,8 @@
     // An error of a device goes to the innermost error scope that wants its
     // kind, or else to the `uncapturederror` event.
     const raise = (deviceState, type, message) => {
+        // A lost device reports no errors, as the standard says.
+        if (deviceState.lost || deviceState.destroyed) return;
         if (captured) { captured.push({type, message}); return; }
         const error = new errorClasses[type](message);
         for (let i = deviceState.scopes.length - 1; i >= 0; i--) {
@@ -1025,9 +1027,14 @@
 
     gpu.hooks(fail, takeErrors, present);
 
+    // The classes and constants are always there: they cost nothing, and a
+    // library reads them when it loads (GPUShaderStage, GPUTextureUsage).
+    for (const [name, value] of Object.entries(classes)) Object.defineProperty(globalThis, name, {value, writable: true, configurable: true});
+    for (const [name, value] of Object.entries(constants)) Object.defineProperty(globalThis, name, {value: Object.freeze(value), writable: true, configurable: true});
+
     // navigator.gpu is there only when an adapter is.  Looking for one loads
     // the graphics drivers, so it waits until a page reads the property: a
-    // page that never does pays nothing.  The classes and constants come with it.
+    // page that never does pays nothing.
     // Called by js/40-window.js, which makes `navigator`.
     internal.defineGpu = (navigator) => {
         let instance;
@@ -1035,13 +1042,8 @@
             get() {
                 if (instance === undefined) {
                     instance = null;
-                    if (gpu.available()) {
-                        instance = make(GPU, {wgslLanguageFeatures: make(WGSLLanguageFeatures, {set: new Set()})});
-                        for (const [name, value] of Object.entries(classes)) Object.defineProperty(globalThis, name, {value, writable: true, configurable: true});
-                        for (const [name, value] of Object.entries(constants)) Object.defineProperty(globalThis, name, {value: Object.freeze(value), writable: true, configurable: true});
-                    } else {
-                        delete navigator.gpu;
-                    }
+                    if (gpu.available()) instance = make(GPU, {wgslLanguageFeatures: make(WGSLLanguageFeatures, {set: new Set()})});
+                    else delete navigator.gpu;
                 }
                 return instance ?? undefined;
             },

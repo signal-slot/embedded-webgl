@@ -227,6 +227,12 @@ pub fn copy_external_image(context: &mut Context, mut a: Args) -> Outcome {
     let queue = &get!(context, Device, device_id)?.queue;
     let texture = get!(context, Texture, d.destination.texture)?;
     let format = texture.format();
+    // What the standard asks of the destination and wgpu's write_texture() does not.
+    if !texture.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST) || texture.sample_count() != 1 {
+        let message = "copyExternalImageToTexture: the destination needs the usages RENDER_ATTACHMENT and COPY_DST, and one sample.";
+        context.validation(device_id, message);
+        return Ok(Reply::Nothing);
+    }
     if width == 0 || height == 0 || size.depth_or_array_layers == 0 {
         return Ok(Reply::Nothing);
     }
