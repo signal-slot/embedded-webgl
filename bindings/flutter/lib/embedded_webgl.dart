@@ -19,6 +19,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -52,6 +53,7 @@ class WebGLController {
   final Completer<int> _created = Completer<int>();
   final StreamController<Object?> _messages = StreamController<Object?>.broadcast();
   final StreamController<WebGLError> _errors = StreamController<WebGLError>.broadcast();
+  final ValueNotifier<bool> _pointerLocked = ValueNotifier<bool>(false);
   bool _creating = false;
   bool _disposed = false;
 
@@ -60,6 +62,13 @@ class WebGLController {
 
   /// Scripts that failed.  They are also written to the log.
   Stream<WebGLError> get errors => _errors.stream;
+
+  /// Whether the page has the pointer (`Element.requestPointerLock()`).
+  /// While it has, the [WebGLView] hides the mouse cursor.  Flutter cannot
+  /// keep the pointer inside the view or report motion without a position,
+  /// so the page gets the motion between the positions Flutter reports: it
+  /// stops when the hidden pointer reaches an edge of the view.
+  ValueListenable<bool> get pointerLocked => _pointerLocked;
 
   /// The id of the Flutter texture, once the page is created.
   Future<int> get textureId => _created.future;
@@ -80,6 +89,18 @@ class WebGLController {
   Future<void> importModule(String address, {String? global}) =>
       _invoke('importModule', {'address': address, if (global != null) 'global': global});
 
+  /// Loads the HTML document at [address] (`http:`, `https:`, `file:`,
+  /// `data:`, or relative to [baseUrl]) as a browser does: the document
+  /// becomes the page's document, `location` its address, and its scripts
+  /// run.  Scripts and modules given before this call run first; those given
+  /// after it run when the page's `load` event was dispatched.  A controller
+  /// loads one page.  A document or a script that cannot be read arrives in
+  /// [errors].
+  Future<void> loadPage(String address) => _invoke('loadPage', {'address': address});
+
+  /// Ends the page's pointer lock, as the Escape key does.
+  Future<void> exitPointerLock() => _invoke('pointerLockLost', {});
+
   /// Dispatches a `message` event on the page's window; `event.data` is
   /// [value], which must be encodable as JSON.
   Future<void> postMessage(Object? value) => _invoke('postMessage', {'json': jsonEncode(value)});
@@ -95,6 +116,7 @@ class WebGLController {
     }
     await _messages.close();
     await _errors.close();
+    _pointerLocked.dispose();
   }
 
   // Called by the view when it knows its size.
@@ -135,6 +157,8 @@ class _Channel {
           controller._messages.add(jsonDecode(arguments['json']! as String));
         case 'error':
           controller._errors.add(WebGLError(arguments['message']! as String, arguments['stack']! as String));
+        case 'pointerLock':
+          controller._pointerLocked.value = arguments['locked'] == 'true';
       }
     });
   }
@@ -314,10 +338,16 @@ class _WebGLViewState extends State<WebGLView> {
             _mouse(3, event);
           },
           onPointerSignal: _signal,
-          child: MouseRegion(
-            onExit: (PointerExitEvent event) {
-              if (_held == 0) _mouse(3, event);
-            },
+          // While the page has the pointer, the cursor is hidden.
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _controller.pointerLocked,
+            builder: (BuildContext context, bool locked, Widget? child) => MouseRegion(
+              cursor: locked ? SystemMouseCursors.none : MouseCursor.defer,
+              onExit: (PointerExitEvent event) {
+                if (_held == 0) _mouse(3, event);
+              },
+              child: child,
+            ),
             // The page's first row is the bottom one, as OpenGL has it.
             child: id == null ? const SizedBox.expand() : Transform.flip(flipY: true, child: Texture(textureId: id)),
           ),
