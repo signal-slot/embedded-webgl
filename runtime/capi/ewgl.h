@@ -98,6 +98,16 @@ typedef struct ewgl_view_options {
      * goes on sending positions with ewgl_view_mouse(), the page still gets
      * its motion, computed from those positions.  May be null. */
     void (*on_pointer_lock)(void *user_data, int locked);
+
+    /* Web Audio.  Zero: what the page plays with an AudioContext goes to the
+     * system's default ALSA device ("default", or the one that the
+     * environment variable EWGL_ALSA_DEVICE names).  A system without ALSA
+     * or without a device is not an error: the page runs and is not heard.
+     * Not zero: the view opens no audio device.  The page still gets a
+     * working AudioContext whose time advances; nothing is heard.  The
+     * environment variable EWGL_AUDIO=null does the same for every view of
+     * the process. */
+    int audio_disabled;
 } ewgl_view_options;
 
 /* Makes a view and starts its thread.  Returns null when that fails, with

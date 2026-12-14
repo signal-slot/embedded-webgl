@@ -34,5 +34,7 @@ done
 
 code=0
 # EWGL_HEADLESS tells a test that opens a window that nobody will see it.
-env -u DISPLAY WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland EWGL_HEADLESS=1 "$@" || code=$?
+# EWGL_AUDIO=null: nobody will hear it either.  No program opens an audio
+# device; an AudioContext of a page runs without one (docs/webaudio.md).
+env -u DISPLAY WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland EWGL_HEADLESS=1 EWGL_AUDIO=null "$@" || code=$?
 exit "$code"

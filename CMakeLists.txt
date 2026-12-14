@@ -53,8 +53,8 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # The parts of the runtime that are written in Rust: WebGPU (runtime/webgpu, on
-# wgpu) and the graphics of the adapter without Qt (runtime/platform/native/graphics:
-# Canvas 2D, images).  Cargo builds them into the build directory as one static
+# wgpu), Web Audio (runtime/webaudio) and the graphics of the adapter without
+# Qt (runtime/platform/native/graphics: Canvas 2D, images).  Cargo builds them into the build directory as one static
 # library (runtime/rust): a program can hold only one Rust static library.
 #   EWGL_RUST_TARGET    the Rust target to build for, when cross compiling
 #                       (for example aarch64-unknown-linux-gnu); empty: the host
@@ -72,7 +72,8 @@ if(EWGL_RUST_TARGET)
     set(rust_out "${rust_cargo_dir}/${EWGL_RUST_TARGET}/${EWGL_RUST_PROFILE}")
 endif()
 set(rust_lib "${rust_out}/libewgl_rust.a")
-set(rust_crates ${rust_dir} ${CMAKE_CURRENT_LIST_DIR}/runtime/webgpu ${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics)
+set(rust_crates ${rust_dir} ${CMAKE_CURRENT_LIST_DIR}/runtime/webgpu ${CMAKE_CURRENT_LIST_DIR}/runtime/webaudio
+    ${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics)
 set(rust_sources ${rust_dir}/Cargo.lock)
 foreach(crate ${rust_crates})
     file(GLOB sources CONFIGURE_DEPENDS "${crate}/src/*.rs")
@@ -127,6 +128,8 @@ add_library(ewgl STATIC
     runtime/webgl/pixels.cpp
     runtime/webgl/webgl_v8.cpp
     runtime/webgpu/webgpu.cpp
+    runtime/webaudio/nullsink.cpp
+    runtime/webaudio/webaudio.cpp
 )
 # V8 is built without RTTI; these files use V8 classes directly.
 set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
@@ -134,7 +137,7 @@ target_include_directories(ewgl PUBLIC runtime)
 target_compile_options(ewgl PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
 target_include_directories(ewgl SYSTEM PRIVATE "${V8_ROOT}/include")
-# WebGPU is in the Rust library.
+# WebGPU and Web Audio are in the Rust library.
 target_link_libraries(ewgl PUBLIC ewgl-rust)
 # With the headers of V8's own ICU the engine maps the ICU data instead of
 # letting V8 read all of it (runtime/engine/v8/engine_v8.cpp).
@@ -153,6 +156,31 @@ add_library(ewgl-qt STATIC
 target_compile_options(ewgl-qt PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
+# Sound on ALSA (runtime/platform/native/alsaaudio.h).  It needs neither
+# ALSA's headers nor its library to build: the library is loaded when a page
+# makes an AudioContext.  A library of its own because the Qt adapter uses it
+# too, where Qt Multimedia is missing or too old.
+add_library(ewgl-audio-alsa STATIC runtime/platform/native/alsaaudio.cpp)
+target_compile_options(ewgl-audio-alsa PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-audio-alsa PUBLIC ewgl PRIVATE dl)
+
+# Sound on QAudioSink of Qt Multimedia, from the version that asks a function
+# for the frames on its audio thread (runtime/platform/qt/qtaudio.h).
+# EWGL_QT_MULTIMEDIA=OFF builds the Qt adapter without it.
+option(EWGL_QT_MULTIMEDIA "Play Web Audio through Qt Multimedia in the Qt adapter" ON)
+if(EWGL_QT_MULTIMEDIA)
+    find_package(Qt6 6.11 QUIET COMPONENTS Multimedia)
+endif()
+if(EWGL_QT_MULTIMEDIA AND Qt6Multimedia_FOUND)
+    add_library(ewgl-qt-audio STATIC runtime/platform/qt/qtaudio.cpp)
+    target_compile_options(ewgl-qt-audio PRIVATE -Wall -Wextra)
+    target_link_libraries(ewgl-qt-audio PUBLIC ewgl-qt PRIVATE Qt6::Multimedia)
+    target_compile_definitions(ewgl-qt-audio INTERFACE EWGL_QT_AUDIO)
+else()
+    add_library(ewgl-qt-audio INTERFACE)
+    target_link_libraries(ewgl-qt-audio INTERFACE ewgl-audio-alsa)
+endif()
+
 # The platform interfaces without a UI toolkit: what the Slint and Flutter
 # bindings use.  The C++ standard library only.
 # EGL alone: CMake's OpenGL::EGL also links libOpenGL, which the adapter does
@@ -170,7 +198,7 @@ add_library(ewgl-native STATIC
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl PkgConfig::curl)
+target_link_libraries(ewgl-native PUBLIC ewgl ewgl-audio-alsa PRIVATE PkgConfig::egl PkgConfig::curl)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -213,7 +241,7 @@ if(Qt6Quick_FOUND)
     qt_add_resources(ewgl-quick "ewgl_quick" PREFIX "/ewgl/quick" BASE runtime/quick FILES runtime/quick/mapdriver.js)
     target_compile_options(ewgl-quick PRIVATE -Wall -Wextra)
     target_compile_definitions(ewgl-quick PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-    target_link_libraries(ewgl-quick PUBLIC ewgl-qt-gui Qt6::Quick Qt6::Positioning PRIVATE Qt6::OpenGL)
+    target_link_libraries(ewgl-quick PUBLIC ewgl-qt-gui Qt6::Quick Qt6::Positioning PRIVATE ewgl-qt-audio Qt6::OpenGL)
 endif()
 
 if(TARGET ewgl-quick)
@@ -240,7 +268,7 @@ endif()
 
 add_executable(ewgl-run examples/run/main.cpp)
 target_compile_definitions(ewgl-run PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui v8)
+target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui ewgl-qt-audio v8)
 
 # The same runner on the platform adapter without Qt.
 add_executable(ewgl-run-native examples/run-native/main.cpp)
@@ -369,6 +397,21 @@ foreach(test ${webgpu_tests})
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webgpu/lib/common.js ${test})
     add_test(NAME webgpu.${name} COMMAND ewgl-run --wait --timeout 60000 ${files})
     add_test(NAME native.webgpu.${name} COMMAND ewgl-run-native --wait --timeout 60000 ${files})
+endforeach()
+# Tests of Web Audio (runtime/webaudio, docs/webaudio.md).  They make no
+# sound and need no sound card: nearly all render with an
+# OfflineAudioContext, and "--audio null" gives an AudioContext a sink
+# without a device.  "--audio-capture" keeps what that sink got, for the
+# test of the context that plays (realtime.js).
+file(GLOB webaudio_tests CONFIGURE_DEPENDS tests/runtime/webaudio/*.js)
+foreach(test ${webaudio_tests})
+    get_filename_component(name ${test} NAME_WE)
+    set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/lib/common.js)
+    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/data/${name}.js)
+        list(APPEND files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/data/${name}.js)
+    endif()
+    add_test(NAME webaudio.${name} COMMAND ewgl-run --wait --timeout 120000 --audio null --audio-capture 2 ${files} ${test})
+    add_test(NAME native.webaudio.${name} COMMAND ewgl-run-native --wait --timeout 120000 --audio null --audio-capture 2 ${files} ${test})
 endforeach()
 # A canvas with WebGPU, on a surface.  As the WebGL tests, they need a display for ewgl-run.
 file(GLOB webgpu_canvas_tests CONFIGURE_DEPENDS tests/runtime/webgpu/canvas/*.js)
@@ -509,6 +552,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-addons.png --import =${three}/addons.mjs)
     add_test(NAME native.three.canvas-texture COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-canvas-texture.png ${three}/canvas-texture.js)
+    # The audio classes of three.js on an OfflineAudioContext of the runtime, checked as numbers.
+    set(audio_files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/lib/common.js ${three}/audio.js)
+    add_test(NAME three.audio COMMAND ewgl-run --wait --timeout 60000 --audio null --import THREE=${THREE_JS}/build/three.module.js ${audio_files})
+    add_test(NAME native.three.audio COMMAND ewgl-run-native --wait --timeout 60000 --audio null --import THREE=${THREE_JS}/build/three.module.js ${audio_files})
     # The WebGPURenderer of three.js on the WebGPU of the runtime (tests/three/webgpu.mjs).
     # Each scene is drawn by the WebGPU backend and by the WebGL 2 backend, and the frames are compared.
     foreach(scene lit textures post instancing compute)
@@ -571,11 +618,13 @@ endif()
 
 # The tests keep nothing between runs and share nothing with each other or
 # with the user's maps: no compiled scripts and no HTTP responses on disk.
+# And no test is heard: EWGL_AUDIO=null keeps every program from opening an
+# audio device, whatever page it runs (docs/webaudio.md).
 get_property(all_tests DIRECTORY PROPERTY TESTS)
-set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off")
+set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off;EWGL_AUDIO=null")
 # But for the test of the store itself, where a response may be kept for four seconds.
 if(TEST http.cache)
-    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463")
+    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463;EWGL_AUDIO=null")
 endif()
 
 # The Rust crate and its Slint example (bindings/rust): three.js in a Slint
@@ -584,7 +633,7 @@ endif()
 if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
     add_test(NAME slint.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-slint.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
         ${CMAKE_CURRENT_BINARY_DIR}/slint-three.png)
-    set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+    set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "EWGL_AUDIO=null")
 endif()
 
 # The Flutter binding (bindings/flutter): its example's integration test, in
@@ -593,5 +642,5 @@ endif()
 if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
     add_test(NAME flutter.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-flutter.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
         ${CMAKE_CURRENT_BINARY_DIR}/flutter-three.png)
-    set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+    set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "EWGL_AUDIO=null")
 endif()
