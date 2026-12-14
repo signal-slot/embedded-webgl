@@ -461,6 +461,22 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-addons.png --import =${three}/addons.mjs)
     add_test(NAME native.three.canvas-texture COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-canvas-texture.png ${three}/canvas-texture.js)
+    # The WebGPURenderer of three.js on the WebGPU of the runtime (tests/three/webgpu.mjs).
+    # Each scene is drawn by the WebGPU backend and by the WebGL 2 backend, and the frames are compared.
+    foreach(scene lit textures post instancing compute)
+        foreach(runner "" native)
+            set(prefix "")
+            set(program ewgl-run)
+            if(runner)
+                set(prefix "native.")
+                set(program ewgl-run-native)
+            endif()
+            add_test(NAME ${prefix}three.webgpu.${scene} COMMAND ${program} --wait --timeout 120000 --gl 400x300 --import-map ${three}/webgpu-map.json
+                --arg ${scene} --arg ${CMAKE_CURRENT_BINARY_DIR}/${prefix}three-webgpu-${scene}.png
+                --arg ${CMAKE_CURRENT_BINARY_DIR}/${prefix}three-webgpu-${scene}-webgl.png --import =${three}/webgpu.mjs)
+            set_tests_properties(${prefix}three.webgpu.${scene} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endforeach()
     set_tests_properties(three.scene three.addons three.extensions three.canvas-texture
         native.three.scene native.three.addons native.three.extensions native.three.canvas-texture
         PROPERTIES SKIP_RETURN_CODE 77)

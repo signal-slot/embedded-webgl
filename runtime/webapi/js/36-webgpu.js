@@ -413,11 +413,16 @@
     const makeTexture = (device, descriptor, encoded, usage) => {
         const id = call(OP.CreateTexture, S(device).id, JSON.stringify(encoded));
         const [width, height, depthOrArrayLayers] = extent(descriptor.size);
+        const dimension = descriptor.dimension ?? '2d';
+        // Without the core features (compatibility mode) a texture is bound
+        // with one view dimension only, and says which: the one it was made
+        // with, or else the one that goes with its shape.
+        let bindingDimension = descriptor.textureBindingViewDimension;
+        if (!S(device).features.has('core-features-and-limits')) bindingDimension ??= dimension !== '2d' ? dimension : depthOrArrayLayers === 1 ? '2d' : '2d-array';
         return make(GPUTexture, {
             id, device, label: descriptor.label, width, height, depthOrArrayLayers,
             mipLevelCount: Number(descriptor.mipLevelCount ?? 1), sampleCount: Number(descriptor.sampleCount ?? 1),
-            dimension: descriptor.dimension ?? '2d', format: descriptor.format, usage,
-            textureBindingViewDimension: descriptor.textureBindingViewDimension
+            dimension, format: descriptor.format, usage, textureBindingViewDimension: bindingDimension
         });
     };
 

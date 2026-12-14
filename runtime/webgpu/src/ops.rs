@@ -180,7 +180,8 @@ impl Context {
     fn request_device(&mut self, a: Args) -> Outcome {
         let descriptor: desc::DeviceDescriptor = if a.text.is_empty() { Default::default() } else { parse(a.text)? };
         let chosen = get!(self, Adapter, a.id(0)?)?;
-        let mut features = wgpu::Features::empty();
+        // A device of an adapter with the core features has them without asking, as the standard says.
+        let mut features = chosen.features() & wgpu::Features::CORE_FEATURES_AND_LIMITS;
         for name in &descriptor.required_features {
             match adapter::feature(name) {
                 Some(feature) if chosen.features().contains(feature) => features |= feature,

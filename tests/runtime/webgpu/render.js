@@ -27,6 +27,13 @@ test('a texture and its view say what they were made with', async () => {
     assert(texture instanceof GPUTexture, 'a GPUTexture');
     assertEqual([texture.width, texture.height, texture.depthOrArrayLayers, texture.mipLevelCount, texture.sampleCount, texture.dimension, texture.format, texture.usage, texture.label],
         [16, 8, 1, 3, 1, '2d', format, 6, 't']);
+    // In compatibility mode a texture says with which view dimension it is bound; with the core features it has none to say.
+    const core = device.features.has('core-features-and-limits');
+    assertEqual(texture.textureBindingViewDimension, core ? undefined : '2d');
+    const layers = device.createTexture({size: [4, 4, 2], format, usage: GPUTextureUsage.TEXTURE_BINDING});
+    assertEqual(layers.textureBindingViewDimension, core ? undefined : '2d-array');
+    const cube = device.createTexture({size: [4, 4, 6], format, usage: GPUTextureUsage.TEXTURE_BINDING, textureBindingViewDimension: 'cube'});
+    assertEqual(cube.textureBindingViewDimension, 'cube');
     const view = texture.createView({label: 'v', baseMipLevel: 1, mipLevelCount: 1});
     assert(view instanceof GPUTextureView, 'a GPUTextureView');
     assertEqual(view.label, 'v');
