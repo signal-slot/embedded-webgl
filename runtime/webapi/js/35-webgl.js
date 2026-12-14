@@ -189,8 +189,14 @@
         return {width, height, data, premultiplied: true};
     });
 
+    // The surface has one OpenGL ES context.  WebGL has it, or the part that
+    // shows WebGPU frames (js/36-webgpu.js): the one that needs it last.
+    let current = null;
+    internal.loseWebGL = () => { if (current) lose(current); };
     internal.createContext = (canvas, type, attributes) => {
         if (type !== 'webgl2') return null;
+        // A new context on the surface ends the one that was there.
+        if (!current || current.isContextLost()) internal.surfaceTakenByWebGL?.();
         const gl = webgl.createContext(canvas.width, canvas.height, attributes?.alpha !== false);
         if (!gl) {
             setTimeout(() => canvas.dispatchEvent(new WebGLContextEvent('webglcontextcreationerror', {statusMessage: 'No OpenGL ES 3 context is available.'})), 0);
@@ -199,6 +205,7 @@
         Object.setPrototypeOf(gl, proto);
         states.set(gl, {canvas, extensions: new Map()});
         contexts.set(canvas, gl);
+        current = gl;
         // What the surface shows, and so where the pointer is (js/41-input.js).
         internal.surfaceCanvas = canvas;
         return gl;

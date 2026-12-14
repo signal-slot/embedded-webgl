@@ -202,6 +202,8 @@ void installWorkers(Host &host);
 void installFrames(Host &host);
 // WebGL 2; only with a surface.
 void installWebGL(Host &host);
+// WebGPU (runtime/webgpu); windows only.  A surface is needed only to show frames.
+void installWebGPU(Host &host);
 // The model of the logo and attribution for the embedder (overlay.h); windows only.
 void installOverlay(Host &host);
 // The Web APIs written in JavaScript: events, URL, and for a window the DOM.

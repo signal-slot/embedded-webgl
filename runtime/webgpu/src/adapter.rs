@@ -91,7 +91,7 @@ pub fn choose(shared: &Shared, options: &desc::RequestAdapterOptions) -> Option<
     if options.force_fallback_adapter {
         candidates.retain(|&index| is_cpu(&shared.adapters[index]));
     }
-    if options.power_preference.as_deref() == Some("low-power") {
+    if options.power_preference == Some(crate::desc::PowerPreference::LowPower) {
         // An integrated GPU first; the order is kept otherwise.
         candidates.sort_by_key(|&index| shared.adapters[index].get_info().device_type != wgpu::DeviceType::IntegratedGpu);
     }
@@ -218,9 +218,12 @@ pub fn limits_json(limits: &Limits) -> serde_json::Value {
 pub fn device_limits(adapter: &Limits, required: &std::collections::BTreeMap<String, Option<f64>>) -> Result<Limits, String> {
     let mut limits = Limits::defaults().or_worse_values_from(adapter);
     for (name, value) in required {
-        // An undefined member, and a name that is not a limit, are ignored, as the standard says.
-        let (Some(value), Some(entry)) = (value, LIMITS.iter().find(|entry| entry.name == name)) else {
+        // An undefined member asks for nothing.
+        let Some(value) = value else {
             continue;
+        };
+        let Some(entry) = LIMITS.iter().find(|entry| entry.name == name) else {
+            return Err(format!("{name} is not the name of a limit."));
         };
         if !value.is_finite() || *value < 0.0 || value.fract() != 0.0 {
             return Err(format!("The required limit {name} is not a whole number."));

@@ -139,11 +139,18 @@ impl Color {
 
 // ------------------------------------------------------- adapter and device
 
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerPreference {
+    LowPower,
+    HighPerformance,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestAdapterOptions {
     pub feature_level: Option<String>,
-    pub power_preference: Option<String>,
+    pub power_preference: Option<PowerPreference>,
     #[serde(default)]
     pub force_fallback_adapter: bool,
 }

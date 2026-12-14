@@ -157,8 +157,11 @@ impl Context {
         let Some(shared) = adapter::shared() else {
             return Ok(Reply::Nothing);
         };
-        // "compatibility" asks for less than "core"; an adapter that does more serves it as well.
-        let _ = &options.feature_level;
+        // "compatibility" asks for less than "core"; an adapter that does more
+        // serves it as well.  Any other level has no adapter, as the standard says.
+        if !matches!(options.feature_level.as_deref(), None | Some("core" | "compatibility")) {
+            return Ok(Reply::Nothing);
+        }
         let Some(index) = adapter::choose(shared, &options) else {
             return Ok(Reply::Nothing);
         };

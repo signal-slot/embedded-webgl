@@ -52,6 +52,46 @@ endif()
 # The libraries below go into executables and into plugins.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# The parts of the runtime that are written in Rust: WebGPU (runtime/webgpu, on
+# wgpu) and the graphics of the adapter without Qt (runtime/platform/native/graphics:
+# Canvas 2D, images).  Cargo builds them into the build directory as one static
+# library (runtime/rust): a program can hold only one Rust static library.
+#   EWGL_RUST_TARGET    the Rust target to build for, when cross compiling
+#                       (for example aarch64-unknown-linux-gnu); empty: the host
+#   EWGL_RUST_PROFILE   "release" (the default), or "quick": the same code
+#                       without link-time optimization, which builds much faster
+find_program(CARGO cargo REQUIRED)
+set(EWGL_RUST_TARGET "" CACHE STRING "Rust target of the Rust library; empty for the host")
+set(EWGL_RUST_PROFILE "release" CACHE STRING "Cargo profile of the Rust library: release or quick")
+set(rust_dir "${CMAKE_CURRENT_LIST_DIR}/runtime/rust")
+set(rust_cargo_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+set(rust_target)
+set(rust_out "${rust_cargo_dir}/${EWGL_RUST_PROFILE}")
+if(EWGL_RUST_TARGET)
+    set(rust_target --target ${EWGL_RUST_TARGET})
+    set(rust_out "${rust_cargo_dir}/${EWGL_RUST_TARGET}/${EWGL_RUST_PROFILE}")
+endif()
+set(rust_lib "${rust_out}/libewgl_rust.a")
+set(rust_crates ${rust_dir} ${CMAKE_CURRENT_LIST_DIR}/runtime/webgpu ${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics)
+set(rust_sources ${rust_dir}/Cargo.lock)
+foreach(crate ${rust_crates})
+    file(GLOB sources CONFIGURE_DEPENDS "${crate}/src/*.rs")
+    list(APPEND rust_sources ${sources} ${crate}/Cargo.toml)
+endforeach()
+# --target-dir: cargo must write nowhere else, whatever CARGO_TARGET_DIR says.
+# --locked: the versions in Cargo.lock, as they were tested.
+add_custom_command(
+    OUTPUT ${rust_lib}
+    COMMAND ${CARGO} build --profile ${EWGL_RUST_PROFILE} --locked --manifest-path ${rust_dir}/Cargo.toml --target-dir ${rust_cargo_dir} ${rust_target}
+    DEPENDS ${rust_sources}
+    COMMENT "Building the Rust library (cargo)"
+    VERBATIM)
+add_custom_target(ewgl-rust-build DEPENDS ${rust_lib})
+add_library(ewgl-rust STATIC IMPORTED)
+# The system libraries that the Rust standard library uses.
+set_target_properties(ewgl-rust PROPERTIES IMPORTED_LOCATION ${rust_lib} INTERFACE_LINK_LIBRARIES "pthread;dl;m")
+add_dependencies(ewgl-rust ewgl-rust-build)
+
 # The runtime core: engine, Web APIs and the platform interfaces.  No Qt here.
 # The JavaScript part of the Web API layer is compiled in as strings.
 file(GLOB webapi_scripts CONFIGURE_DEPENDS runtime/webapi/js/*.js)
@@ -85,6 +125,7 @@ add_library(ewgl STATIC
     runtime/webgl/glqueue.cpp
     runtime/webgl/pixels.cpp
     runtime/webgl/webgl_v8.cpp
+    runtime/webgpu/webgpu.cpp
 )
 # V8 is built without RTTI; these files use V8 classes directly.
 set_source_files_properties(runtime/engine/v8/engine_v8.cpp runtime/webgl/webgl_v8.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
@@ -92,6 +133,8 @@ target_include_directories(ewgl PUBLIC runtime)
 target_compile_options(ewgl PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
 # Only the headers: what links the runtime chooses the V8 build (v8 or v8-shared).
 target_include_directories(ewgl SYSTEM PRIVATE "${V8_ROOT}/include")
+# WebGPU is in the Rust library.
+target_link_libraries(ewgl PUBLIC ewgl-rust)
 # With the headers of V8's own ICU the engine maps the ICU data instead of
 # letting V8 read all of it (runtime/engine/v8/engine_v8.cpp).
 set(v8_icu_headers "${V8_ROOT}/third_party/icu/source/common")
@@ -116,35 +159,6 @@ target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
 pkg_check_modules(curl REQUIRED IMPORTED_TARGET libcurl)
-# Its graphics part (Canvas 2D, images) is a library in Rust, which cargo
-# builds into the build directory.  ewgl_graphics.h is its C interface.
-#   EWGL_RUST_TARGET   the Rust target to build for, when cross compiling
-#                      (for example aarch64-unknown-linux-gnu); empty: the host
-find_program(CARGO cargo REQUIRED)
-set(EWGL_RUST_TARGET "" CACHE STRING "Rust target of the graphics library; empty for the host")
-set(graphics_dir "${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics")
-set(graphics_cargo_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo/ewgl-graphics")
-set(graphics_target)
-set(graphics_out "${graphics_cargo_dir}/release")
-if(EWGL_RUST_TARGET)
-    set(graphics_target --target ${EWGL_RUST_TARGET})
-    set(graphics_out "${graphics_cargo_dir}/${EWGL_RUST_TARGET}/release")
-endif()
-set(graphics_lib "${graphics_out}/libewgl_graphics.a")
-file(GLOB graphics_sources CONFIGURE_DEPENDS "${graphics_dir}/src/*.rs")
-# --target-dir: cargo must write nowhere else, whatever CARGO_TARGET_DIR says.
-# --locked: the versions in Cargo.lock, as they were tested.
-add_custom_command(
-    OUTPUT ${graphics_lib}
-    COMMAND ${CARGO} build --release --locked --manifest-path ${graphics_dir}/Cargo.toml --target-dir ${graphics_cargo_dir} ${graphics_target}
-    DEPENDS ${graphics_sources} ${graphics_dir}/Cargo.toml ${graphics_dir}/Cargo.lock
-    COMMENT "Building the graphics library (cargo)"
-    VERBATIM)
-add_custom_target(ewgl-graphics-build DEPENDS ${graphics_lib})
-add_library(ewgl-graphics STATIC IMPORTED)
-# The system libraries that the Rust standard library uses.
-set_target_properties(ewgl-graphics PROPERTIES IMPORTED_LOCATION ${graphics_lib} INTERFACE_LINK_LIBRARIES "pthread;dl;m")
-add_dependencies(ewgl-graphics ewgl-graphics-build)
 
 add_library(ewgl-native STATIC
     runtime/platform/native/curlhttpclient.cpp
@@ -155,7 +169,7 @@ add_library(ewgl-native STATIC
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl PkgConfig::curl ewgl-graphics)
+target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl PkgConfig::curl)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -328,6 +342,15 @@ foreach(test ${webgl_tests})
     add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+# Tests of WebGPU (runtime/webgpu) on the graphics driver of the machine.
+# They need no display.  The canvas tests are below, with a surface.
+file(GLOB webgpu_tests CONFIGURE_DEPENDS tests/runtime/webgpu/*.js)
+foreach(test ${webgpu_tests})
+    get_filename_component(name ${test} NAME_WE)
+    set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webgpu/lib/common.js ${test})
+    add_test(NAME webgpu.${name} COMMAND ewgl-run --wait --timeout 60000 ${files})
+    add_test(NAME native.webgpu.${name} COMMAND ewgl-run-native --wait --timeout 60000 ${files})
 endforeach()
 # Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
