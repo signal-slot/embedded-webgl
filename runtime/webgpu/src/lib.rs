@@ -43,6 +43,7 @@
 mod adapter;
 mod convert;
 mod desc;
+mod bgra;
 mod egl;
 mod ops;
 mod pass;

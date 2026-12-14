@@ -80,6 +80,8 @@ public:
     void *glFunction(const char *name) override;
     void present(unsigned texture, int width, int height) override;
     unsigned drawingTexture(int width, int height, bool alpha) override;
+    EglShare eglShare() override;
+    void presentShared(unsigned texture, int width, int height, void *sync) override;
     void requestFrame(std::function<void()> callback) override;
 
     // The size of the map in CSS pixels, for the overlay.
@@ -142,6 +144,8 @@ private:
     void paintOverlay();
     bool publishDrawn(); // on the GL thread; true while frames are still being drawn
     bool ensureSharer(); // on the GL thread
+    // present(), with the GLsync of the frame if the caller made one.
+    void show(unsigned texture, void *sync);
     void yieldToScene(); // on the GL thread
     void freeRetired(std::vector<unsigned> &textures);
 

@@ -54,6 +54,8 @@ public:
     void *glFunction(const char *name) override;
     void present(unsigned texture, int width, int height) override;
     unsigned drawingTexture(int width, int height, bool alpha) override;
+    EglShare eglShare() override;
+    void presentShared(unsigned texture, int width, int height, void *sync) override;
     void requestFrame(std::function<void()> callback) override;
 
     // Painted over every frame.  The painter's coordinates are CSS pixels;
@@ -82,6 +84,9 @@ private:
 
     QWindow *m_window;
     QOffscreenSurface m_offscreen;
+    bool ensurePresenter(); // on the GL thread
+    // present(), with the GLsync of the frame if the caller made one.
+    void show(unsigned texture, int width, int height, void *sync);
     std::unique_ptr<QOpenGLContext> m_presenter; // lives as long as the surface
     std::unique_ptr<QOpenGLContext> m_context;   // the page's; shares with m_presenter
     std::function<void()> m_frame;

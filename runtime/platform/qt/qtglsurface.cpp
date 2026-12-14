@@ -75,6 +75,31 @@ QtGlSurface::~QtGlSurface()
     m_queue.reset();
 }
 
+// On the GL thread.
+bool QtGlSurface::ensurePresenter()
+{
+    if (m_presenter)
+        return true;
+    auto presenter = std::make_unique<QOpenGLContext>();
+    presenter->setFormat(surfaceFormat());
+    if (!presenter->create() || !presenter->isOpenGLES())
+        return false;
+    m_presenter = std::move(presenter);
+    return true;
+}
+
+EglShare QtGlSurface::eglShare()
+{
+    if (!m_offscreen.isValid())
+        m_offscreen.create();
+    EglShare share;
+    m_queue->run([&] {
+        if (ensurePresenter())
+            share = eglShareOf(m_presenter.get());
+    });
+    return share;
+}
+
 bool QtGlSurface::createGlContext()
 {
     destroyGlContext();
@@ -83,13 +108,8 @@ bool QtGlSurface::createGlContext()
     GlQueue::makeCurrent(m_queue.get());
     bool made = false;
     m_queue->run([&] {
-        if (!m_presenter) {
-            auto presenter = std::make_unique<QOpenGLContext>();
-            presenter->setFormat(surfaceFormat());
-            if (!presenter->create() || !presenter->isOpenGLES())
-                return;
-            m_presenter = std::move(presenter);
-        }
+        if (!ensurePresenter())
+            return;
         auto context = std::make_unique<QOpenGLContext>();
         context->setFormat(surfaceFormat());
         context->setShareContext(m_presenter.get());
@@ -138,12 +158,27 @@ void *QtGlSurface::glFunction(const char *name)
 
 void QtGlSurface::present(unsigned texture, int width, int height)
 {
+    show(texture, width, height, nullptr);
+}
+
+void QtGlSurface::presentShared(unsigned texture, int width, int height, void *sync)
+{
+    show(texture, width, height, sync);
+}
+
+void QtGlSurface::show(unsigned texture, int width, int height, void *given)
+{
     m_texture = texture;
     m_width = width;
     m_height = height;
     m_drawing = -1;
-    if (!m_context || !m_window)
+    if (!m_context || !m_window) {
+        if (given) {
+            std::lock_guard lock(m_showMutex);
+            m_deadSyncs.push_back(given);
+        }
         return;
+    }
     if (!m_showThread) {
         paintOverlay();
         m_showThread.reset(QThread::create([this] { showLoop(); }));
@@ -153,10 +188,14 @@ void QtGlSurface::present(unsigned texture, int width, int height)
     ++m_inFlight;
     // The thread that shows the frame reads the texture from another context,
     // and must not before the GPU has drawn the frame: the fence tells it.
-    m_queue->post([this, texture, width, height] {
+    // A frame that was drawn in a context of eglShare() brings its fence.
+    m_queue->post([this, texture, width, height, given] {
         QOpenGLExtraFunctions *f = m_context->extraFunctions();
-        const GLsync sync = f->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        f->glFlush();
+        GLsync sync = static_cast<GLsync>(given);
+        if (!sync) {
+            sync = f->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            f->glFlush();
+        }
         std::vector<void *> dead;
         bool replaced = false;
         {
