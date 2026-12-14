@@ -1,0 +1,363 @@
+// WebGPU for the runtime, on wgpu.
+//
+// The JavaScript classes (GPUDevice, GPUBuffer, ...) are in
+// runtime/webapi/js/36-webgpu.js.  They keep what a page can read back
+// (sizes, formats, labels, the mapping state of a buffer) and call this
+// crate for everything else, through one function, ewgpu_call():
+//
+//   - the operation, a number (the `Op` enum in ops.rs; the script gets the
+//     names from ewgpu_names());
+//   - numbers: the objects the operation works on, offsets, sizes;
+//   - one text: a descriptor as JSON, read into the structs of desc.rs;
+//   - byte ranges: the memory of ArrayBuffers of the page, read or filled in place.
+//
+// The answer is nothing, a number (a new object, mostly) or a text (JSON).
+// A render or compute pass is one call: the script records the commands of
+// the pass as numbers and hands them over when the pass ends (pass.rs).
+//
+// Objects.  Every wgpu object lives in the `Context` of its page under a
+// number.  The script drops the number when the JavaScript object is
+// collected (Op::Release).
+//
+// Errors.  wgpu validates every call.  What it reports arrives in the
+// uncaptured-error handler of the device, which only stores it.  After a
+// call that left errors, the caller is told (EWGPU_FLAG_ERRORS), takes them
+// (Op::TakeErrors) and gives them to the error scopes of the device or to
+// its `uncapturederror` event.  So the scopes are the script's, and errors
+// of this layer take the same way as wgpu's.
+//
+// Threads.  A Context belongs to the thread of its page and is used by no
+// other.  wgpu calls back (a buffer was mapped, the GPU finished) only
+// inside Op::Poll, on that thread; the callbacks only store an event, which
+// the script takes with the result of that call.  Nothing here calls into
+// JavaScript.
+//
+// Rules of the C interface (ewgl_webgpu.h; keep the two in step):
+// - nothing unwinds into C++: a panic ends the call as an internal error;
+// - a text of a result belongs to the context and is valid until its next call.
+
+mod adapter;
+mod convert;
+mod desc;
+mod ops;
+mod pass;
+mod pixels;
+
+use std::collections::HashMap;
+use std::ffi::c_char;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex};
+
+pub use desc::Id;
+
+/// A byte range of the caller: the memory of an ArrayBuffer.
+#[repr(C)]
+pub struct Span {
+    data: *mut u8,
+    size: usize,
+}
+
+/// What a call answers (ewgl_webgpu.h, ewgpu_result).
+#[repr(C)]
+pub struct CallResult {
+    status: i32,
+    flags: u32,
+    number: f64,
+    text: *const u8,
+    text_size: usize,
+}
+
+const STATUS_NOTHING: i32 = 0;
+const STATUS_NUMBER: i32 = 1;
+const STATUS_TEXT: i32 = 2;
+const STATUS_TYPE_ERROR: i32 = 3;
+const STATUS_OPERATION_ERROR: i32 = 4;
+/// Errors wait for Op::TakeErrors.
+const FLAG_ERRORS: u32 = 1;
+
+/// The answer of an operation.
+pub enum Reply {
+    Nothing,
+    Number(f64),
+    Text(String),
+}
+
+/// A call that fails as a JavaScript exception.
+pub enum Failure {
+    /// A TypeError: an argument is not what WebIDL demands.
+    Type(String),
+    /// A DOMException named OperationError.
+    Operation(String),
+}
+
+pub type Outcome = Result<Reply, Failure>;
+
+/// GPUErrorFilter, and the class of the error object in JavaScript.
+#[derive(Clone, Copy)]
+pub enum ErrorKind {
+    Validation,
+    OutOfMemory,
+    Internal,
+}
+
+impl ErrorKind {
+    fn name(self) -> &'static str {
+        match self {
+            ErrorKind::Validation => "validation",
+            ErrorKind::OutOfMemory => "out-of-memory",
+            ErrorKind::Internal => "internal",
+        }
+    }
+}
+
+/// An error of a device that no call has handed to the script yet.
+pub struct PendingError {
+    pub device: Id,
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+pub struct DeviceState {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    /// The buffer that texture contents are read back through (pixels.rs); it grows as needed.
+    pub readback: Option<wgpu::Buffer>,
+}
+
+pub struct BufferState {
+    pub buffer: wgpu::Buffer,
+    pub size: u64,
+    /// The contents of a buffer with the MAP_WRITE usage.  Such a buffer is
+    /// written through mappings only, and wgpu does not let a write mapping
+    /// be read, so the copy is what the page sees when it maps the buffer.
+    pub shadow: Option<Vec<u8>>,
+    /// Counts the mapAsync() calls; an event names the call it answers.
+    pub map_serial: u32,
+}
+
+pub struct EncoderState {
+    pub device: Id,
+    /// None once finish() took it.
+    pub encoder: Option<wgpu::CommandEncoder>,
+}
+
+/// Everything the script holds by number.
+pub enum Object {
+    Adapter(wgpu::Adapter),
+    Device(DeviceState),
+    Buffer(BufferState),
+    Texture(wgpu::Texture),
+    TextureView(wgpu::TextureView),
+    Sampler(wgpu::Sampler),
+    BindGroupLayout(wgpu::BindGroupLayout),
+    PipelineLayout(wgpu::PipelineLayout),
+    BindGroup(wgpu::BindGroup),
+    ShaderModule(wgpu::ShaderModule),
+    RenderPipeline(wgpu::RenderPipeline),
+    ComputePipeline(wgpu::ComputePipeline),
+    CommandEncoder(EncoderState),
+    /// None once it was submitted.
+    CommandBuffer(Option<wgpu::CommandBuffer>),
+    RenderBundle(wgpu::RenderBundle),
+    QuerySet(wgpu::QuerySet),
+}
+
+impl Object {
+    fn kind(&self) -> &'static str {
+        match self {
+            Object::Adapter(_) => "GPUAdapter",
+            Object::Device(_) => "GPUDevice",
+            Object::Buffer(_) => "GPUBuffer",
+            Object::Texture(_) => "GPUTexture",
+            Object::TextureView(_) => "GPUTextureView",
+            Object::Sampler(_) => "GPUSampler",
+            Object::BindGroupLayout(_) => "GPUBindGroupLayout",
+            Object::PipelineLayout(_) => "GPUPipelineLayout",
+            Object::BindGroup(_) => "GPUBindGroup",
+            Object::ShaderModule(_) => "GPUShaderModule",
+            Object::RenderPipeline(_) => "GPURenderPipeline",
+            Object::ComputePipeline(_) => "GPUComputePipeline",
+            Object::CommandEncoder(_) => "GPUCommandEncoder",
+            Object::CommandBuffer(_) => "GPUCommandBuffer",
+            Object::RenderBundle(_) => "GPURenderBundle",
+            Object::QuerySet(_) => "GPUQuerySet",
+        }
+    }
+}
+
+/// The WebGPU objects of one page.
+pub struct Context {
+    objects: HashMap<Id, Object>,
+    last_id: Id,
+    /// Filled by the uncaptured-error handlers of the devices, and by this layer.
+    errors: Arc<Mutex<Vec<PendingError>>>,
+    /// What wgpu's callbacks reported, each as a JSON object (Op::Poll).
+    events: Arc<Mutex<Vec<String>>>,
+    /// The text of the last result.
+    text: String,
+}
+
+/// Finds an object of one kind: `get!(self, Buffer, id)` is a
+/// `Result<&BufferState, Failure>`.  The script checks the class of every
+/// argument, so a wrong kind here is a texture where a view is meant, or an
+/// error of the script.
+macro_rules! get {
+    ($context:expr, $kind:ident, $id:expr) => {
+        match $context.objects.get(&$id) {
+            Some($crate::Object::$kind(object)) => Ok(object),
+            other => Err($crate::Failure::Type(format!(
+                "A {} was expected, not {}.",
+                stringify!($kind),
+                other.map_or("an object that is gone", |object| object.kind())
+            ))),
+        }
+    };
+}
+pub(crate) use get;
+
+impl Context {
+    fn new() -> Context {
+        Context {
+            objects: HashMap::new(),
+            last_id: 0,
+            errors: Arc::new(Mutex::new(Vec::new())),
+            events: Arc::new(Mutex::new(Vec::new())),
+            text: String::new(),
+        }
+    }
+
+    /// Stores an object and returns its number, which is never 0.
+    pub(crate) fn add(&mut self, object: Object) -> Id {
+        self.last_id += 1;
+        self.objects.insert(self.last_id, object);
+        self.last_id
+    }
+
+    /// The answer of an operation that made an object.
+    pub(crate) fn made(&mut self, object: Object) -> Outcome {
+        Ok(Reply::Number(f64::from(self.add(object))))
+    }
+
+    /// Reports an error of this layer as wgpu reports its own.
+    pub(crate) fn error(&self, device: Id, kind: ErrorKind, message: impl Into<String>) {
+        self.errors.lock().unwrap().push(PendingError { device, kind, message: message.into() });
+    }
+
+    pub(crate) fn validation(&self, device: Id, message: impl Into<String>) {
+        self.error(device, ErrorKind::Validation, message);
+    }
+
+    pub(crate) fn event(&self, json: String) {
+        self.events.lock().unwrap().push(json);
+    }
+}
+
+/// Reads the descriptor of a call.
+pub(crate) fn parse<'a, T: serde::Deserialize<'a>>(text: &'a str) -> Result<T, Failure> {
+    serde_json::from_str(text).map_err(|error| Failure::Type(format!("The descriptor is not valid: {error}.")))
+}
+
+// ---------------------------------------------------------- the C interface
+
+/// Whether WebGPU can be used: an adapter exists.  The first call looks
+/// for the adapters, which loads the graphics drivers.  Any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn ewgpu_available() -> bool {
+    catch_unwind(|| adapter::shared().is_some()).unwrap_or(false)
+}
+
+/// The names of the operations and of the commands of a pass, each in the
+/// order of its numbers, as JSON: {"ops": [...], "commands": [...]}.  A
+/// static C string.
+#[unsafe(no_mangle)]
+pub extern "C" fn ewgpu_names() -> *const c_char {
+    static NAMES: std::sync::OnceLock<std::ffi::CString> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            let json = serde_json::json!({"ops": ops::Op::NAMES, "commands": pass::Command::NAMES});
+            std::ffi::CString::new(json.to_string()).expect("names have no NUL")
+        })
+        .as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ewgpu_context_new() -> *mut Context {
+    Box::into_raw(Box::new(Context::new()))
+}
+
+/// Frees a context with its objects.  Null is allowed.
+///
+/// # Safety
+/// `context` is null or came from ewgpu_context_new() and was not freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgpu_context_free(context: *mut Context) {
+    if !context.is_null() {
+        // SAFETY: the caller's promise.  A panic while wgpu drops an object must not reach C++.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(context) })));
+    }
+}
+
+/// One operation (see the head of this file, and ewgl_webgpu.h).
+///
+/// # Safety
+/// `context` is live and used by this thread only.  `numbers`, `text` (UTF-8)
+/// and `spans` point to that many elements; the memory of each span is valid
+/// and not used by anything else during the call.  `result` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgpu_call(
+    context: *mut Context, op: u32, numbers: *const f64, number_count: usize, text: *const u8, text_size: usize, spans: *const Span,
+    span_count: usize, result: *mut CallResult,
+) {
+    // SAFETY: the caller's promises, for all of the following.
+    let context = unsafe { &mut *context };
+    let numbers = if number_count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(numbers, number_count) } };
+    let text = if text_size == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(text, text_size) } };
+    let spans = if span_count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(spans, span_count) } };
+    let mut buffers: Vec<&mut [u8]> = Vec::with_capacity(spans.len());
+    for span in spans {
+        buffers.push(if span.size == 0 { &mut [][..] } else { unsafe { std::slice::from_raw_parts_mut(span.data, span.size) } });
+    }
+
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let text = std::str::from_utf8(text).map_err(|_| Failure::Type("The text is not UTF-8.".into()))?;
+        ops::run(context, op, numbers, text, &mut buffers)
+    }));
+    let outcome = outcome.unwrap_or_else(|panic| {
+        // A bug here or in wgpu.  The page learns of it as an error of the
+        // device, as far as a device can be named; the call answers nothing.
+        let message = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+        let device = numbers.first().map_or(0, |&id| id as Id);
+        context.error(device, ErrorKind::Internal, format!("WebGPU: internal error: {}", message.unwrap_or_default()));
+        Ok(Reply::Nothing)
+    });
+
+    let mut out = CallResult { status: STATUS_NOTHING, flags: 0, number: 0.0, text: std::ptr::null(), text_size: 0 };
+    let text_of = |context: &mut Context, text: String| {
+        context.text = text;
+        (context.text.as_ptr(), context.text.len())
+    };
+    match outcome {
+        Ok(Reply::Nothing) => {}
+        Ok(Reply::Number(number)) => {
+            out.status = STATUS_NUMBER;
+            out.number = number;
+        }
+        Ok(Reply::Text(text)) => {
+            out.status = STATUS_TEXT;
+            (out.text, out.text_size) = text_of(context, text);
+        }
+        Err(Failure::Type(message)) => {
+            out.status = STATUS_TYPE_ERROR;
+            (out.text, out.text_size) = text_of(context, message);
+        }
+        Err(Failure::Operation(message)) => {
+            out.status = STATUS_OPERATION_ERROR;
+            (out.text, out.text_size) = text_of(context, message);
+        }
+    }
+    if !context.errors.lock().unwrap().is_empty() {
+        out.flags |= FLAG_ERRORS;
+    }
+    // SAFETY: the caller's promise.
+    unsafe { *result = out };
+}

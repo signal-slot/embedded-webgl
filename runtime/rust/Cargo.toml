@@ -1,0 +1,38 @@
+# The one Rust library of the runtime.  A program can hold only one Rust
+# static library (each brings the Rust standard library), so the Rust parts
+# of the runtime are ordinary crates, and this crate joins them:
+#
+#   ewgl-graphics   Canvas 2D and images of the adapter without Qt
+#                   (../platform/native/graphics)
+#   ewgl-webgpu     WebGPU (../webgpu)
+#
+# The top-level CMakeLists.txt builds it with cargo and links it into every
+# program and library of the runtime.
+[package]
+name = "ewgl-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+ewgl-graphics = { path = "../platform/native/graphics" }
+ewgl-webgpu = { path = "../webgpu" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = false
+
+# For work on the runtime: the same code without the long link step.
+# cmake -DEWGL_RUST_PROFILE=quick
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[workspace]
