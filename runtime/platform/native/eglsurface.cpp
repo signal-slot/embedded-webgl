@@ -72,6 +72,14 @@ std::string eglError(const char *what)
 
 } // namespace
 
+EglScene EglScene::current()
+{
+    const EGLContext context = eglGetCurrentContext();
+    if (context == EGL_NO_CONTEXT)
+        return {};
+    return {eglGetCurrentDisplay(), context};
+}
+
 EglSurface::EglSurface(EventLoop &loop, EglScene scene)
     : m_loop(loop), m_scene(scene), m_egl(std::make_unique<Egl>()), m_queue(std::make_unique<GlQueue>())
 {

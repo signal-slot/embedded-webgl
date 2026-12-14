@@ -37,7 +37,9 @@ typedef struct ewgl_view ewgl_view;
 enum ewgl_log_level { EWGL_LOG_DEBUG, EWGL_LOG_LOG, EWGL_LOG_INFO, EWGL_LOG_WARN, EWGL_LOG_ERROR };
 
 typedef struct ewgl_view_options {
-    /* sizeof(ewgl_view_options): lets the library tell which fields the caller knows. */
+    /* sizeof(ewgl_view_options): tells the library which fields the caller
+     * knows.  A caller that knows more fields than the library is refused:
+     * the library would not do what those fields ask for. */
     size_t struct_size;
 
     /* The scene's EGL display (EGLDisplay) and context (EGLContext), which
@@ -81,6 +83,11 @@ typedef struct ewgl_view_options {
      * without a handler, a script or module that could not be loaded.  On
      * the view's thread.  Null: written to stderr. */
     void (*on_error)(void *user_data, const char *message, const char *stack);
+
+    /* Not zero: the scene's context is the EGL context that is current on
+     * the thread that calls ewgl_view_create(); egl_display and egl_context
+     * are not used.  Creating the view fails when no EGL context is current. */
+    int egl_use_current;
 } ewgl_view_options;
 
 /* Makes a view and starts its thread.  Returns null when that fails, with
@@ -110,9 +117,10 @@ typedef struct ewgl_frame {
     int width, height; /* pixels */
 } ewgl_frame;
 /* What the scene shows from now on.  Call it once for each frame the scene
- * renders, on the scene's render thread.  The texture stays valid until the
- * call after the next one.  Returns 0, and no texture, before the page has
- * drawn its first frame. */
+ * renders, on the scene's render thread, before the scene draws.  The
+ * texture stays as it is until the next call; after that the page may draw
+ * into it again.  Returns 0, and no texture, before the page has drawn its
+ * first frame. */
 EWGL_API int ewgl_view_take_frame(ewgl_view *view, ewgl_frame *frame);
 /* The scene has rendered a frame: the page's requestAnimationFrame callbacks
  * run once for each call, so the page animates at the scene's rate.  Without

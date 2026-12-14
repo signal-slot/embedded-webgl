@@ -206,6 +206,15 @@ set_target_properties(ewgl-capi-test PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
 target_compile_options(ewgl-capi-test PRIVATE -Wall -Wextra -pedantic)
 target_compile_definitions(ewgl-capi-test PRIVATE _POSIX_C_SOURCE=200809L)
 target_link_libraries(ewgl-capi-test PRIVATE ewgl-c ewgl-native v8 pthread)
+# The same with a scene: the program's own EGL context shows the frames.
+pkg_check_modules(glesv2 IMPORTED_TARGET glesv2)
+if(glesv2_FOUND)
+    add_executable(ewgl-capi-scene-test tests/capi/scene.c)
+    set_target_properties(ewgl-capi-scene-test PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+    target_compile_options(ewgl-capi-scene-test PRIVATE -Wall -Wextra -pedantic)
+    target_compile_definitions(ewgl-capi-scene-test PRIVATE _POSIX_C_SOURCE=200809L)
+    target_link_libraries(ewgl-capi-scene-test PRIVATE ewgl-c ewgl-native v8 pthread PkgConfig::egl PkgConfig::glesv2)
+endif()
 if(TARGET embedded-webgl)
     add_executable(ewgl-capi-test-shared tests/capi/view.c)
     set_target_properties(ewgl-capi-test-shared PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
@@ -250,6 +259,10 @@ foreach(test ${worker_tests})
 endforeach()
 add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat)
 set_tests_properties(capi.view PROPERTIES SKIP_RETURN_CODE 77)
+if(TARGET ewgl-capi-scene-test)
+    add_test(NAME capi.scene COMMAND ewgl-capi-scene-test ${v8_icu}/icudtl.dat)
+    set_tests_properties(capi.scene PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 if(TARGET ewgl-capi-test-shared)
     add_test(NAME capi.view-shared COMMAND ewgl-capi-test-shared ${v8_icu}/icudtl.dat)
     set_tests_properties(capi.view-shared PROPERTIES SKIP_RETURN_CODE 77)
@@ -393,4 +406,14 @@ set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EW
 # But for the test of the store itself, where a response may be kept for four seconds.
 if(TEST http.cache)
     set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463")
+endif()
+
+# The Rust crate and its Slint example (bindings/rust): three.js in a Slint
+# window, with input.  It opens a window, so it runs only when ctest runs
+# inside tools/run-headless.sh, and is skipped otherwise.
+find_program(CARGO cargo)
+if(CARGO AND TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
+    add_test(NAME slint.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-slint.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
+        ${CMAKE_CURRENT_BINARY_DIR}/slint-three.png)
+    set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
 endif()

@@ -50,6 +50,10 @@ class GlQueue;
 struct EglScene {
     void *display = nullptr;
     void *context = nullptr;
+
+    // The display and the context that are current on the calling thread;
+    // null pointers when none is.
+    static EglScene current();
 };
 
 class EglSurface : public Surface {
@@ -75,8 +79,9 @@ public:
 
     // What the scene shows from now on: a texture of the scene's share
     // group, its origin at the bottom left, premultiplied; 0 before the
-    // first frame.  It stays valid until the take() after the next.  Called
-    // on the scene's render thread, once per frame of the scene.
+    // first frame.  It stays as it is until the next take(): after that the
+    // page may draw into it again.  Called on the scene's render thread, once
+    // per frame of the scene.
     struct Frame {
         unsigned texture = 0;
         int width = 0, height = 0;

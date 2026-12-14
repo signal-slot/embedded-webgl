@@ -219,9 +219,27 @@ ewgl_view *ewgl_view_create(const ewgl_view_options *options, char **error)
 {
     if (error)
         *error = nullptr;
+    if (options && options->struct_size > sizeof(ewgl_view_options)) {
+        // Not ignored: a field this library does not know may be what the
+        // caller depends on (the scene's context was added that way).
+        if (error)
+            *error = copy("this embedded-webgl library is older than the header the application was built with");
+        return nullptr;
+    }
     auto *view = new ewgl_view;
-    if (options) // fields the caller does not know stay zero
-        memcpy(&view->options, options, std::min(options->struct_size, sizeof view->options));
+    if (options) // fields an older caller does not know stay zero
+        memcpy(&view->options, options, options->struct_size);
+    if (view->options.egl_use_current) {
+        const ewgl::EglScene scene = ewgl::EglScene::current();
+        if (!scene.context) {
+            if (error)
+                *error = copy("no EGL context is current on this thread: the scene does not render with OpenGL ES on EGL");
+            delete view;
+            return nullptr;
+        }
+        view->options.egl_display = scene.display;
+        view->options.egl_context = scene.context;
+    }
     const ewgl_view_options &o = view->options;
 
     ewgl::HostOptions &host = view->hostOptions;
