@@ -271,7 +271,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # The library and its addons by their bare names, through the import map.
     add_test(NAME three.addons COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
-    set_tests_properties(three.scene three.addons PROPERTIES SKIP_RETURN_CODE 77)
+    # What three.js draws through WebGL extensions (multi-draw, compressed textures), read back and checked.
+    add_test(NAME three.extensions COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/three-extensions.png ${three}/extensions.js)
+    set_tests_properties(three.scene three.addons three.extensions PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).
