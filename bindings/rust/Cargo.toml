@@ -1,0 +1,23 @@
+# embedded-webgl for Rust: a page with WebGL 2 (three.js, MapLibre GL JS, ...)
+# in a Slint window, without a browser.  See README.md.
+[package]
+name = "embedded-webgl"
+version = "0.1.0"
+edition = "2024"
+publish = false
+links = "embedded-webgl"
+
+[features]
+default = ["slint"]
+# The item for Slint windows (src/slint.rs).  Without it: the view alone.
+slint = ["dep:slint"]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2"], optional = true }
+
+[dev-dependencies]
+# What the example runs on; an application chooses its own backend and renderer.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }
+png = "0.18"
+
+[workspace]

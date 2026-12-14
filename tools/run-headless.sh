@@ -31,5 +31,6 @@ while [ ! -S "$XDG_RUNTIME_DIR/$socket" ]; do
 done
 
 code=0
-env -u DISPLAY WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland "$@" || code=$?
+# EWGL_HEADLESS tells a test that opens a window that nobody will see it.
+env -u DISPLAY WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland EWGL_HEADLESS=1 "$@" || code=$?
 exit "$code"
