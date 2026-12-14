@@ -477,7 +477,8 @@ fn render_offline(shared: &Shared, length: u64, channels: usize) {
             }
         }
     }
-    shared.frames.store(length, Ordering::Release);
+    // The time of the context has gone on by whole render quanta, as the
+    // standard has it: past `length` when that is not a multiple of 128.
     shared.late(Late::Complete(BufferData { sample_rate: shared.sample_rate, length: length as usize, channels: result }));
 }
 

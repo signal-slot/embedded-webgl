@@ -109,6 +109,21 @@
         if (held.buffer) { if (held.buffer.id) call(held.buffer.cs, OP.ReleaseBuffer, held.buffer.id); } else send(held.cs, held.op, held.id);
     });
 
+    // An OfflineAudioContext begins to render: it is "running" at once, and
+    // the page hears of it in a task.  The rendering may be done, or stop at
+    // a suspend(), before that task runs; then the page hears of "running"
+    // first all the same (announceRunning before the next change).
+    const beginRunning = (cs) => {
+        cs.state = 'running';
+        cs.unannounced = true;
+        later(() => announceRunning(cs));
+    };
+    const announceRunning = (cs) => {
+        if (!cs.unannounced) return;
+        cs.unannounced = false;
+        report(() => fire(cs.object, new Event('statechange')));
+    };
+
     const takeEvents = (cs) => {
         for (const [kind, a, b] of JSON.parse(call(cs, OP.TakeEvents))) {
             if (kind === 1) {
@@ -125,6 +140,7 @@
             } else if (kind === 6) {
                 const resolve = cs.suspends.get(a);
                 cs.suspends.delete(a);
+                announceRunning(cs);
                 cs.state = 'suspended';
                 if (resolve) report(resolve);
                 report(() => fire(cs.object, new Event('statechange')));
@@ -1029,7 +1045,7 @@
             sources: new Map(),  // number of a source that plays -> its node
             decodes: new Map(),  // number of a decodeAudioData() call -> what its end does
             suspends: new Map(), // frame of an OfflineAudioContext.suspend() -> its resolve
-            nextDecode: 1, rendered: null, renderingStarted: false, destination: null, listener: null};
+            nextDecode: 1, rendered: null, renderingStarted: false, unannounced: false, destination: null, listener: null};
         states.set(context, cs);
         contexts.set(cs.number, new WeakRef(cs));
         // The library made the destination node as number 1 and the listener as number 2.
@@ -1253,14 +1269,14 @@
                     cs.rendered = null;
                     working.delete(cs);
                     const result = makeBuffer(cs.channels, cs.length, cs.sampleRate, {cs, id: buffer});
+                    announceRunning(cs);
                     cs.state = 'closed';
                     resolve(result);
                     report(() => fire(this, new OfflineAudioCompletionEvent('complete', {renderedBuffer: result})));
                     report(() => fire(this, new Event('statechange')));
                 };
                 call(cs, OP.StartRendering);
-                cs.state = 'running';
-                later(() => report(() => fire(this, new Event('statechange'))));
+                beginRunning(cs);
             });
         }
         suspend(suspendTime) {
@@ -1289,9 +1305,8 @@
             try { cs = S(this); } catch (e) { return Promise.reject(e); }
             if (!cs.renderingStarted || cs.state === 'closed') return Promise.reject(error('InvalidStateError', "Failed to execute 'resume' on 'OfflineAudioContext': cannot resume a context that is not rendering"));
             if (cs.state === 'suspended') {
-                cs.state = 'running';
                 call(cs, OP.Resume);
-                later(() => report(() => fire(this, new Event('statechange'))));
+                beginRunning(cs);
             }
             return Promise.resolve();
         }

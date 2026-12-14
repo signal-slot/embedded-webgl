@@ -397,6 +397,21 @@ foreach(test ${webgpu_tests})
     add_test(NAME webgpu.${name} COMMAND ewgl-run --wait --timeout 60000 ${files})
     add_test(NAME native.webgpu.${name} COMMAND ewgl-run-native --wait --timeout 60000 ${files})
 endforeach()
+# Tests of Web Audio (runtime/webaudio, docs/webaudio.md).  They make no
+# sound and need no sound card: nearly all render with an
+# OfflineAudioContext, and "--audio null" gives an AudioContext a sink
+# without a device.  "--audio-capture" keeps what that sink got, for the
+# test of the context that plays (realtime.js).
+file(GLOB webaudio_tests CONFIGURE_DEPENDS tests/runtime/webaudio/*.js)
+foreach(test ${webaudio_tests})
+    get_filename_component(name ${test} NAME_WE)
+    set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/lib/common.js)
+    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/data/${name}.js)
+        list(APPEND files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/data/${name}.js)
+    endif()
+    add_test(NAME webaudio.${name} COMMAND ewgl-run --wait --timeout 120000 --audio null --audio-capture 2 ${files} ${test})
+    add_test(NAME native.webaudio.${name} COMMAND ewgl-run-native --wait --timeout 120000 --audio null --audio-capture 2 ${files} ${test})
+endforeach()
 # A canvas with WebGPU, on a surface.  As the WebGL tests, they need a display for ewgl-run.
 file(GLOB webgpu_canvas_tests CONFIGURE_DEPENDS tests/runtime/webgpu/canvas/*.js)
 foreach(test ${webgpu_canvas_tests})
@@ -489,6 +504,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-addons.png --import =${three}/addons.mjs)
     add_test(NAME native.three.canvas-texture COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-canvas-texture.png ${three}/canvas-texture.js)
+    # The audio classes of three.js on an OfflineAudioContext of the runtime, checked as numbers.
+    set(audio_files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webaudio/lib/common.js ${three}/audio.js)
+    add_test(NAME three.audio COMMAND ewgl-run --wait --timeout 60000 --audio null --import THREE=${THREE_JS}/build/three.module.js ${audio_files})
+    add_test(NAME native.three.audio COMMAND ewgl-run-native --wait --timeout 60000 --audio null --import THREE=${THREE_JS}/build/three.module.js ${audio_files})
     # The WebGPURenderer of three.js on the WebGPU of the runtime (tests/three/webgpu.mjs).
     # Each scene is drawn by the WebGPU backend and by the WebGL 2 backend, and the frames are compared.
     foreach(scene lit textures post instancing compute)
@@ -551,11 +570,13 @@ endif()
 
 # The tests keep nothing between runs and share nothing with each other or
 # with the user's maps: no compiled scripts and no HTTP responses on disk.
+# And no test is heard: EWGL_AUDIO=null keeps every program from opening an
+# audio device, whatever page it runs (docs/webaudio.md).
 get_property(all_tests DIRECTORY PROPERTY TESTS)
-set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off")
+set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off;EWGL_AUDIO=null")
 # But for the test of the store itself, where a response may be kept for four seconds.
 if(TEST http.cache)
-    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463")
+    set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463;EWGL_AUDIO=null")
 endif()
 
 # The Rust crate and its Slint example (bindings/rust): three.js in a Slint
@@ -564,7 +585,7 @@ endif()
 if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
     add_test(NAME slint.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-slint.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
         ${CMAKE_CURRENT_BINARY_DIR}/slint-three.png)
-    set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+    set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "EWGL_AUDIO=null")
 endif()
 
 # The Flutter binding (bindings/flutter): its example's integration test, in
@@ -573,5 +594,5 @@ endif()
 if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
     add_test(NAME flutter.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-flutter.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
         ${CMAKE_CURRENT_BINARY_DIR}/flutter-three.png)
-    set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+    set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "EWGL_AUDIO=null")
 endif()

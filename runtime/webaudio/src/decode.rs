@@ -19,6 +19,7 @@ pub fn decode(bytes: Vec<u8>, sample_rate: f64) -> Result<BufferData, String> {
     let mut format = probed.format;
     let track = format.tracks().iter().find(|track| track.codec_params.codec != CODEC_TYPE_NULL).ok_or("the file has no audio track")?;
     let track_id = track.id;
+    let frames_of_track = track.codec_params.n_frames;
     let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|error| error.to_string())?;
 
     let mut channels: Vec<Vec<f32>> = Vec::new();
@@ -51,6 +52,15 @@ pub fn decode(bytes: Vec<u8>, sample_rate: f64) -> Result<BufferData, String> {
             if index < spec.channels.count() {
                 channel.extend_from_slice(block.chan(index));
             }
+        }
+    }
+    // A decoder gives whole blocks.  The file says how many frames it
+    // holds; what comes after them is the padding of the encoder.  (For most
+    // files the library has cut it off already; not for AAC in MP4, nor for
+    // an Ogg file of one page.)
+    if let Some(frames) = frames_of_track {
+        for channel in &mut channels {
+            channel.truncate(frames as usize);
         }
     }
     if channels.is_empty() || channels[0].is_empty() || !(file_rate > 0.0) {
