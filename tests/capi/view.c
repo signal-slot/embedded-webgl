@@ -172,6 +172,28 @@ int main(int argc, char **argv)
     check(strstr(last_error, "nowhere") != NULL, "a module that cannot be found is reported");
     pthread_mutex_unlock(&mutex);
 
+    /* Canvas 2D and image files: text is drawn (Latin and Japanese), the canvas is written as a PNG
+     * file, and a worker decodes the bytes of that file.  The message has the number of inked pixels of each
+     * text as "true" when there are more than 100, and the size of the decoded image. */
+    ewgl_view_run_script(view,
+        "(async () => {\n"
+        "    const inked = (text) => {\n"
+        "        const ctx = new OffscreenCanvas(64, 64).getContext('2d');\n"
+        "        ctx.font = '48px sans-serif';\n"
+        "        ctx.fillText(text, 4, 52);\n"
+        "        return ctx.getImageData(0, 0, 64, 64).data.filter((v, i) => i % 4 === 3 && v === 255).length > 100;\n"
+        "    };\n"
+        "    const canvas = new OffscreenCanvas(5, 3);\n"
+        "    canvas.getContext('2d').fillRect(0, 0, 5, 3);\n"
+        "    const file = await canvas.convertToBlob();\n"
+        "    const source = 'onmessage = async (e) => { const b = await createImageBitmap(new Blob([e.data])); postMessage([b.width, b.height]); };';\n"
+        "    const worker = new Worker(URL.createObjectURL(new Blob([source], {type: 'text/javascript'})));\n"
+        "    worker.onmessage = (e) => { embedder.postMessage([inked('A'), inked('\\u6771'), file.type, ...e.data]); worker.terminate(); };\n"
+        "    worker.postMessage(await file.arrayBuffer());\n"
+        "})();\n",
+        "canvas2d.js");
+    expect_message(9, "[true,true,\"image/png\",5,3]");
+
     /* Destroying a view that still animates and has timers. */
     ewgl_view_run_script(view, "(function tick() { requestAnimationFrame(tick); })(); setInterval(() => {}, 1);", "busy.js");
     ewgl_view_destroy(view);
@@ -183,7 +205,7 @@ int main(int argc, char **argv)
     check(view != NULL, "a second view can be made");
     if (view) {
         ewgl_view_run_script(view, "embedder.postMessage('second');", "second.js");
-        expect_message(9, "\"second\"");
+        expect_message(10, "\"second\"");
         ewgl_view_destroy(view);
     }
 

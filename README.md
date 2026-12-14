@@ -32,6 +32,10 @@ The platform is Linux (x86-64 and 64-bit Arm) with Wayland.
     cmake -S . -B build -G Ninja
     cmake --build build
 
+The build needs Rust (`cargo`): Canvas 2D and image files of the adapter
+without Qt are a Rust library (`runtime/platform/native/graphics`), which
+CMake builds with cargo.  Cargo downloads its crates on the first build.
+
 The libraries are not part of this repository:
 
     tools/fetch-three.sh
