@@ -155,6 +155,31 @@ add_library(ewgl-qt STATIC
 target_compile_options(ewgl-qt PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
+# Sound on ALSA (runtime/platform/native/alsaaudio.h).  It needs neither
+# ALSA's headers nor its library to build: the library is loaded when a page
+# makes an AudioContext.  A library of its own because the Qt adapter uses it
+# too, where Qt Multimedia is missing or too old.
+add_library(ewgl-audio-alsa STATIC runtime/platform/native/alsaaudio.cpp)
+target_compile_options(ewgl-audio-alsa PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-audio-alsa PUBLIC ewgl PRIVATE dl)
+
+# Sound on QAudioSink of Qt Multimedia, from the version that asks a function
+# for the frames on its audio thread (runtime/platform/qt/qtaudio.h).
+# EWGL_QT_MULTIMEDIA=OFF builds the Qt adapter without it.
+option(EWGL_QT_MULTIMEDIA "Play Web Audio through Qt Multimedia in the Qt adapter" ON)
+if(EWGL_QT_MULTIMEDIA)
+    find_package(Qt6 6.11 QUIET COMPONENTS Multimedia)
+endif()
+if(EWGL_QT_MULTIMEDIA AND Qt6Multimedia_FOUND)
+    add_library(ewgl-qt-audio STATIC runtime/platform/qt/qtaudio.cpp)
+    target_compile_options(ewgl-qt-audio PRIVATE -Wall -Wextra)
+    target_link_libraries(ewgl-qt-audio PUBLIC ewgl-qt PRIVATE Qt6::Multimedia)
+    target_compile_definitions(ewgl-qt-audio INTERFACE EWGL_QT_AUDIO)
+else()
+    add_library(ewgl-qt-audio INTERFACE)
+    target_link_libraries(ewgl-qt-audio INTERFACE ewgl-audio-alsa)
+endif()
+
 # The platform interfaces without a UI toolkit: what the Slint and Flutter
 # bindings use.  The C++ standard library only.
 # EGL alone: CMake's OpenGL::EGL also links libOpenGL, which the adapter does
@@ -172,7 +197,7 @@ add_library(ewgl-native STATIC
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl PkgConfig::curl)
+target_link_libraries(ewgl-native PUBLIC ewgl ewgl-audio-alsa PRIVATE PkgConfig::egl PkgConfig::curl)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -215,7 +240,7 @@ if(Qt6Quick_FOUND)
     qt_add_resources(ewgl-quick "ewgl_quick" PREFIX "/ewgl/quick" BASE runtime/quick FILES runtime/quick/mapdriver.js)
     target_compile_options(ewgl-quick PRIVATE -Wall -Wextra)
     target_compile_definitions(ewgl-quick PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-    target_link_libraries(ewgl-quick PUBLIC ewgl-qt-gui Qt6::Quick Qt6::Positioning PRIVATE Qt6::OpenGL)
+    target_link_libraries(ewgl-quick PUBLIC ewgl-qt-gui Qt6::Quick Qt6::Positioning PRIVATE ewgl-qt-audio Qt6::OpenGL)
 endif()
 
 if(TARGET ewgl-quick)
@@ -242,7 +267,7 @@ endif()
 
 add_executable(ewgl-run examples/run/main.cpp)
 target_compile_definitions(ewgl-run PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui v8)
+target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui ewgl-qt-audio v8)
 
 # The same runner on the platform adapter without Qt.
 add_executable(ewgl-run-native examples/run-native/main.cpp)

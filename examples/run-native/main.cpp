@@ -3,7 +3,8 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
+//                        [--gl WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
+//                        [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet (the store of HTTP
@@ -16,12 +17,18 @@
 // context can be made.  __runner.screenshot(path) saves the newest frame as
 // a PNG file.
 //
+// --audio null: no AudioContext is heard.  Each plays into a sink without a
+// device, in real time.  Without the option the sound goes to ALSA.
+// --audio-capture keeps the first SECONDS of what each AudioContext plays,
+// for __runner.audioCapture().
+//
 // The process ends when a script calls __runner.quit(code), when no timer is
 // pending (unless --wait is given), or at the timeout (exit code 124).
 
 #include "host.h"
 #include "platform/allocator.h"
 #include "input.h"
+#include "platform/native/alsaaudio.h"
 #include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
@@ -189,7 +196,8 @@ int main(int argc, char **argv)
 
     std::vector<Step> steps;
     std::vector<std::string> expressions, scriptArgs;
-    std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize;
+    std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize, audioMode;
+    double audioCaptureSeconds = 0;
     int timeout = 10000;
     bool wait = false, worker = false;
     for (int i = 1; i < argc; ++i) {
@@ -203,6 +211,8 @@ int main(int argc, char **argv)
         else if (arg == "--arg" && more) scriptArgs.push_back(argv[++i]);
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
+        else if (arg == "--audio" && more) audioMode = argv[++i];
+        else if (arg == "--audio-capture" && more) audioCaptureSeconds = atof(argv[++i]);
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
         else if (arg == "-e" && more) expressions.push_back(argv[++i]);
         else if (arg.starts_with("--")) {
@@ -215,7 +225,8 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                       [--gl WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
+                        "                       [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -239,6 +250,13 @@ int main(int argc, char **argv)
         options.environment.importMapBase = fileUrl(importMapFile);
     }
     options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
+    if (!audioMode.empty() && audioMode != "null") {
+        fprintf(stderr, "ewgl-run-native: --audio takes only 'null'\n");
+        return 2;
+    }
+    options.audioOutput = audioMode != "null";
+    options.audioCaptureSeconds = audioCaptureSeconds;
+    ewgl::AlsaAudioOutput audio;
 
     // The window's requests and, through the factory, those of each worker.
     ewgl::CurlHttpClient http(loop);
@@ -262,7 +280,7 @@ int main(int argc, char **argv)
         options.environment.width = options.environment.screenWidth = width;
         options.environment.height = options.environment.screenHeight = height;
     }
-    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), &graphics}, options);
+    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), &graphics, &audio}, options);
     int uncaught = 0;
     host.onUncaught = [&](const ewgl::JsError &error) {
         ++uncaught;
@@ -300,6 +318,25 @@ int main(int argc, char **argv)
         frame.set("height", call.engine.number(image->height));
         frame.set("data", call.engine.arrayBuffer(image->pixels.data(), image->pixels.size(), [image] {}));
         return frame;
+    }));
+    // __runner.audioCapture(): what each AudioContext has played so far (--audio-capture), as a
+    // list of {sampleRate, channels, data}.  `data` is an ArrayBuffer of floats, frame after
+    // frame with the channels side by side.
+    runner.set("audioCapture", engine.function("audioCapture", [&](ewgl::CallInfo &call) {
+        const ewgl::Value list = call.engine.object();
+        double count = 0;
+        if (host.audioCapture) {
+            for (ewgl::Host::AudioCapture &capture : host.audioCapture()) {
+                auto samples = std::make_shared<std::vector<float>>(std::move(capture.samples));
+                const ewgl::Value entry = call.engine.object();
+                entry.set("sampleRate", call.engine.number(capture.sampleRate));
+                entry.set("channels", call.engine.number(capture.channels));
+                entry.set("data", call.engine.arrayBuffer(samples->data(), samples->size() * sizeof(float), [samples] {}));
+                list.set(std::to_string(int(count++)), entry);
+            }
+        }
+        list.set("length", call.engine.number(count));
+        return list;
     }));
     // __runner.input(kind, ...): input as from a user, which arrives in a later task.
     //   ('mouse', 'press' | 'release' | 'move' | 'dblclick', x, y, button, buttons, modifiers)

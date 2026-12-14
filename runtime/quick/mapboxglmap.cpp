@@ -3,6 +3,11 @@
 #include "host.h"
 #include "input.h"
 #include "platform/allocator.h"
+#ifdef EWGL_QT_AUDIO
+#include "platform/qt/qtaudio.h"
+#else
+#include "platform/native/alsaaudio.h"
+#endif
 #include "platform/qt/qtcodecache.h"
 #include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
@@ -304,7 +309,7 @@ private:
     // What lives on the map's thread, in the order it is made.
     struct Live {
         Live(MapboxGLMap *item, QOpenGLContext *scene, QOffscreenSurface *offscreen, const Setup &setup)
-            : surface(item, scene, offscreen), host(ewgl::Platform{loop, &http, &threads, &surface, &graphics}, setup.options), input(host, &sink, &overlay)
+            : surface(item, scene, offscreen), host(ewgl::Platform{loop, &http, &threads, &surface, &graphics, &audio}, setup.options), input(host, &sink, &overlay)
         {
         }
         ewgl::QtEventLoop loop;
@@ -314,6 +319,12 @@ private:
         ewgl::QtQuickSurface surface;
         ewgl::QtMapOverlay overlay;
         QObject sink;
+        // Where an AudioContext of the page plays.
+#ifdef EWGL_QT_AUDIO
+        ewgl::QtAudioOutput audio;
+#else
+        ewgl::AlsaAudioOutput audio;
+#endif
         ewgl::Host host;
         ewgl::QtInput input;
         ewgl::Value call; // __map.call

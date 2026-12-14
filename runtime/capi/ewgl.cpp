@@ -2,6 +2,7 @@
 
 #include "host.h"
 #include "input.h"
+#include "platform/native/alsaaudio.h"
 #include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
@@ -78,7 +79,7 @@ struct ewgl_view {
             : http(loop),
               threads([](ewgl::EventLoop &loop) -> std::unique_ptr<ewgl::HttpClient> { return std::make_unique<ewgl::CurlHttpClient>(loop); }),
               surface(loop, ewgl::EglScene{view.options.egl_display, view.options.egl_context}),
-              host(ewgl::Platform{loop, &http, &threads, &surface, &graphics}, view.hostOptions)
+              host(ewgl::Platform{loop, &http, &threads, &surface, &graphics, &audio}, view.hostOptions)
         {
         }
         ewgl::NativeEventLoop loop;
@@ -86,6 +87,7 @@ struct ewgl_view {
         ewgl::NativeGraphics graphics; // Canvas 2D and images, for the page and its workers
         ewgl::NativeThreadFactory threads;
         ewgl::EglSurface surface;
+        ewgl::AlsaAudioOutput audio; // where an AudioContext of the page plays
         ewgl::Host host;
         ewgl::Value deliver; // (json): dispatches the message event
         ewgl::Value load;    // (address, global name or null, done): imports a module
@@ -250,6 +252,7 @@ ewgl_view *ewgl_view_create(const ewgl_view_options *options, char **error)
 
     ewgl::HostOptions &host = view->hostOptions;
     host.kind = ewgl::HostOptions::Kind::Window;
+    host.audioOutput = !o.audio_disabled;
     host.engine.icuDataFile = text(o.icu_data_file);
     if (const char *flags = getenv("EWGL_V8_FLAGS"))
         host.engine.flags = flags;

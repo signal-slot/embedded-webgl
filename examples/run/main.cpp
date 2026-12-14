@@ -2,6 +2,7 @@
 //
 // Usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
 //                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links]
+//                 [--audio null] [--audio-capture SECONDS]
 //                 [--import-map FILE] FILE... [-e EXPRESSION]...
 //
 // --import-map names a JSON file with the page's import map, which gives
@@ -31,12 +32,23 @@
 // 77 when no OpenGL ES 3 context can be made.  __runner.screenshot(path)
 // saves the frame shown last as an image.
 //
+// --audio null: no AudioContext is heard.  Each plays into a sink without a
+// device, in real time.  Without the option the sound goes to the default
+// device of Qt Multimedia (to ALSA in a build without Qt Multimedia).
+// --audio-capture keeps the first SECONDS of what each AudioContext plays,
+// for __runner.audioCapture().
+//
 // The process ends when a script calls __runner.quit(code), when no timer is
 // pending (unless --wait is given), or at the timeout (exit code 124).  A
 // script that waits for anything other than a timer needs --wait.
 
 #include "host.h"
 #include "platform/allocator.h"
+#ifdef EWGL_QT_AUDIO
+#include "platform/qt/qtaudio.h"
+#else
+#include "platform/native/alsaaudio.h"
+#endif
 #include "platform/qt/qtcodecache.h"
 #include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
@@ -92,7 +104,8 @@ int main(int argc, char **argv)
     const std::unique_ptr<QCoreApplication> application(new QGuiApplication(argc, argv));
     QCoreApplication &app = *application;
     QStringList files, expressions, scriptArgs;
-    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile;
+    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile, audioMode;
+    double audioCaptureSeconds = 0;
     bool visible = false;
     QString icu = QStringLiteral(EWGL_DEFAULT_ICU_DATA);
     int timeout = 10000;
@@ -114,12 +127,19 @@ int main(int argc, char **argv)
         else if (args[i] == "--frame-csv" && i + 1 < args.size()) frameCsv = args[++i];
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
         else if (args[i] == "--import-map" && i + 1 < args.size()) importMapFile = args[++i];
+        else if (args[i] == "--audio" && i + 1 < args.size()) audioMode = args[++i];
+        else if (args[i] == "--audio-capture" && i + 1 < args.size()) audioCaptureSeconds = args[++i].toDouble();
         else if (args[i] == "--import" && i + 1 < args.size()) files << QLatin1Char('\x01') + args[++i];
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--audio null] [--audio-capture SECONDS]\n"
+                        "                [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+        return 2;
+    }
+    if (!audioMode.isEmpty() && audioMode != "null") {
+        fprintf(stderr, "ewgl-run: --audio takes only 'null'\n");
         return 2;
     }
 
@@ -183,9 +203,16 @@ int main(int argc, char **argv)
         }
     }
     ewgl::QtGraphics graphics;
+    options.audioOutput = audioMode != "null";
+    options.audioCaptureSeconds = audioCaptureSeconds;
+#ifdef EWGL_QT_AUDIO
+    ewgl::QtAudioOutput audio;
+#else
+    ewgl::AlsaAudioOutput audio;
+#endif
     QElapsedTimer clock;
     clock.start();
-    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), &graphics}, options);
+    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), &graphics, &audio}, options);
     FILE *frames = frameCsv.isEmpty() ? nullptr : fopen(qPrintable(frameCsv), "w");
     if (frames) {
         fprintf(frames, "start_ms,script_ms,present_ms,mark,gl_calls,gl_ms\n");
@@ -257,6 +284,25 @@ int main(int argc, char **argv)
     runner.set("env", engine.function("env", [](ewgl::CallInfo &call) {
         const QByteArray name = QByteArray::fromStdString(call.arg(0).toString());
         return qEnvironmentVariableIsSet(name.constData()) ? call.engine.string(qgetenv(name.constData()).toStdString()) : ewgl::Value();
+    }));
+    // __runner.audioCapture(): what each AudioContext has played so far (--audio-capture), as a
+    // list of {sampleRate, channels, data}.  `data` is an ArrayBuffer of floats, frame after
+    // frame with the channels side by side.
+    runner.set("audioCapture", engine.function("audioCapture", [&](ewgl::CallInfo &call) {
+        const ewgl::Value list = call.engine.object();
+        double count = 0;
+        if (host.audioCapture) {
+            for (ewgl::Host::AudioCapture &capture : host.audioCapture()) {
+                auto samples = std::make_shared<std::vector<float>>(std::move(capture.samples));
+                const ewgl::Value entry = call.engine.object();
+                entry.set("sampleRate", call.engine.number(capture.sampleRate));
+                entry.set("channels", call.engine.number(capture.channels));
+                entry.set("data", call.engine.arrayBuffer(samples->data(), samples->size() * sizeof(float), [samples] {}));
+                list.set(std::to_string(int(count++)), entry);
+            }
+        }
+        list.set("length", call.engine.number(count));
+        return list;
     }));
     // __runner.screenshot(path): the frame shown last, as an image file.  False when there is none.
     runner.set("screenshot", engine.function("screenshot", [&](ewgl::CallInfo &call) {
