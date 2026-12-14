@@ -443,7 +443,7 @@
         getCompilationInfo() {
             try {
                 const state = S(this);
-                const messages = JSON.parse(call(OP.ShaderCompilationInfo, S(state.device).id, state.id)).map((message) => make(GPUCompilationMessage, message));
+                const messages = JSON.parse(call(OP.ShaderCompilationInfo, S(state.device).id, state.id, state.code)).map((message) => make(GPUCompilationMessage, message));
                 return resolved(make(GPUCompilationInfo, {messages: Object.freeze(messages)}));
             } catch (error) {
                 return rejected(error);
@@ -808,7 +808,9 @@
             return make(GPUBindGroup, {id: call(OP.CreateBindGroup, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
         }
         createShaderModule(descriptor) {
-            return make(GPUShaderModule, {id: call(OP.CreateShaderModule, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
+            const id = call(OP.CreateShaderModule, S(this).id, json(descriptor));
+            // The code stays for getCompilationInfo(), which counts in it.
+            return make(GPUShaderModule, {id, device: this, label: descriptor?.label, code: descriptor.code});
         }
         createComputePipeline(descriptor) {
             return make(GPUComputePipeline, {id: call(OP.CreateComputePipeline, S(this).id, json(descriptor)), device: this, label: descriptor?.label});

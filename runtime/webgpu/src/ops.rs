@@ -483,9 +483,13 @@ impl Context {
         self.made(Object::ShaderModule(module))
     }
 
-    /// n: device, module.  Answers GPUCompilationInfo.messages as JSON.
+    /// n: device, module.  text: the code of the module, as it is, not JSON.
+    /// Answers GPUCompilationInfo.messages as JSON.
     fn shader_compilation_info(&mut self, a: Args) -> Outcome {
         let module = get!(self, ShaderModule, a.id(1)?)?;
+        let code = a.text;
+        // wgpu counts bytes of UTF-8; WebGPU counts units of UTF-16.
+        let units = |from: u32, to: u32| code.get(from as usize..to as usize).map_or(0, |part| part.encode_utf16().count());
         let info = adapter::block_on(module.get_compilation_info());
         let messages: Vec<_> = info
             .messages
@@ -496,11 +500,16 @@ impl Context {
                     wgpu::CompilationMessageType::Warning => "warning",
                     wgpu::CompilationMessageType::Info => "info",
                 };
-                let location = message.location.unwrap_or(wgpu::SourceLocation { line_number: 0, line_position: 0, offset: 0, length: 0 });
-                serde_json::json!({
-                    "message": message.message, "type": kind, "lineNum": location.line_number, "linePos": location.line_position,
-                    "offset": location.offset, "length": location.length,
-                })
+                // Without a place every number is 0, as the standard says.
+                let (mut line, mut position, mut offset, mut length) = (0, 0, 0, 0);
+                if let Some(at) = message.location {
+                    let line_start = at.offset.saturating_sub(at.line_position.saturating_sub(1));
+                    line = at.line_number;
+                    position = units(line_start, at.offset) + 1;
+                    offset = units(0, at.offset);
+                    length = units(at.offset, at.offset.saturating_add(at.length));
+                }
+                serde_json::json!({"message": message.message, "type": kind, "lineNum": line, "linePos": position, "offset": offset, "length": length})
             })
             .collect();
         Ok(Reply::Text(serde_json::Value::Array(messages).to_string()))
