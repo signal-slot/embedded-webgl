@@ -180,7 +180,7 @@ pub struct BufferSource {
     position: f64,
     /// Where it started.
     first_position: f64,
-    /// The seconds of the buffer played so far.
+    /// The frames of the buffer played so far.
     elapsed: f64,
     started: bool,
     entered_loop: bool,
@@ -228,7 +228,7 @@ impl BufferSource {
         let rate = if rate.is_finite() { rate } else { 0.0 };
         let length = buffer.length as f64;
         let (loop_start, loop_end) = if self.looping && self.loop_start >= 0.0 && self.loop_end > 0.0 && self.loop_start < self.loop_end {
-            (self.loop_start * buffer.sample_rate, (self.loop_end * buffer.sample_rate).min(length))
+            (whole_frames(self.loop_start * buffer.sample_rate), whole_frames(self.loop_end * buffer.sample_rate).min(length))
         } else {
             (0.0, length)
         };
@@ -236,18 +236,18 @@ impl BufferSource {
             self.entered_loop = false;
         }
         let step = rate * buffer.sample_rate / io.sample_rate;
-        let step_seconds = rate / io.sample_rate;
+        let duration = whole_frames(self.duration * buffer.sample_rate);
 
         // Where the playhead is at each frame; NaN where the source is silent.
         let mut positions = [f64::NAN; QUANTUM];
         let mut finished = false;
         for position in &mut positions[begin..end] {
-            if self.elapsed >= self.duration {
+            if self.elapsed >= duration {
                 finished = true;
                 break;
             }
             if !self.started {
-                self.position = self.offset * buffer.sample_rate;
+                self.position = whole_frames(self.offset * buffer.sample_rate);
                 if self.looping && rate >= 0.0 && self.position >= loop_end {
                     self.position = loop_end;
                 }
@@ -282,7 +282,7 @@ impl BufferSource {
                 }
             }
             self.position += step;
-            self.elapsed += step_seconds;
+            self.elapsed += step;
         }
 
         out.silent = false;
@@ -302,6 +302,20 @@ impl BufferSource {
             return true;
         }
         self.sched.stops(io.frame, io.sample_rate)
+    }
+}
+
+/// A time of the page as frames of a buffer.  A page computes such a time
+/// from a number of frames (frames / sampleRate), and the product gives the
+/// number back with a rounding error, a little below it as often as above.
+/// So a product that is a whole number but for that error is that number;
+/// else a duration of 200 frames would play 201.
+fn whole_frames(frames: f64) -> f64 {
+    let nearest = frames.round();
+    if (frames - nearest).abs() <= nearest.abs() * 4.0 * f64::EPSILON {
+        nearest
+    } else {
+        frames
     }
 }
 

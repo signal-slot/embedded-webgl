@@ -3,14 +3,17 @@
 //
 // The standard leaves the method to the implementation and asks only that
 // aliasing is kept down.  This is the method of Chromium: one period of the
-// wave is kept as several tables, each with half the partials of the one
-// before.  The oscillator reads the table whose highest partial is still
-// below half the sample rate at the frequency it plays.
+// wave is kept as several tables, each with fewer partials than the one
+// before, three tables for an octave.  The oscillator reads the first table
+// whose highest partial is not above half the sample rate at the frequency
+// it plays.  So no partial aliases, and at most a third of an octave below
+// half the sample rate is missing.
 
 use crate::fft::Fft;
 
 /// The samples of one period in a table.
 pub const TABLE_SIZE: usize = 4096;
+const TABLES_PER_OCTAVE: f64 = 3.0;
 
 pub struct Wave {
     /// tables[r] holds the partials 1 ..= partials[r].
@@ -23,9 +26,16 @@ impl Wave {
     pub fn new(real: &[f32], imag: &[f32], normalize: bool) -> Wave {
         let fft = Fft::new(TABLE_SIZE);
         let most = (real.len().min(imag.len()).saturating_sub(1)).min(TABLE_SIZE / 2 - 1).max(1);
+        // Three tables for an octave: most, most / 2^(1/3), most / 2^(2/3), most / 2, ...
         let mut partials = vec![most];
-        while *partials.last().unwrap() > 1 {
-            partials.push(partials.last().unwrap() / 2);
+        for range in 1.. {
+            let count = (most as f64 / 2f64.powf(range as f64 / TABLES_PER_OCTAVE)).floor() as usize;
+            if count < 1 {
+                break;
+            }
+            if count < *partials.last().unwrap() {
+                partials.push(count);
+            }
         }
         let mut tables = Vec::with_capacity(partials.len());
         let mut scale = 1.0;
