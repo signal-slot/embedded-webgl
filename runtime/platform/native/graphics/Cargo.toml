@@ -1,0 +1,36 @@
+# The graphics part of the platform adapter without Qt: Canvas 2D, ImageBitmap,
+# image decoding and encoding.  Built by the top-level CMakeLists.txt as a
+# static library and linked into ewgl-native; ewgl_graphics.h is its C
+# interface, and ../nativegraphics.cpp the code that uses it.
+[package]
+name = "ewgl-graphics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# Drawing.  Without its PNG support: images go through the `image` crate.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# Text: finding the fonts of the system, shaping, glyph outlines.
+rustybuzz = "0.20"
+unicode-script = "0.5"
+memmap2 = "0.9"
+# libfontconfig, loaded when the system has it, says which fonts to use.
+libloading = "0.8"
+# Without libfontconfig: the font files of the usual directories.
+fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap"] }
+# Image files.  Only the formats a page may use.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Colour profiles of images (already a dependency of `image`).
+moxcms = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = false
+
+[workspace]

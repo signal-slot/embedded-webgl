@@ -24,6 +24,7 @@
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
+#include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
 
 #include <cstdio>
@@ -94,7 +95,7 @@ uint32_t adler32(const std::vector<uint8_t> &data)
 
 // Writes premultiplied RGBA rows, top row first, as a PNG file.  The pixels
 // are stored without compression: this is for the pictures of tests, and
-// keeps the runner free of an image library.
+// must not depend on the image library that the tests check.
 bool writePng(const std::string &path, const ewgl::EglSurface::Image &image)
 {
     if (image.width <= 0 || image.height <= 0)
@@ -237,6 +238,8 @@ int main(int argc, char **argv)
     }
     options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
 
+    // Canvas 2D and images, for the window and its workers.
+    ewgl::NativeGraphics graphics;
     ewgl::NativeThreadFactory threads;
     // Declared before the host: the host uses the surface until it is destroyed.
     std::unique_ptr<ewgl::EglSurface> surface;
@@ -255,7 +258,7 @@ int main(int argc, char **argv)
         options.environment.width = options.environment.screenWidth = width;
         options.environment.height = options.environment.screenHeight = height;
     }
-    ewgl::Host host(ewgl::Platform{loop, nullptr, &threads, surface.get(), nullptr}, options);
+    ewgl::Host host(ewgl::Platform{loop, nullptr, &threads, surface.get(), &graphics}, options);
     int uncaught = 0;
     host.onUncaught = [&](const ewgl::JsError &error) {
         ++uncaught;

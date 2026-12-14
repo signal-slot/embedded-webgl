@@ -5,6 +5,7 @@
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
+#include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
 
 #include <condition_variable>
@@ -74,10 +75,11 @@ struct ewgl_view {
     struct Live {
         Live(ewgl_view &view)
             : surface(loop, ewgl::EglScene{view.options.egl_display, view.options.egl_context}),
-              host(ewgl::Platform{loop, nullptr, &threads, &surface, nullptr}, view.hostOptions)
+              host(ewgl::Platform{loop, nullptr, &threads, &surface, &graphics}, view.hostOptions)
         {
         }
         ewgl::NativeEventLoop loop;
+        ewgl::NativeGraphics graphics; // Canvas 2D and images, for the page and its workers
         ewgl::NativeThreadFactory threads;
         ewgl::EglSurface surface;
         ewgl::Host host;

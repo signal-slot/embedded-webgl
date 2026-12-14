@@ -115,14 +115,45 @@ target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 # not use and an embedded system may not have.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
+# Its graphics part (Canvas 2D, images) is a library in Rust, which cargo
+# builds into the build directory.  ewgl_graphics.h is its C interface.
+#   EWGL_RUST_TARGET   the Rust target to build for, when cross compiling
+#                      (for example aarch64-unknown-linux-gnu); empty: the host
+find_program(CARGO cargo REQUIRED)
+set(EWGL_RUST_TARGET "" CACHE STRING "Rust target of the graphics library; empty for the host")
+set(graphics_dir "${CMAKE_CURRENT_LIST_DIR}/runtime/platform/native/graphics")
+set(graphics_cargo_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo/ewgl-graphics")
+set(graphics_target)
+set(graphics_out "${graphics_cargo_dir}/release")
+if(EWGL_RUST_TARGET)
+    set(graphics_target --target ${EWGL_RUST_TARGET})
+    set(graphics_out "${graphics_cargo_dir}/${EWGL_RUST_TARGET}/release")
+endif()
+set(graphics_lib "${graphics_out}/libewgl_graphics.a")
+file(GLOB graphics_sources CONFIGURE_DEPENDS "${graphics_dir}/src/*.rs")
+# --target-dir: cargo must write nowhere else, whatever CARGO_TARGET_DIR says.
+# --locked: the versions in Cargo.lock, as they were tested.
+add_custom_command(
+    OUTPUT ${graphics_lib}
+    COMMAND ${CARGO} build --release --locked --manifest-path ${graphics_dir}/Cargo.toml --target-dir ${graphics_cargo_dir} ${graphics_target}
+    DEPENDS ${graphics_sources} ${graphics_dir}/Cargo.toml ${graphics_dir}/Cargo.lock
+    COMMENT "Building the graphics library (cargo)"
+    VERBATIM)
+add_custom_target(ewgl-graphics-build DEPENDS ${graphics_lib})
+add_library(ewgl-graphics STATIC IMPORTED)
+# The system libraries that the Rust standard library uses.
+set_target_properties(ewgl-graphics PROPERTIES IMPORTED_LOCATION ${graphics_lib} INTERFACE_LINK_LIBRARIES "pthread;dl;m")
+add_dependencies(ewgl-graphics ewgl-graphics-build)
+
 add_library(ewgl-native STATIC
     runtime/platform/native/eglsurface.cpp
     runtime/platform/native/environment.cpp
     runtime/platform/native/eventloop.cpp
+    runtime/platform/native/nativegraphics.cpp
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl)
+target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl ewgl-graphics)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -276,6 +307,9 @@ foreach(test ${canvas_tests})
     set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     add_test(NAME canvas.${name} COMMAND ewgl-run --wait --timeout 60000 ${files})
     add_test(NAME canvas.worker.${name} COMMAND ewgl-run --worker --wait --timeout 60000 ${files})
+    # The same on the platform adapter without Qt (tiny-skia instead of QPainter).
+    add_test(NAME native.canvas.${name} COMMAND ewgl-run-native --wait --timeout 60000 ${files})
+    add_test(NAME native.canvas.worker.${name} COMMAND ewgl-run-native --worker --wait --timeout 60000 ${files})
 endforeach()
 # Tests of WebGL on a real OpenGL ES context.  They need a display; without one ewgl-run exits with 77.
 file(GLOB webgl_tests CONFIGURE_DEPENDS tests/runtime/webgl/*.js)
@@ -284,14 +318,10 @@ foreach(test ${webgl_tests})
     add_test(NAME webgl.${name} COMMAND ewgl-run --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
-    # The same on the platform adapter without Qt, on its EGL surface.  It has
-    # no images and no Canvas 2D yet, which these three use (textures from
-    # images, toDataURL, a 2D canvas as a source).
-    if(NOT name MATCHES "^(context|methods|unpack-buffer)$")
-        add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
-            ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
-        set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
-    endif()
+    # The same on the platform adapter without Qt, on its EGL surface.
+    add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+    set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 # Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
@@ -358,12 +388,15 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # What three.js draws through WebGL extensions (multi-draw, compressed textures), read back and checked.
     add_test(NAME three.extensions COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-extensions.png ${three}/extensions.js)
-    # Without Qt.  The addons test waits for images there (a PNG in a glTF file).
+    # Without Qt.
     add_test(NAME native.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
     add_test(NAME native.three.extensions COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-extensions.png ${three}/extensions.js)
-    set_tests_properties(three.scene three.addons three.extensions native.three.scene native.three.extensions PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME native.three.addons COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-addons.png --import =${three}/addons.mjs)
+    set_tests_properties(three.scene three.addons three.extensions native.three.scene native.three.addons native.three.extensions
+        PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).
@@ -417,8 +450,7 @@ endif()
 # The Rust crate and its Slint example (bindings/rust): three.js in a Slint
 # window, with input.  It opens a window, so it runs only when ctest runs
 # inside tools/run-headless.sh, and is skipped otherwise.
-find_program(CARGO cargo)
-if(CARGO AND TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
+if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
     add_test(NAME slint.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-slint.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
         ${CMAKE_CURRENT_BINARY_DIR}/slint-three.png)
     set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
