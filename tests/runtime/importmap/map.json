@@ -1,0 +1,15 @@
+{
+    "imports": {
+        "shapes": "./pkg/shapes.js",
+        "shapes/": "./pkg/lib/",
+        "./pkg/moved.js": "./pkg/shapes.js",
+        "blocked": null,
+        "no-slash/": "./pkg/lib",
+        "tool": "./pkg/tool.js"
+    },
+    "scopes": {
+        "./scoped/": {
+            "tool": "./scoped/tool.js"
+        }
+    }
+}

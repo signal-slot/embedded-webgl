@@ -1,7 +1,12 @@
 // mbgl-run: evaluates JavaScript files in the runtime and runs its event loop.
 //
 // Usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links] FILE... [-e EXPRESSION]...
+//                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links]
+//                 [--import-map FILE] FILE... [-e EXPRESSION]...
+//
+// --import-map names a JSON file with the page's import map, which gives
+// addresses to bare module names ("three"); relative addresses in it are
+// relative to that file.
 //
 // --import NAME=MODULE, among the files and in their order, loads an ES
 // module (a file or an address) with all it imports, runs it, and makes its
@@ -87,7 +92,7 @@ int main(int argc, char **argv)
     const std::unique_ptr<QCoreApplication> application(new QGuiApplication(argc, argv));
     QCoreApplication &app = *application;
     QStringList files, expressions, scriptArgs;
-    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv;
+    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile;
     bool visible = false;
     QString icu = QStringLiteral(MBRT_DEFAULT_ICU_DATA);
     int timeout = 10000;
@@ -108,12 +113,13 @@ int main(int argc, char **argv)
         else if (args[i] == "--profile" && i + 1 < args.size()) profileDirectory = args[++i];
         else if (args[i] == "--frame-csv" && i + 1 < args.size()) frameCsv = args[++i];
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
+        else if (args[i] == "--import-map" && i + 1 < args.size()) importMapFile = args[++i];
         else if (args[i] == "--import" && i + 1 < args.size()) files << QLatin1Char('\x01') + args[++i];
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: mbgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -129,6 +135,15 @@ int main(int argc, char **argv)
         options.environment.url = pageUrl.toStdString();
     // The files are named as they were given: import() in one of them is relative to it.
     options.environment.scriptBase = QUrl::fromLocalFile(QDir::currentPath() + QLatin1Char('/')).toString().toStdString();
+    if (!importMapFile.isEmpty()) {
+        QFile file(importMapFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            fprintf(stderr, "mbgl-run: cannot read the import map %s: %s\n", qPrintable(importMapFile), qPrintable(file.errorString()));
+            return 2;
+        }
+        options.environment.importMap = file.readAll().toStdString();
+        options.environment.importMapBase = QUrl::fromLocalFile(QFileInfo(importMapFile).absoluteFilePath()).toString().toStdString();
+    }
     options.kind = worker ? mbrt::HostOptions::Kind::Worker : mbrt::HostOptions::Kind::Window;
     options.profileDirectory = profileDirectory.toStdString();
     options.measureWebGL = !frameCsv.isEmpty();

@@ -39,6 +39,13 @@ struct Environment {
     // directory, with the slash at its end.  import() in such a script finds
     // modules relative to the script.  Empty: relative to `url`.
     std::string scriptBase;
+    // The import map of the page, as JSON: what a page has in
+    // <script type="importmap"> (https://html.spec.whatwg.org/#import-maps).
+    // It gives addresses to module specifiers that are bare names, such as
+    // "three".  Relative addresses in it are relative to `importMapBase`, an
+    // address; when that is empty, to `scriptBase`, or else to `url`.
+    // Workers have no import map, as in a browser.
+    std::string importMap, importMapBase;
     // For a worker: the name and the script URL it was created with.  `url`
     // stays the address of the page that owns the worker.
     std::string workerName, workerScriptUrl;

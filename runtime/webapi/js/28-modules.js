@@ -1,4 +1,5 @@
-// ES modules: import and export statements, import(), import.meta.url.
+// ES modules: import and export statements, import(), import.meta.url, and
+// the import map.
 //
 // The engine compiles, links and runs modules; this finds and reads them.
 // A module is known by its address.  Before a module runs, everything it
@@ -16,6 +17,88 @@
     const fetch = globalThis.fetch;
     const base = () => internal.location?.href ?? (env.workerScriptUrl || env.url);
     const remote = (address) => /^(https?|blob|data):/i.test(address);
+
+    // The import map (https://html.spec.whatwg.org/#import-maps), which the
+    // embedder gives in place of <script type="importmap">.  A mistake in it
+    // is reported once, here, and the entry is left out, as in a browser.
+    const specialSchemes = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:'];
+    const descending = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+    // "Resolve a URL-like module specifier": only "/", "./", "../" are relative.
+    const urlLike = (specifier, baseHref) =>
+        (/^\.{0,2}\//.test(specifier) ? internal.parseURL(specifier, baseHref) : internal.parseURL(specifier));
+    const importMap = (() => {
+        const empty = {imports: [], scopes: []};
+        if (!env.importMap) return empty;
+        const mapBase = env.importMapBase || env.scriptBase || env.url;
+        const warn = (message) => console.warn(`Import map: ${message}`);
+        let parsed;
+        try { parsed = JSON.parse(env.importMap); } catch (error) { warn(`not JSON: ${error.message}`); return empty; }
+        const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+        if (!isMap(parsed)) { warn('the top-level value must be an object'); return empty; }
+        // [specifier key, address or null], most specific key first.
+        const normalize = (object, what) => {
+            if (!isMap(object)) { warn(`${what} must be an object`); return []; }
+            const entries = [];
+            for (const [key, value] of Object.entries(object)) {
+                if (key === '') { warn(`an empty specifier key in ${what}`); continue; }
+                const keyUrl = urlLike(key, mapBase);
+                let address = typeof value === 'string' ? urlLike(value, mapBase) : null;
+                if (!address) warn(`the address of "${key}" in ${what} is not valid`);
+                else if (key.endsWith('/') && !address.href.endsWith('/')) {
+                    warn(`the address of "${key}" in ${what} must end with "/"`);
+                    address = null;
+                }
+                entries.push([keyUrl ? keyUrl.href : key, address]);
+            }
+            return entries.sort((a, b) => descending(a[0], b[0]));
+        };
+        const map = {imports: 'imports' in parsed ? normalize(parsed.imports, '"imports"') : [], scopes: []};
+        if ('scopes' in parsed) {
+            if (!isMap(parsed.scopes)) warn('"scopes" must be an object');
+            else for (const [prefix, imports] of Object.entries(parsed.scopes)) {
+                const prefixUrl = internal.parseURL(prefix, mapBase);
+                if (!prefixUrl) { warn(`the scope "${prefix}" is not an address`); continue; }
+                map.scopes.push([prefixUrl.href, normalize(imports, `the scope "${prefix}"`)]);
+            }
+            map.scopes.sort((a, b) => descending(a[0], b[0]));
+        }
+        return map;
+    })();
+    // "Resolve an imports match": the address for `normalized`, or null when no key matches.
+    const importsMatch = (normalized, asUrl, entries) => {
+        for (const [key, address] of entries) {
+            const whole = key === normalized;
+            if (!whole && !(key.endsWith('/') && normalized.startsWith(key) && (!asUrl || specialSchemes.includes(asUrl.protocol))))
+                continue;
+            if (!address) throw new TypeError(`the import map has no valid address for "${key}"`);
+            if (whole) return address;
+            const url = internal.parseURL(normalized.slice(key.length), address.href);
+            if (!url) throw new TypeError(`"${normalized.slice(key.length)}" is not valid below ${address.href}`);
+            if (!url.href.startsWith(address.href)) throw new TypeError(`it leaves ${address.href}, the address of "${key}"`);
+            return url;
+        }
+        return null;
+    };
+    // "Resolve a module specifier" as the module at `baseHref` means it.  Throws a TypeError.
+    const resolve = (specifier, baseHref) => {
+        const asUrl = urlLike(specifier, baseHref);
+        const normalized = asUrl ? asUrl.href : specifier;
+        try {
+            for (const [prefix, entries] of importMap.scopes) {
+                if (prefix === baseHref || (prefix.endsWith('/') && baseHref.startsWith(prefix))) {
+                    const match = importsMatch(normalized, asUrl, entries);
+                    if (match) return match;
+                }
+            }
+            const match = importsMatch(normalized, asUrl, importMap.imports);
+            if (match) return match;
+        } catch (error) {
+            throw new TypeError(`Failed to resolve module specifier "${specifier}" in ${baseHref}: ${error.message}.`);
+        }
+        if (asUrl) return asUrl;
+        throw new TypeError(`Failed to resolve module specifier "${specifier}" in ${baseHref}: `
+            + 'it is not an address, and no import map gives it one (relative references must start with "/", "./" or "../").');
+    };
 
     const read = async (url, mayReadFiles) => {
         if (url.protocol === 'file:') {
@@ -36,10 +119,7 @@
                 const specifiers = internal.moduleCompile(text, url.href);
                 const imports = [];
                 for (const specifier of specifiers ? specifiers.split('\n') : []) {
-                    if (!/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(specifier))
-                        throw new TypeError(`Failed to resolve module specifier "${specifier}" in ${url.href}: relative references must start with "/", "./" or "../".`);
-                    const target = internal.parseURL(specifier, url.href);
-                    if (!target) throw new TypeError(`Failed to resolve module specifier "${specifier}" in ${url.href}.`);
+                    const target = resolve(specifier, url.href);
                     internal.moduleResolve(url.href, specifier, target.href);
                     imports.push(target);
                 }
@@ -78,7 +158,8 @@
         const path = typeof referrer === 'string' && !internal.parseURL(referrer) && (referrer.startsWith('/') || env.scriptBase)
             ? internal.parseURL(encodeURI(referrer), env.scriptBase || 'file:///') : null;
         const from = typeof referrer !== 'string' ? base() : path ? path.href : internal.parseURL(referrer) ? referrer : base();
-        const url = internal.parseURL(String(specifier), from);
+        // The embedder names a module by its address, relative or not; a script goes by the rules of `import`.
+        const url = trusted ? internal.parseURL(String(specifier), from) : resolve(String(specifier), from);
         if (!url) throw new TypeError(`Failed to resolve module specifier "${specifier}".`);
         // A referrer that is no address is a script the embedder gave the runtime by name.
         return run(url, trusted || typeof referrer !== 'string' || !remote(referrer));

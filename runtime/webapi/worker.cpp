@@ -105,6 +105,9 @@ void installWorkers(Host &host)
         options.kind = HostOptions::Kind::Worker;
         options.environment.workerName = call.arg(0).toString();
         options.environment.workerScriptUrl = call.arg(1).toString();
+        // The import map belongs to the window (host.h).
+        options.environment.importMap.clear();
+        options.environment.importMapBase.clear();
 
         EventLoop *parentLoop = &parent.loop();
         const std::shared_ptr<bool> alive = workers->alive;

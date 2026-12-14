@@ -39,7 +39,8 @@ std::string toJson(const Environment &e)
         + ",hardwareConcurrency:" + number(e.hardwareConcurrency) + ",width:" + number(e.width) + ",height:" + number(e.height)
         + ",devicePixelRatio:" + number(e.devicePixelRatio) + ",screenWidth:" + number(e.screenWidth) + ",screenHeight:"
         + number(e.screenHeight) + ",frameInterval:" + number(e.frameInterval) + ",workerName:" + quote(e.workerName)
-        + ",workerScriptUrl:" + quote(e.workerScriptUrl) + ",scriptBase:" + quote(e.scriptBase) + "})";
+        + ",workerScriptUrl:" + quote(e.workerScriptUrl) + ",scriptBase:" + quote(e.scriptBase)
+        + ",importMap:" + quote(e.importMap) + ",importMapBase:" + quote(e.importMapBase) + "})";
 }
 
 // The leading number of a script's name says where it belongs:

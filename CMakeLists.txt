@@ -179,7 +179,12 @@ foreach(test ${runtime_tests})
     if(NOT EXISTS ${data})
         set(data)
     endif()
-    add_test(NAME runtime.${name} COMMAND mbgl-run --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
+    # tests/runtime/<name>/map.json, when present, is the import map of the test's page.
+    set(import_map)
+    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/${name}/map.json)
+        set(import_map --import-map ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/${name}/map.json)
+    endif()
+    add_test(NAME runtime.${name} COMMAND mbgl-run --wait ${import_map} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
 endforeach()
 # Tests of the global scope of a worker.
 file(GLOB worker_tests CONFIGURE_DEPENDS tests/runtime/worker/*.js)
