@@ -2508,6 +2508,9 @@ struct Upload {
     const void *pixels = nullptr;
     std::vector<uint8_t> converted;
     bool ok = false;
+    // Not zero: the padded size of a row, for an image in the pixel unpack
+    // buffer that ends where the buffer ends.  See uploadInParts().
+    size_t tailStride = 0;
 };
 
 Upload arrayUpload(Context *c, const Info &a, const char *function, int dataIndex, int width, int height, int depth,
@@ -2544,6 +2547,11 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
         }
         out.pixels = reinterpret_cast<const void *>(uintptr_t(offset));
         out.ok = true;
+        // The last row needs no padding, but with padding it would not fit.
+        const size_t alignment = size_t(c->unpackAlignment);
+        const size_t stride = (size_t(width) * size_t(pixelBytes) + alignment - 1) / alignment * alignment;
+        if (*needed && stride * size_t(height) * size_t(depth) > buffer->size - offset)
+            out.tailStride = stride;
         return out;
     }
     if (a[dataIndex]->IsNumber()) {
@@ -2613,6 +2621,39 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
     return out;
 }
 
+// An image in the pixel unpack buffer may end exactly where the buffer ends:
+// its last row needs no padding.  Some drivers (NVIDIA) count the padding of
+// the last row all the same and refuse the upload.  So such an image goes in
+// up to three parts, and none of them needs bytes after the buffer:
+//   the images before the last one, the rows of the last image before its
+//   last row, and the last row with an alignment of 1.
+// part(y, z, height, depth, pixels) uploads rows y.. of images z.. .
+template <typename Part>
+void uploadInParts(Context *c, const Upload &upload, int height, int depth, Part part)
+{
+    const size_t offset = size_t(reinterpret_cast<uintptr_t>(upload.pixels));
+    const auto at = [&](size_t rows) { return reinterpret_cast<const void *>(uintptr_t(offset + rows * upload.tailStride)); };
+    if (depth > 1)
+        part(0, 0, height, depth - 1, at(0));
+    const size_t before = size_t(height) * size_t(depth - 1);
+    if (height > 1)
+        part(0, depth - 1, height - 1, 1, at(before));
+    c->gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    part(height - 1, depth - 1, 1, 1, at(before + size_t(height - 1)));
+    c->gl.PixelStorei(GL_UNPACK_ALIGNMENT, c->unpackAlignment);
+}
+
+// Makes the storage of a texture image that uploadInParts() then fills.
+// Without a pixel unpack buffer a null pointer means "no pixels"; with one it
+// would be offset 0.
+template <typename Allocate>
+void allocateWithoutPixels(Context *c, Allocate allocate)
+{
+    c->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    allocate();
+    c->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, c->pixelUnpackBuffer->name);
+}
+
 // texImage2D(target, level, internalformat, width, height, border, format, type, view[, srcOffset])
 // texImage2D(target, level, internalformat, width, height, border, format, type, offset)   with a pixel unpack buffer bound
 // The other functions of this group have the same two forms.
@@ -2624,8 +2665,15 @@ METHOD(texImage2D)
     if (!usableFormat(c, U(a, 2), "texImage2D"))
         return;
     const Upload upload = arrayUpload(c, a, "texImage2D", 8, I(a, 3), I(a, 4), 1, U(a, 6), U(a, 7), true, true);
-    if (upload.ok)
-        c->gl.TexImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
+    if (!upload.ok)
+        return;
+    if (upload.tailStride) {
+        allocateWithoutPixels(c, [&] { c->gl.TexImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), nullptr); });
+        return uploadInParts(c, upload, I(a, 4), 1, [&](int y, int, int height, int, const void *pixels) {
+            c->gl.TexSubImage2D(U(a, 0), I(a, 1), 0, y, I(a, 3), height, U(a, 6), U(a, 7), pixels);
+        });
+    }
+    c->gl.TexImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
 }
 
 // texSubImage2D(target, level, x, y, width, height, format, type, view[, srcOffset])
@@ -2635,8 +2683,14 @@ METHOD(texSubImage2D)
     if (a.Length() < 9)
         return throwTypeError(a, "texSubImage2D: this overload is handled by the runtime's script");
     const Upload upload = arrayUpload(c, a, "texSubImage2D", 8, I(a, 4), I(a, 5), 1, U(a, 6), U(a, 7), false, true);
-    if (upload.ok)
-        c->gl.TexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
+    if (!upload.ok)
+        return;
+    if (upload.tailStride) {
+        return uploadInParts(c, upload, I(a, 5), 1, [&](int y, int, int height, int, const void *pixels) {
+            c->gl.TexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3) + y, I(a, 4), height, U(a, 6), U(a, 7), pixels);
+        });
+    }
+    c->gl.TexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
 }
 
 // texImage3D(target, level, internalformat, width, height, depth, border, format, type, view[, srcOffset])
@@ -2646,8 +2700,15 @@ METHOD(texImage3D)
     if (!usableFormat(c, U(a, 2), "texImage3D"))
         return;
     const Upload upload = arrayUpload(c, a, "texImage3D", 9, I(a, 3), I(a, 4), I(a, 5), U(a, 7), U(a, 8), true, false);
-    if (upload.ok)
-        c->gl.TexImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), U(a, 7), U(a, 8), upload.pixels);
+    if (!upload.ok)
+        return;
+    if (upload.tailStride) {
+        allocateWithoutPixels(c, [&] { c->gl.TexImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), U(a, 7), U(a, 8), nullptr); });
+        return uploadInParts(c, upload, I(a, 4), I(a, 5), [&](int y, int z, int height, int depth, const void *pixels) {
+            c->gl.TexSubImage3D(U(a, 0), I(a, 1), 0, y, z, I(a, 3), height, depth, U(a, 7), U(a, 8), pixels);
+        });
+    }
+    c->gl.TexImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), U(a, 7), U(a, 8), upload.pixels);
 }
 
 // texSubImage3D(target, level, x, y, z, width, height, depth, format, type, view[, srcOffset])
@@ -2655,8 +2716,14 @@ METHOD(texSubImage3D)
 {
     SELF;
     const Upload upload = arrayUpload(c, a, "texSubImage3D", 10, I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9), false, false);
-    if (upload.ok)
-        c->gl.TexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9), upload.pixels);
+    if (!upload.ok)
+        return;
+    if (upload.tailStride) {
+        return uploadInParts(c, upload, I(a, 6), I(a, 7), [&](int y, int z, int height, int depth, const void *pixels) {
+            c->gl.TexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3) + y, I(a, 4) + z, I(a, 5), height, depth, U(a, 8), U(a, 9), pixels);
+        });
+    }
+    c->gl.TexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9), upload.pixels);
 }
 
 // The data of a compressed upload, after the checks that keep the driver
