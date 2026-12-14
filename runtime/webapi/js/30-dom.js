@@ -458,6 +458,36 @@
         }
     };
 
+    // Event handlers (https://html.spec.whatwg.org/#event-handlers): the
+    // property element.onclick, and the attribute onclick="..." whose text is
+    // compiled when the event first comes.  Elements, the document and the window have these.
+    const handlerTypes = new Set(['abort', 'animationend', 'animationiteration', 'animationstart', 'auxclick', 'beforeinput', 'blur', 'cancel', 'change',
+        'click', 'close', 'contextmenu', 'copy', 'cut', 'dblclick', 'drag', 'dragend', 'dragenter', 'dragleave', 'dragover', 'dragstart', 'drop',
+        'error', 'focus', 'focusin', 'focusout', 'fullscreenchange', 'fullscreenerror', 'gotpointercapture', 'input', 'invalid', 'keydown', 'keypress',
+        'keyup', 'load', 'lostpointercapture', 'mousedown', 'mouseenter', 'mouseleave', 'mousemove', 'mouseout', 'mouseover', 'mouseup', 'paste',
+        'pointercancel', 'pointerdown', 'pointerenter', 'pointerleave', 'pointermove', 'pointerout', 'pointerover', 'pointerup', 'reset', 'resize',
+        'scroll', 'scrollend', 'select', 'submit', 'toggle', 'touchcancel', 'touchend', 'touchmove', 'touchstart', 'transitioncancel',
+        'transitionend', 'transitionrun', 'transitionstart', 'webglcontextcreationerror', 'webglcontextlost', 'webglcontextrestored', 'wheel']);
+    // On <body> these, and the handlers only a window has, are the window's.
+    const windowHandlerTypes = new Set(['blur', 'error', 'focus', 'load', 'resize', 'scroll', 'afterprint', 'beforeprint', 'beforeunload', 'hashchange',
+        'languagechange', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'storage',
+        'unhandledrejection', 'unload']);
+    for (const type of windowHandlerTypes) handlerTypes.add(type);
+    internal.windowHandlerTypes = windowHandlerTypes;
+    internal.elementHandlerTypes = handlerTypes;
+    const handlerAttributeChanged = (element, type) => {
+        const text = element.getAttribute(`on${type}`);
+        const target = element.localName === 'body' && windowHandlerTypes.has(type) && element.ownerDocument === internal.document ? globalThis : element;
+        if (text === null) { target[`on${type}`] = null; return; }
+        let compiled = null;
+        target[`on${type}`] = function (event) {
+            // The names of the element and of the document are in scope, as the standard says.
+            compiled ??= new Function('document', 'element', `with (document) { with (element) { return function on${type}(event) {\n${text}\n}; } }`)(
+                element.ownerDocument, element);
+            return compiled.call(this, event);
+        };
+    };
+
     const attributeHooks = new Map(); // 'local name attribute name' -> function (element)
     internal.onAttribute = (localName, name, hook) => { attributeHooks.set(`${localName} ${name}`, hook); };
 
@@ -488,6 +518,7 @@
         #attributeName(name) { return this instanceof HTMLElement ? String(name).toLowerCase() : String(name); }
         // What a part of the runtime does when an attribute it gives meaning to changes: the src of an <img>.
         #attributeChanged(name) {
+            if (name.startsWith('on') && handlerTypes.has(name.slice(2))) handlerAttributeChanged(this, name.slice(2));
             const hook = attributeHooks.get(`${this.#localName} ${name}`);
             if (hook && this instanceof HTMLElement) hook(this);
         }
@@ -616,10 +647,17 @@
     class HTMLVideoElement extends HTMLElement {}
     class HTMLCanvasElement extends HTMLElement {
         #width = 300; #height = 150; #context = null;
+        // The size is the width and height attributes, as in a browser: <canvas width="64"> in a document has it too.
         get width() { return this.#width; }
-        set width(v) { this.#width = Math.max(0, Math.trunc(Number(v)) || 0); this.#resized(); }
+        set width(v) { this.setAttribute('width', String(Math.max(0, Math.trunc(Number(v)) || 0))); }
         get height() { return this.#height; }
-        set height(v) { this.#height = Math.max(0, Math.trunc(Number(v)) || 0); this.#resized(); }
+        set height(v) { this.setAttribute('height', String(Math.max(0, Math.trunc(Number(v)) || 0))); }
+        static {
+            // "Rules for parsing non-negative integers"; without a valid attribute the size is 300 x 150.
+            const sizeOf = (canvas, name, missing) => { const value = /^[\t\n\f\r ]*\+?(\d+)/.exec(canvas.getAttribute(name) ?? ''); return value ? Number(value[1]) : missing; };
+            internal.onAttribute('canvas', 'width', (canvas) => { canvas.#width = sizeOf(canvas, 'width', 300); canvas.#resized(); });
+            internal.onAttribute('canvas', 'height', (canvas) => { canvas.#height = sizeOf(canvas, 'height', 150); canvas.#resized(); });
+        }
         #resized() {
             if (this.#context?.type === '2d') internal.canvas2d.resized(this.#context.value, this.#width, this.#height);
             else internal.canvasResized?.(this, this.#context);
@@ -805,6 +843,10 @@
     internal.handlerAttribute(Document.prototype, 'fullscreenchange');
     internal.handlerAttribute(Document.prototype, 'visibilitychange');
     internal.handlerAttribute(Document.prototype, 'readystatechange');
+    for (const type of handlerTypes) {
+        if (windowHandlerTypes.has(type) && !['blur', 'error', 'focus', 'load', 'resize', 'scroll'].includes(type)) continue; // only the window has these
+        for (const prototype of [Element.prototype, Document.prototype]) internal.handlerAttribute(prototype, type);
+    }
 
     class DocumentFragment extends Node {
         get nodeType() { return 11; }

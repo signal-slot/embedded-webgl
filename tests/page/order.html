@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>The order of scripts</title>
+<script>
+    // What ran, in the order it ran.  tests/page/order.js checks it after the load event.
+    window.log = [];
+    document.addEventListener('readystatechange', () => log.push(`readystatechange ${document.readyState}`));
+    document.addEventListener('DOMContentLoaded', () => log.push('DOMContentLoaded'));
+    addEventListener('load', () => log.push('load'));
+    log.push('inline 1');
+</script>
+<script defer src="files/log.js?deferred%201"></script>
+<script type="module" src="files/module.js?external"></script>
+<script src="files/log.js?blocking%201"></script>
+<script>log.push('inline 2');</script>
+<script type="module">
+    import {name} from './files/module.js?imported';
+    log.push(`module inline, with ${name}`);
+</script>
+<script defer src="files/log.js?deferred%202"></script>
+<script async src="files/log.js?async"></script>
+<script defer>log.push('inline 3: defer means nothing without src');</script>
+</head>
+<body>
+<script src="files/log.js?blocking%202"></script>
+<script>log.push('inline 4');</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<title>The import map of a document</title>
+<script>window.seen = {errors: []}; addEventListener('error', (event) => { seen.errors.push(event.message); event.preventDefault(); });</script>
+<script type="importmap">
+{
+    "imports": {
+        "shapes": "./files/shapes.js",
+        "lib/": "./files/lib/",
+        "./files/moved.js": "./files/shapes.js"
+    },
+    "scopes": {
+        "./files/lib/": {"shapes": "./files/lib/shapes.js"}
+    }
+}
+</script>
+<script type="module">
+    import {name} from 'shapes';
+    import {which} from 'lib/user.js';
+    import * as moved from './files/moved.js';
+    import * as direct from './files/shapes.js';
+    seen.static = {name, which, sameModule: moved === direct, meta: import.meta.url === document.baseURI};
+</script>
+<script>
+    // import() in a classic script of the document goes by the same map.
+    seen.dynamic = import('shapes').then((module) => module.name);
+</script>
+<!-- A second map adds to the first.  What the first defines stays as it is. -->
+<script type="importmap">
+{"imports": {"shapes": "./files/lib/shapes.js", "second": "./files/lib/shapes.js"}}
+</script>
+<script type="module">
+    seen.second = {shapes: (await import('shapes')).name, second: (await import('second')).name};
+</script>
+<!-- A map that is no JSON is an error of the window, and the page goes on. -->
+<script type="importmap">{"imports": </script>
+<script type="module">
+    seen.unknown = await import('no-such-package').then(() => 'resolved', (error) => error.name);
+</script>
+</head>
+<body></body>
+</html>

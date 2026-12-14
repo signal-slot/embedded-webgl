@@ -266,8 +266,6 @@
     internal.nodeInserted = prepareTree;
     // A script that is in the document gets its src.
     internal.onAttribute('script', 'src', (element) => { if (!internal.scriptState(element).parserInserted) prepare(element, false); });
-    internal.handlerAttribute(HTMLScriptElement.prototype, 'load');
-    internal.handlerAttribute(HTMLScriptElement.prototype, 'error');
 
     // ---------------------------------------------------------------- page
     const setReadyState = (value) => {

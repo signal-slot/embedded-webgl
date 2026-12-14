@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+<head>
+<title>Event handler attributes</title>
+<script>window.seen = {calls: []};</script>
+</head>
+<body onload="seen.calls.push(`body onload: this is the window ${this === window}, ${event.type}`)" onclick="seen.calls.push('body onclick')">
+<button id="button" name="go" onclick="seen.calls.push(`click ${this.id} ${event.type} ${name} ${readyState}`)">Go</button>
+<a id="cancels" href="#" onclick="return false">no default</a>
+<a id="keeps" href="#" onclick="return true">default</a>
+<span id="broken" onclick="this is not JavaScript">compiled when the event comes</span>
+</body>
+</html>

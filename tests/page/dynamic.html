@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head>
+<title>Scripts that a script adds</title>
+<script>
+    // tests/page/dynamic.js checks what is noted here, and adds scripts after the load.
+    window.log = [];
+    window.add = (attributes, text) => {
+        const script = document.createElement('script');
+        for (const [name, value] of Object.entries(attributes)) {
+            if (name === 'async') script.async = value; else script.setAttribute(name, value);
+        }
+        if (text !== undefined) script.textContent = text;
+        script.onload = () => log.push(`load ${script.id}`);
+        script.onerror = () => log.push(`error ${script.id}`);
+        document.head.appendChild(script);
+        return script;
+    };
+    // An inline script runs while it is inserted.
+    add({id: 'inline'}, "log.push('inline ran, currentScript ' + document.currentScript.id)");
+    log.push('after the insertion of inline');
+    // With src it is async: the parser does not wait for it, the load event does.
+    add({id: 'external', src: 'files/log.js?external'});
+    log.push('after the insertion of external');
+    // async = false: these two run in the order of their insertion.
+    add({id: 'ordered-1', src: 'files/log.js?ordered%201', async: false});
+    add({id: 'ordered-2', src: 'files/log.js?ordered%202', async: false});
+    add({id: 'module', type: 'module'}, "import {name} from './files/shapes.js'; log.push('module ' + name);");
+    addEventListener('load', () => log.push('load'));
+</script>
+</head>
+<body></body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- a comment before the root -->
+<html lang="ja" data-app='one "two"'>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>  Parsing &amp;
+   a   document </title>
+<link rel="stylesheet" href="files/no-such-style.css">
+<link rel="modulepreload" href="files/shapes.js">
+<style>
+    /* Raw text: <b> is no element here, and &amp; no reference. */
+    body > p { color: red; }
+</style>
+<script type="text/plain" id="raw">if (a < b && c > d) { "</p>" } <!-- not a comment --> &amp;</script>
+</head>
+<body class="help" hidden>
+<!-- a comment in the body -->
+<h1 id="entities">&lt;tag&gt; &amp; &quot;quote&quot; &apos; caf&eacute; &#x1F600; &#65; &copy 2024 &notit; &unknown; AT&T &euro;&#128;</h1>
+<p id="attributes" title="a &amp; b &lt; c" data-href="?a=1&copy=2&amp;b=3" DATA-Upper=Yes hidden data-empty="" data-single='it"s'>text</p>
+<p id="one">first
+<p id="two">second <b>bold <i>both</i></b>
+<div id="after-p">a div closes the paragraph</div>
+<ul id="list"><li>one<li>two<ul><li>inner</ul><li>three</ul>
+<dl id="terms"><dt>term<dd>description<dt>term 2<dd>description 2</dl>
+<p id="void">line<br>break<img id="image" alt="no source"><input id="field" value="v" disabled><hr><wbr>end</p>
+<table id="table"><caption>Caption</caption><tr><td>a<td>b<tr><th>c</th><td>d</td></tr></table>
+<select id="choice"><option value="1">one<option value="2" selected>two</select>
+<textarea id="area">
+ <b>not bold</b> &lt;</textarea>
+<svg id="drawing" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><g id="group"><path d="M0 0L10 10"/><circle cx="5" cy="5" r="2"/></g><foreignObject><p id="in-svg">html again</p></foreignObject></svg>
+<div id="self-closing"/><span id="inside-self-closing">a div cannot close itself</span></div>
+<button id="button" type="button" aria-label="Go">Go</button>
+<canvas id="canvas" width="64" height="32" tabindex="0"></canvas>
+<pre id="pre">
+first line
+second</pre>
+<p id="last">the end</p>
+</body>
+</html>
+<!-- a comment after the root -->

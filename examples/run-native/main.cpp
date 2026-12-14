@@ -3,7 +3,7 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
+//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet (the store of HTTP
@@ -175,7 +175,7 @@ void parseTouches(const std::string &text, ewgl::input::Touch &out)
 }
 
 struct Step {
-    enum class Kind { File, Import, Expression };
+    enum class Kind { File, Import, Page, Expression };
     Kind kind;
     std::string text;
 };
@@ -204,6 +204,7 @@ int main(int argc, char **argv)
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
+        else if (arg == "--page" && more) steps.push_back({Step::Kind::Page, argv[++i]});
         else if (arg == "-e" && more) expressions.push_back(argv[++i]);
         else if (arg.starts_with("--")) {
             fprintf(stderr, "ewgl-run-native: unknown option %s\n", arg.c_str());
@@ -215,7 +216,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -386,6 +387,22 @@ int main(int argc, char **argv)
                         host.engine().global().set(global, byDefault.isUndefined() ? *result : byDefault);
                     }
                     advance();
+                });
+                return;
+            }
+            if (step.kind == Step::Kind::Page) {
+                // --page ADDRESS: the next step runs after the `load` event of the page.
+                const bool isAddress = step.text.find("://") != std::string::npos || step.text.starts_with("data:");
+                loading = true;
+                host.loadPage(isAddress ? step.text : fileUrl(step.text), [&, page = step.text](std::expected<void, ewgl::JsError> result) {
+                    loading = false;
+                    if (!result) {
+                        fprintf(stderr, "%s: %s\n", page.c_str(), result.error().message.c_str());
+                        loop.quit(1);
+                        return;
+                    }
+                    // Not inside the task that ended the load: the next step is a task of its own.
+                    loop.postFromAnyThread(advance);
                 });
                 return;
             }

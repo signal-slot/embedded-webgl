@@ -14,6 +14,10 @@
     for (const type of ['load', 'error', 'unhandledrejection', 'resize', 'blur', 'focus', 'online', 'offline', 'message', 'unload', 'beforeunload', 'hashchange', 'popstate', 'orientationchange']) {
         internal.handlerAttribute(globalThis, type);
     }
+    // And the handlers every element has: events bubble to the window.
+    for (const type of [...internal.elementHandlerTypes]) {
+        if (!Object.hasOwn(globalThis, `on${type}`)) internal.handlerAttribute(globalThis, type);
+    }
 
     // The size of the surface the map is shown on, in CSS pixels.  The host updates it.
     internal.surface = {width: env.width, height: env.height};

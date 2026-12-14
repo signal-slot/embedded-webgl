@@ -2,7 +2,18 @@
 //
 // Usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
 //                 [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--open-links]
-//                 [--import-map FILE] FILE... [-e EXPRESSION]...
+//                 [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
+//
+// --page ADDRESS, among the files and in their order, loads the HTML document
+// at ADDRESS (http:, https:, file:, data:, or the path of a file) as a
+// browser does: the document becomes the window's document, `location` its
+// address, and its scripts run.  The files before --page run before the
+// document is read; the files after it run after the `load` event of the
+// window.  A window loads one page.  With --page:
+//  - --url is the address of the window until the page is loaded;
+//  - --import-map is the import map the page starts with: the import maps of
+//    the document are added to it, and what it defines stays as it is;
+//  - --import works as without --page.
 //
 // --import-map names a JSON file with the page's import map, which gives
 // addresses to bare module names ("three"); relative addresses in it are
@@ -115,11 +126,13 @@ int main(int argc, char **argv)
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
         else if (args[i] == "--import-map" && i + 1 < args.size()) importMapFile = args[++i];
         else if (args[i] == "--import" && i + 1 < args.size()) files << QLatin1Char('\x01') + args[++i];
+        else if (args[i] == "--page" && i + 1 < args.size()) files << QLatin1Char('\x02') + args[++i];
         else files << args[i];
     }
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--import-map FILE]\n"
+                        "                (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -490,6 +503,35 @@ int main(int argc, char **argv)
                 return 1;
             if (verbose)
                 fprintf(stderr, "ewgl-run: %s imported in %.1f ms\n", qPrintable(module), loop.now() - start);
+            continue;
+        }
+        if (name.startsWith(QLatin1Char('\x02'))) {
+            // --page ADDRESS: the next file runs after the `load` event of the page.
+            const QString page = name.mid(1);
+            const bool isAddress = page.contains(QLatin1String("://")) || page.startsWith(QLatin1String("data:"));
+            const QString address = isAddress ? page : QUrl::fromLocalFile(QFileInfo(page).absoluteFilePath()).toString(QUrl::FullyEncoded);
+            const double start = loop.now();
+            bool finished = false, failed = false;
+            QEventLoop waiting;
+            host.loadPage(address.toStdString(), [&](std::expected<void, ewgl::JsError> result) {
+                finished = true;
+                if (!result) {
+                    failed = true;
+                    fprintf(stderr, "%s: %s\n", qPrintable(page), result.error().message.c_str());
+                }
+                waiting.quit();
+            });
+            if (!finished) {
+                QTimer::singleShot(timeout > 0 ? timeout : 60000, &waiting, [&] { waiting.exit(1); });
+                if (waiting.exec() != 0) {
+                    fprintf(stderr, "ewgl-run: %s did not load in time\n", qPrintable(page));
+                    return 124;
+                }
+            }
+            if (failed)
+                return 1;
+            if (verbose)
+                fprintf(stderr, "ewgl-run: %s loaded in %.1f ms\n", qPrintable(page), loop.now() - start);
             continue;
         }
         QFile file(name);
