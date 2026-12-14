@@ -79,6 +79,8 @@ inside `tools/run-headless.sh` and are skipped otherwise.
 `docs/webgpu.md` describes WebGPU: how it is built, what is missing, and
 what the OpenGL backend cannot do.
 
-The other documents in `docs/` are in Japanese.  They were written when the
-runtime ran Mapbox GL JS on Qt only: `docs/architecture.md` (design),
-`docs/compatibility.md` (what works), `docs/quick.md` (the Qt Quick item).
+The other documents in `docs/` are in Japanese.  `docs/overview.md` is the
+place to start: the layers, the threads, how a page is started, and what
+each other document is about.  `docs/compatibility.md` lists what works and
+what differs from a browser.  `docs/architecture.md` is the first design,
+from when the runtime ran Mapbox GL JS on Qt only.
