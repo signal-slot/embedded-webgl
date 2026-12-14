@@ -111,13 +111,15 @@ target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
 # The platform interfaces without a UI toolkit: what the Slint and Flutter
 # bindings use.  The C++ standard library only.
+find_package(OpenGL REQUIRED COMPONENTS EGL)
 add_library(ewgl-native STATIC
+    runtime/platform/native/eglsurface.cpp
     runtime/platform/native/environment.cpp
     runtime/platform/native/eventloop.cpp
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl)
+target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE OpenGL::EGL)
 
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
 add_library(ewgl-qt-gui STATIC
@@ -228,6 +230,13 @@ foreach(test ${webgl_tests})
     add_test(NAME webgl.${name} COMMAND ewgl-run --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    # The same on the platform adapter without Qt, on its EGL surface.  It has
+    # no images yet, which "context" needs for its textures.
+    if(NOT name STREQUAL "context")
+        add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
+            ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+        set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endforeach()
 # Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
@@ -291,7 +300,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # The library and its addons by their bare names, through the import map.
     add_test(NAME three.addons COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-addons.png --import =${three}/addons.mjs)
-    set_tests_properties(three.scene three.addons PROPERTIES SKIP_RETURN_CODE 77)
+    # Without Qt.  The addons test waits for images there (a PNG in a glTF file).
+    add_test(NAME native.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
+    set_tests_properties(three.scene three.addons native.three.scene PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # MapLibre GL JS from 6.0 on, which is ES modules only (tools/fetch-maplibre.sh).

@@ -3,17 +3,25 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
+//                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet.  __runner has quit,
-// env, engine, args and imports.
+// env, engine, args, imports, screenshot and input.
+//
+// --gl gives the scripts a surface of that size to draw on with WebGL.
+// Nothing is shown, and no window system is needed where the OpenGL ES
+// driver can do without one.  The process exits with 77 when no OpenGL ES 3
+// context can be made.  __runner.screenshot(path) saves the newest frame as
+// a PNG file.
 //
 // The process ends when a script calls __runner.quit(code), when no timer is
 // pending (unless --wait is given), or at the timeout (exit code 124).
 
 #include "host.h"
 #include "platform/allocator.h"
+#include "input.h"
+#include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
 #include "platform/native/threadfactory.h"
@@ -62,6 +70,107 @@ std::optional<std::string> readFile(const std::string &name)
     return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
 }
 
+// The checksums of PNG and of zlib.
+uint32_t crc32(const uint8_t *data, size_t size, uint32_t crc = 0)
+{
+    crc = ~crc;
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
+    }
+    return ~crc;
+}
+
+uint32_t adler32(const std::vector<uint8_t> &data)
+{
+    uint32_t a = 1, b = 0;
+    for (const uint8_t byte : data) {
+        a = (a + byte) % 65521;
+        b = (b + a) % 65521;
+    }
+    return b << 16 | a;
+}
+
+// Writes premultiplied RGBA rows, top row first, as a PNG file.  The pixels
+// are stored without compression: this is for the pictures of tests, and
+// keeps the runner free of an image library.
+bool writePng(const std::string &path, const ewgl::EglSurface::Image &image)
+{
+    if (image.width <= 0 || image.height <= 0)
+        return false;
+    const auto be32 = [](std::vector<uint8_t> &out, uint32_t value) {
+        for (int shift = 24; shift >= 0; shift -= 8)
+            out.push_back(uint8_t(value >> shift));
+    };
+    std::vector<uint8_t> file = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    const auto chunk = [&](const char *type, const std::vector<uint8_t> &data) {
+        be32(file, uint32_t(data.size()));
+        const size_t start = file.size();
+        file.insert(file.end(), type, type + 4);
+        file.insert(file.end(), data.begin(), data.end());
+        be32(file, crc32(&file[start], file.size() - start));
+    };
+    std::vector<uint8_t> header;
+    be32(header, uint32_t(image.width));
+    be32(header, uint32_t(image.height));
+    header.insert(header.end(), {8, 6, 0, 0, 0}); // 8 bits, RGBA, no interlace
+    chunk("IHDR", header);
+
+    // Each row: a filter byte of 0, then the pixels with straight alpha, as PNG has them.
+    const size_t stride = size_t(image.width) * 4;
+    std::vector<uint8_t> raw;
+    raw.reserve((stride + 1) * size_t(image.height));
+    for (int y = 0; y < image.height; ++y) {
+        raw.push_back(0);
+        for (size_t x = 0; x < stride; x += 4) {
+            const uint8_t *pixel = &image.pixels[size_t(y) * stride + x];
+            const unsigned a = pixel[3];
+            for (int c = 0; c < 3; ++c)
+                raw.push_back(a == 0 ? 0 : a == 255 ? pixel[c] : uint8_t(std::min(255u, (pixel[c] * 255u + a / 2) / a)));
+            raw.push_back(uint8_t(a));
+        }
+    }
+    // A zlib stream of stored blocks.
+    std::vector<uint8_t> data = {0x78, 0x01};
+    for (size_t at = 0; at < raw.size();) {
+        const size_t size = std::min<size_t>(65535, raw.size() - at);
+        data.push_back(at + size == raw.size() ? 1 : 0);
+        data.insert(data.end(), {uint8_t(size), uint8_t(size >> 8), uint8_t(~size), uint8_t(~size >> 8)});
+        data.insert(data.end(), raw.begin() + ptrdiff_t(at), raw.begin() + ptrdiff_t(at + size));
+        at += size;
+    }
+    be32(data, adler32(raw));
+    chunk("IDAT", data);
+    chunk("IEND", {});
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(file.data()), std::streamsize(file.size()));
+    return bool(out.flush());
+}
+
+// "id:state:x:y,..." of __runner.input('touch', ...): the points, and which of them changed.
+void parseTouches(const std::string &text, ewgl::input::Touch &out)
+{
+    for (size_t start = 0; start < text.size();) {
+        const size_t end = std::min(text.find(',', start), text.size());
+        const std::string entry = text.substr(start, end - start);
+        start = end + 1;
+        int id = 0;
+        char state = 0;
+        double x = 0, y = 0;
+        if (sscanf(entry.c_str(), "%d:%c:%lf:%lf", &id, &state, &x, &y) != 4)
+            continue;
+        ewgl::input::TouchPoint point;
+        point.id = id;
+        point.x = x;
+        point.y = y;
+        if (state != 's')
+            out.changed.push_back(point);
+        if (state != 'r')
+            out.active.push_back(point);
+    }
+}
+
 struct Step {
     enum class Kind { File, Import, Expression };
     Kind kind;
@@ -77,7 +186,7 @@ int main(int argc, char **argv)
 
     std::vector<Step> steps;
     std::vector<std::string> expressions, scriptArgs;
-    std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile;
+    std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize;
     int timeout = 10000;
     bool wait = false, worker = false;
     for (int i = 1; i < argc; ++i) {
@@ -90,6 +199,7 @@ int main(int argc, char **argv)
         else if (arg == "--url" && more) pageUrl = argv[++i];
         else if (arg == "--arg" && more) scriptArgs.push_back(argv[++i]);
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
+        else if (arg == "--gl" && more) surfaceSize = argv[++i];
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
         else if (arg == "-e" && more) expressions.push_back(argv[++i]);
         else if (arg.starts_with("--")) {
@@ -102,7 +212,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
+                        "                       [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...\n");
         return 2;
     }
 
@@ -128,7 +238,24 @@ int main(int argc, char **argv)
     options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
 
     ewgl::NativeThreadFactory threads;
-    ewgl::Host host(ewgl::Platform{loop, nullptr, &threads, nullptr, nullptr}, options);
+    // Declared before the host: the host uses the surface until it is destroyed.
+    std::unique_ptr<ewgl::EglSurface> surface;
+    if (!surfaceSize.empty()) {
+        int width = 0, height = 0;
+        if (sscanf(surfaceSize.c_str(), "%dx%d", &width, &height) != 2 || width <= 0 || height <= 0) {
+            fprintf(stderr, "ewgl-run-native: the size must be WIDTHxHEIGHT\n");
+            return 2;
+        }
+        surface = std::make_unique<ewgl::EglSurface>(loop);
+        if (!surface->createGlContext()) {
+            fprintf(stderr, "ewgl-run-native: no OpenGL ES 3 context: %s\n", surface->error().c_str());
+            return 77;
+        }
+        surface->destroyGlContext();
+        options.environment.width = options.environment.screenWidth = width;
+        options.environment.height = options.environment.screenHeight = height;
+    }
+    ewgl::Host host(ewgl::Platform{loop, nullptr, &threads, surface.get(), nullptr}, options);
     int uncaught = 0;
     host.onUncaught = [&](const ewgl::JsError &error) {
         ++uncaught;
@@ -148,6 +275,59 @@ int main(int argc, char **argv)
     runner.set("env", engine.function("env", [](ewgl::CallInfo &call) {
         const char *value = getenv(call.arg(0).toString().c_str());
         return value ? call.engine.string(value) : ewgl::Value();
+    }));
+    // __runner.screenshot(path): the newest frame, as a PNG file.  False when there is none.
+    runner.set("screenshot", engine.function("screenshot", [&](ewgl::CallInfo &call) {
+        return call.engine.boolean(surface && writePng(call.arg(0).toString(), surface->grab()));
+    }));
+    // __runner.input(kind, ...): input as from a user, which arrives in a later task.
+    //   ('mouse', 'press' | 'release' | 'move' | 'dblclick', x, y, button, buttons, modifiers)
+    //       button: 0 left, 1 middle, 2 right; buttons: 1 left, 2 right, 4 middle; modifiers: 1 shift, 2 control, 4 alt, 8 meta
+    //   ('wheel', x, y, angleDeltaY, modifiers): 120 is one notch away from the user
+    //   ('touch', 'begin' | 'update' | 'end' | 'cancel', "id:state:x:y,...") with state p(ressed), u(pdated), s(tationary), r(eleased)
+    //   ('resize', width, height)
+    //   ('leave')
+    // The keys of ewgl-run are Qt's key codes; there is no 'key' here.
+    runner.set("input", engine.function("input", [&](ewgl::CallInfo &call) {
+        const std::string kind = call.arg(0).toString();
+        const auto number = [&](size_t index) { return call.arg(index).isUndefined() ? 0.0 : call.arg(index).toNumber(); };
+        std::function<void()> send;
+        if (kind == "mouse" || kind == "leave") {
+            const std::string type = kind == "leave" ? kind : call.arg(1).toString();
+            ewgl::input::Mouse event;
+            event.type = type == "leave" ? ewgl::input::Mouse::Type::Leave : type == "move" ? ewgl::input::Mouse::Type::Move
+                : type == "release" ? ewgl::input::Mouse::Type::Up : ewgl::input::Mouse::Type::Down;
+            event.x = number(2);
+            event.y = number(3);
+            event.button = type == "move" ? 0 : int(number(4));
+            event.buttons = unsigned(number(5));
+            event.modifiers = unsigned(number(6));
+            event.clickCount = type == "dblclick" ? 2 : 1;
+            send = [&host, event] { ewgl::input::mouse(host, event); };
+        } else if (kind == "wheel") {
+            ewgl::input::Wheel event;
+            event.x = number(1);
+            event.y = number(2);
+            // As a browser reports a wheel: 100 pixels a notch, and away from the user is up.
+            event.deltaY = -number(3) * (100.0 / 120.0);
+            event.modifiers = unsigned(number(4));
+            send = [&host, event] { ewgl::input::wheel(host, event); };
+        } else if (kind == "touch") {
+            const std::string type = call.arg(1).toString();
+            ewgl::input::Touch event;
+            event.type = type == "begin" ? ewgl::input::Touch::Type::Start : type == "end" ? ewgl::input::Touch::Type::End
+                : type == "cancel" ? ewgl::input::Touch::Type::Cancel : ewgl::input::Touch::Type::Move;
+            parseTouches(call.arg(2).toString(), event);
+            send = [&host, event] { ewgl::input::touch(host, event); };
+        } else if (kind == "resize") {
+            const double width = number(1), height = number(2);
+            send = [&host, width, height] { ewgl::input::resize(host, width, height, host.options().environment.devicePixelRatio); };
+        } else {
+            call.throwError("__runner.input: unknown kind '" + kind + "'");
+            return ewgl::Value();
+        }
+        loop.postFromAnyThread(std::move(send));
+        return ewgl::Value();
     }));
     std::string joined;
     for (const std::string &value : scriptArgs)
