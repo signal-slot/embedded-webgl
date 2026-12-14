@@ -23,8 +23,13 @@ toolkit shows.  WebGL draws with OpenGL ES 3.  WebGPU draws with the
 | Toolkit | State |
 | --- | --- |
 | Qt 6 (Qt Quick item, standalone window) | Works (`runtime/quick`, `examples/`) |
-| Slint | Planned.  The way to share a texture is checked (`experiments/slint-texture`) |
-| Flutter | Planned |
+| Slint | Works: Rust crate `bindings/rust` with a Slint component (`bindings/rust/README.md`) |
+| Flutter | Works on Linux: plugin `bindings/flutter` (`bindings/flutter/README.md`) |
+| Anything with an OpenGL ES context on EGL | C library `libembedded-webgl.so`, no Qt needed (`runtime/capi/ewgl.h`) |
+
+Slint and Flutter are built on the C library.  A page runs on a thread of
+its own and draws into OpenGL textures that the toolkit shows without a
+copy (WebGL), or with one copy per frame (WebGPU, for now).
 
 The platform is Linux (x86-64 and 64-bit Arm) with Wayland.
 
@@ -60,6 +65,8 @@ The libraries are not part of this repository:
 The tests that draw need an OpenGL ES 3 context; without one they are
 skipped.  `tools/run-headless.sh ctest` runs them inside a headless Weston,
 without showing anything on the display.
+The tests of the Slint and Flutter examples open a window, so they run only
+inside `tools/run-headless.sh` and are skipped otherwise.
 
 ## Documents
 
