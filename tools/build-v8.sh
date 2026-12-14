@@ -40,6 +40,10 @@ for build; do
 done
 root="$(cd "$(dirname "$0")/.." && pwd)/third_party/v8-build"
 mkdir -p "$root" && cd "$root"
+# depot_tools keeps caches and settings under the home directory (vpython,
+# CIPD, its own configuration).  They stay inside the build tree.
+mkdir -p "$root/home"
+export HOME="$root/home"
 [ -d depot_tools ] || git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
 export PATH="$root/depot_tools:$PATH" DEPOT_TOOLS_UPDATE=0
 cat > .gclient <<GCLIENT
