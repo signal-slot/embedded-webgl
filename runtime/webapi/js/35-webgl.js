@@ -90,7 +90,8 @@
             const p = pixelsOf(rest[2], 'texImage2D');
             return upload.call(this, false, target, level, internalformat, 0, 0, rest[0], rest[1], p.width, p.height, p.data, p.premultiplied);
         }
-        if (rest.length >= 6 && rest[5] !== null && rest[5] !== undefined && !ArrayBuffer.isView(rest[5])) {
+        // A number is an offset into the pixel unpack buffer.
+        if (rest.length >= 6 && rest[5] !== null && rest[5] !== undefined && typeof rest[5] !== 'number' && !ArrayBuffer.isView(rest[5])) {
             const p = pixelsOf(rest[5], 'texImage2D');
             return upload.call(this, false, target, level, internalformat, 0, 0, rest[3], rest[4], p.width, p.height, p.data, p.premultiplied);
         }
@@ -103,7 +104,7 @@
             const p = pixelsOf(rest[2], 'texSubImage2D');
             return upload.call(this, true, target, level, 0, x, y, rest[0], rest[1], p.width, p.height, p.data, p.premultiplied);
         }
-        if (rest.length >= 5 && !ArrayBuffer.isView(rest[4])) {
+        if (rest.length >= 5 && typeof rest[4] !== 'number' && !ArrayBuffer.isView(rest[4])) {
             const p = pixelsOf(rest[4], 'texSubImage2D');
             return upload.call(this, true, target, level, 0, x, y, rest[2], rest[3], p.width, p.height, p.data, p.premultiplied);
         }

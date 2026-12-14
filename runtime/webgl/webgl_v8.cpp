@@ -22,8 +22,8 @@
 // share one OpenGL context, and with it the state.
 //
 // Not implemented: transform feedback, samplers, queries, compressed
-// textures, pixel unpack buffers, copyBufferSubData, the get* functions
-// Mapbox GL JS does not call, and restoring a lost context.
+// textures, copyBufferSubData, the get* functions Mapbox GL JS and three.js
+// do not call, and restoring a lost context.
 
 #include "engine/v8/v8access.h"
 #include "host.h"
@@ -232,7 +232,7 @@ struct Context : NativeObject {
     std::vector<std::string> extensions; // WebGL names
 
     // The bindings.
-    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer;
+    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer;
     struct Indexed {
         Ref<Buffer> buffer;
         size_t offset = 0;
@@ -372,7 +372,7 @@ void dropReferences(Object *object)
 
 Context::~Context()
 {
-    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop();
+    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop(); pixelUnpackBuffer.drop();
     for (Indexed &binding : uniformBindings)
         binding.buffer.drop();
     dropReferences(&defaultVertexArray);
@@ -452,7 +452,12 @@ bool Context::createDrawingBuffer(int w, int h)
             gl.GenTextures(1, &ownColor);
         color = ownColor;
         gl.BindTexture(GL_TEXTURE_2D, color);
+        // With a pixel unpack buffer bound, null would be an offset into it.
+        if (pixelUnpackBuffer)
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         gl.TexImage2D(GL_TEXTURE_2D, 0, alpha ? GL_RGBA8 : GL_RGB8, w, h, 0, alpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+        if (pixelUnpackBuffer)
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pixelUnpackBuffer->name);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -626,7 +631,7 @@ void Context::lose()
     lost = true;
     m.host.log("webgl", "context lost");
     releaseNative();
-    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset();
+    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset(); pixelUnpackBuffer.reset();
     for (Indexed &binding : uniformBindings)
         binding.buffer.reset();
     boundVertexArray.reset();
@@ -1196,6 +1201,7 @@ Ref<Buffer> *bufferSlot(Context *c, GLenum target)
     case GL_ELEMENT_ARRAY_BUFFER: return &c->vertexArray->elements;
     case GL_UNIFORM_BUFFER: return &c->uniformBuffer;
     case GL_PIXEL_PACK_BUFFER: return &c->pixelPackBuffer;
+    case GL_PIXEL_UNPACK_BUFFER: return &c->pixelUnpackBuffer;
     default: return nullptr;
     }
 }
@@ -1303,6 +1309,13 @@ METHOD(deleteBuffer)
     if (c->arrayBuffer.get() == buffer) c->arrayBuffer.reset();
     if (c->uniformBuffer.get() == buffer) c->uniformBuffer.reset();
     if (c->pixelPackBuffer.get() == buffer) c->pixelPackBuffer.reset();
+    if (c->pixelUnpackBuffer.get() == buffer) {
+        c->pixelUnpackBuffer.reset();
+        // Said to the driver in words, although it does the same by itself:
+        // the queue of the GL thread follows this binding to know whether
+        // the pointer of an upload is an offset (glqueue.cpp).
+        c->gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    }
     for (Context::Indexed &binding : c->uniformBindings)
         if (binding.buffer.get() == buffer) binding.buffer.reset();
     for (Attribute &attribute : c->vertexArray->attributes)
@@ -2154,7 +2167,9 @@ METHOD(deleteTexture)
     c->gl.DeleteTextures(1, &texture->name);
 }
 
-// The pixels of an upload from an array, after the checks WebGL asks for.
+// The pixels of an upload from an array, or from the buffer bound to
+// PIXEL_UNPACK_BUFFER (then `pixels` is the offset into it), after the checks
+// WebGL asks for.
 struct Upload {
     const void *pixels = nullptr;
     std::vector<uint8_t> converted;
@@ -2165,6 +2180,42 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
                    GLenum format, GLenum type, bool allowNull, bool applyUnpack)
 {
     Upload out;
+    if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
+        size_t offset;
+        if (!a[dataIndex]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; an offset is expected");
+            return out;
+        }
+        if (c->flipY || c->premultiply) {
+            c->fail(GL_INVALID_OPERATION, function, "UNPACK_FLIP_Y_WEBGL and UNPACK_PREMULTIPLY_ALPHA_WEBGL do not apply to a pixel unpack buffer");
+            return out;
+        }
+        if (!offsetArg(a, dataIndex, offset)) {
+            c->fail(GL_INVALID_VALUE, function, "the offset is negative");
+            return out;
+        }
+        const int pixelBytes = pixels::bytesPerPixel(format, type);
+        if (!pixelBytes) {
+            c->fail(GL_INVALID_ENUM, function, "unknown format or type");
+            return out;
+        }
+        const auto needed = pixels::imageBytes(width, height, depth, pixelBytes, c->unpackAlignment);
+        if (!needed) {
+            c->fail(GL_INVALID_VALUE, function, "the size is negative or too large");
+            return out;
+        }
+        if (offset > buffer->size || *needed > buffer->size - offset) {
+            c->fail(GL_INVALID_OPERATION, function, "the pixel unpack buffer is too small for the image");
+            return out;
+        }
+        out.pixels = reinterpret_cast<const void *>(uintptr_t(offset));
+        out.ok = true;
+        return out;
+    }
+    if (a[dataIndex]->IsNumber()) {
+        c->fail(GL_INVALID_OPERATION, function, "an offset was given and no pixel unpack buffer is bound");
+        return out;
+    }
     if (nullish(a, dataIndex)) {
         if (!allowNull) {
             c->fail(GL_INVALID_VALUE, function, "no pixel data");
@@ -2229,6 +2280,8 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
 }
 
 // texImage2D(target, level, internalformat, width, height, border, format, type, view[, srcOffset])
+// texImage2D(target, level, internalformat, width, height, border, format, type, offset)   with a pixel unpack buffer bound
+// The other functions of this group have the same two forms.
 METHOD(texImage2D)
 {
     SELF;
@@ -2280,6 +2333,8 @@ METHOD(texImageSource)
     const GLint level = I(a, 2), width = I(a, 8), height = I(a, 9);
     const Bytes bytes = bytesOf(a[10]);
     const bool sourcePremultiplied = B(a, 11);
+    if (c->pixelUnpackBuffer)
+        return c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; an offset is expected");
     const auto needed = pixels::imageBytes(width, height, 1, 4, 1);
     if (!bytes.valid || !needed || *needed > bytes.size)
         return c->fail(GL_INVALID_VALUE, function, "the image has no pixels");
@@ -2801,7 +2856,7 @@ METHOD(getParameter)
     case GL_ELEMENT_ARRAY_BUFFER_BINDING: return returnObject(a, c->vertexArray->elements.get());
     case GL_UNIFORM_BUFFER_BINDING: return returnObject(a, c->uniformBuffer.get());
     case GL_PIXEL_PACK_BUFFER_BINDING: return returnObject(a, c->pixelPackBuffer.get());
-    case GL_PIXEL_UNPACK_BUFFER_BINDING: return;
+    case GL_PIXEL_UNPACK_BUFFER_BINDING: return returnObject(a, c->pixelUnpackBuffer.get());
     case GL_TEXTURE_BINDING_2D: return returnObject(a, unit.textures[0].get());
     case GL_TEXTURE_BINDING_CUBE_MAP: return returnObject(a, unit.textures[1].get());
     case GL_TEXTURE_BINDING_3D: return returnObject(a, unit.textures[2].get());
