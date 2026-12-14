@@ -18,6 +18,9 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 # The OpenGL ES calls that show a frame (src/present.rs), in the version of wgpu-hal:
 # the textures of wgpu's OpenGL backend are named with glow's types.
 glow = "0.18"
+# The Vulkan calls that make an image for Vulkan and OpenGL ES (src/share.rs), in the version of wgpu-hal:
+# the device of wgpu's Vulkan backend is an ash device.
+ash = "0.38"
 # The descriptors arrive as JSON text.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

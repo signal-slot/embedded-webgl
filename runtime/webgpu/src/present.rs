@@ -87,8 +87,9 @@ impl Presenter {
         }
     }
 
-    pub(crate) fn gl(&self) -> &glow::Context {
-        &self.gl
+    /// The OpenGL ES functions, and the images that a Vulkan device shares with them.
+    pub(crate) fn parts(&mut self) -> (&glow::Context, &mut crate::share::Pool) {
+        (&self.gl, &mut self.vulkan)
     }
 
     fn fail(&mut self, why: &str) {
@@ -233,9 +234,17 @@ impl Context {
                 };
                 source.and_then(|source| presenter.blit(source, size, texture.format(), opaque, target, user, c"drawn into the surface's texture"))
             }
-            wgpu::Backend::Vulkan => crate::share::copy(presenter, &context, &device, &queue, &texture).and_then(|source| {
-                presenter.blit(source, size, texture.format(), opaque, target, user, c"through an image shared by Vulkan and OpenGL ES")
-            }),
+            wgpu::Backend::Vulkan => match crate::share::copy(presenter, &context, &device, &queue, &texture) {
+                Ok(Some(source)) => {
+                    let frame = presenter.blit(source, size, texture.format(), opaque, target, user, c"through an image shared by Vulkan and OpenGL ES");
+                    let (gl, pool) = presenter.parts();
+                    pool.read(gl);
+                    frame
+                }
+                // Not this frame (the device is lost); nothing is wrong with the way.
+                Ok(None) => return None,
+                Err(why) => Err(why),
+            },
             _ => Err("the backend has no way to the surface".to_string()),
         };
         match result {
