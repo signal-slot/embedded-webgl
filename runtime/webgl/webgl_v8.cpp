@@ -230,6 +230,8 @@ struct Renderbuffer : Object {
 struct Framebuffer : Object {
     static constexpr Kind kindId = KindFramebuffer;
     std::map<GLenum, Ref<Object>> attachments;
+    // As set with drawBuffers(): entry i is COLOR_ATTACHMENT0 + i or NONE.
+    std::vector<GLenum> drawBuffers{GL_COLOR_ATTACHMENT0};
 };
 
 struct Attribute {
@@ -320,8 +322,8 @@ struct Context : NativeObject {
     bool flipY = false, premultiply = false;
     GLint unpackAlignment = 4, packAlignment = 4;
     bool scissorTest = false, rasterizerDiscard = false;
-    // readBuffer() of the drawing buffer: BACK, or NONE.
-    bool readBack = true;
+    // readBuffer() and drawBuffers() of the drawing buffer: BACK, or NONE.
+    bool readBack = true, drawBack = true;
     // A frame was shown: the drawing buffer is to be cleared before the page
     // uses it again (touchDrawingBuffer()).
     bool clearPending = false;
@@ -1207,14 +1209,19 @@ void clearBufferVector(const Info &a, const char *function, void (*Gl::*call)(GL
     if (drawBuffer < 0 || drawBuffer >= (buffer == GL_COLOR ? c->maxDrawBuffers : 1))
         return c->fail(GL_INVALID_VALUE, function, "there is no such draw buffer");
     if (buffer == GL_COLOR) {
-        // The component type of the buffer: the drawing buffer is RGBA8 or RGB8.
+        // The colour buffer this draw buffer stands for, if any: without one
+        // nothing is cleared, and there is no type to compare with.
+        const Framebuffer *framebuffer = c->drawFramebuffer.get();
+        const GLenum attachment = GL_COLOR_ATTACHMENT0 + GLenum(drawBuffer);
+        const bool present = !framebuffer ? drawBuffer == 0 && c->drawBack
+            : size_t(drawBuffer) < framebuffer->drawBuffers.size() && framebuffer->drawBuffers[size_t(drawBuffer)] != GL_NONE
+                && framebuffer->attachments.count(attachment);
+        if (!present)
+            return;
+        // Its component type: the drawing buffer is RGBA8 or RGB8.
         GLint type = GL_UNSIGNED_NORMALIZED;
-        if (Framebuffer *framebuffer = c->drawFramebuffer.get()) {
-            const GLenum attachment = GL_COLOR_ATTACHMENT0 + GLenum(drawBuffer);
-            if (!framebuffer->attachments.count(attachment))
-                return; // nothing to clear
+        if (framebuffer)
             c->gl.GetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &type);
-        }
         const bool matches = std::is_floating_point_v<T> ? type != GL_INT && type != GL_UNSIGNED_INT
             : type == (std::is_signed_v<T> ? GL_INT : GL_UNSIGNED_INT);
         if (!matches)
@@ -2986,11 +2993,26 @@ METHOD(drawBuffers)
     std::vector<GLenum> buffers;
     if (!enumList(a, 0, buffers))
         return;
-    if (!c->drawFramebuffer) {
+    if (Framebuffer *framebuffer = c->drawFramebuffer.get()) {
+        // What the driver refuses, so that the list kept here is the driver's
+        // (clearBufferVector() reads it).
+        if (buffers.size() > size_t(c->maxDrawBuffers))
+            return c->fail(GL_INVALID_VALUE, "drawBuffers", "more buffers than MAX_DRAW_BUFFERS");
+        for (size_t i = 0; i < buffers.size(); ++i) {
+            const GLenum buffer = buffers[i];
+            if (buffer == GL_NONE || buffer == GL_COLOR_ATTACHMENT0 + i)
+                continue;
+            if (buffer == GL_BACK || (buffer >= GL_COLOR_ATTACHMENT0 && buffer <= GL_COLOR_ATTACHMENT31))
+                return c->fail(GL_INVALID_OPERATION, "drawBuffers", "entry i of a framebuffer object takes COLOR_ATTACHMENTi or NONE");
+            return c->fail(GL_INVALID_ENUM, "drawBuffers", "not a colour attachment, BACK or NONE");
+        }
+        framebuffer->drawBuffers = buffers;
+    } else {
         // The drawing buffer is called BACK in WebGL and is colour attachment 0 here.
         if (buffers.size() != 1 || (buffers[0] != GL_BACK && buffers[0] != GL_NONE))
             return c->fail(GL_INVALID_OPERATION, "drawBuffers", "the drawing buffer takes [BACK] or [NONE]");
-        if (buffers[0] == GL_BACK)
+        c->drawBack = buffers[0] == GL_BACK;
+        if (c->drawBack)
             buffers[0] = GL_COLOR_ATTACHMENT0;
     }
     c->gl.DrawBuffers(GLsizei(buffers.size()), buffers.data());

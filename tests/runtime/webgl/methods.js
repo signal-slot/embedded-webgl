@@ -257,9 +257,33 @@ test('clearBufferiv and clearBufferuiv clear integer colour buffers', () => {
     gl.clearBufferiv(gl.STENCIL, 1, [1]);
     expectError(gl.INVALID_VALUE, 'stencil of draw buffer 1');
     throwsTypeError(() => gl.clearBufferuiv(gl.COLOR, 0, 1), 'a number instead of a list');
-    // A draw buffer without an image: nothing to clear, and no error.
+    // A draw buffer without an image, or one that is turned off: nothing
+    // is cleared, and values of any type are no error.
     gl.clearBufferuiv(gl.COLOR, 3, [1, 1, 1, 1]);
     assertEqual(gl.getError(), gl.NO_ERROR, 'a draw buffer without an image');
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE, gl.COLOR_ATTACHMENT2]);
+    gl.clearBufferfv(gl.COLOR, 1, [1, 1, 1, 1]);
+    gl.clearBufferuiv(gl.COLOR, 1, [9, 9, 9, 9]);
+    gl.clearBufferiv(gl.COLOR, 1, [9, 9, 9, 9]);
+    assertEqual(gl.getError(), gl.NO_ERROR, 'a draw buffer that is NONE');
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    assertEqual(read(gl.RGBA_INTEGER, gl.INT, Int32Array), [-1, 2, -3, 4], 'a draw buffer that is NONE is not cleared');
+    // drawBuffers refuses what would leave the list in doubt.
+    gl.drawBuffers([gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT0]);
+    expectError(gl.INVALID_OPERATION, 'drawBuffers: attachments at other places than their own');
+    gl.drawBuffers([gl.BACK]);
+    expectError(gl.INVALID_OPERATION, 'drawBuffers: BACK for a framebuffer object');
+    gl.drawBuffers([gl.FRONT]);
+    expectError(gl.INVALID_ENUM, 'drawBuffers: FRONT');
+    gl.drawBuffers(new Array(gl.getParameter(gl.MAX_DRAW_BUFFERS) + 1).fill(gl.NONE));
+    expectError(gl.INVALID_VALUE, 'drawBuffers: more than MAX_DRAW_BUFFERS');
+    gl.clearBufferiv(gl.COLOR, 1, [9, 9, 9, 9]);
+    assertEqual(gl.getError(), gl.NO_ERROR, 'the refused calls left draw buffer 1 off');
+    gl.clearBufferuiv(gl.COLOR, 0, [5, 6, 7, 8]);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.clearBufferuiv(gl.COLOR, 0, [1, 2, 3, 4]);
+    gl.clearBufferuiv(gl.COLOR, 1, [9, 9, 9, 9]);
+    expectError(gl.INVALID_OPERATION, 'a draw buffer that is on again');
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
     assertEqual(read(gl.RGBA_INTEGER, gl.UNSIGNED_INT, Uint32Array), [1, 2, 3, 4], 'the refused calls changed nothing');
 
@@ -267,6 +291,14 @@ test('clearBufferiv and clearBufferuiv clear integer colour buffers', () => {
     gl.deleteFramebuffer(framebuffer);
     gl.clearBufferuiv(gl.COLOR, 0, [1, 1, 1, 1]);
     expectError(gl.INVALID_OPERATION, 'integers for the drawing buffer');
+    // The drawing buffer with its draw buffer turned off.
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 1, 1]);
+    gl.drawBuffers([gl.NONE]);
+    gl.clearBufferfv(gl.COLOR, 0, [1, 1, 1, 1]);
+    gl.clearBufferuiv(gl.COLOR, 0, [1, 1, 1, 1]);
+    assertEqual(gl.getError(), gl.NO_ERROR, 'the drawing buffer with [NONE]');
+    gl.drawBuffers([gl.BACK]);
+    assertEqual(pixel(), [0, 0, 255, 255], 'the drawing buffer with [NONE] is not cleared');
 });
 
 test('readBuffer selects the colour buffer that is read', () => {
