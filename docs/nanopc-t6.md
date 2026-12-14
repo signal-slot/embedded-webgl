@@ -57,23 +57,43 @@ strip した `ewgl-run-native` は 46.7 MB だった。
 
 | 内容 | 大きさ | 平均 | 95% 点 |
 | --- | --- | --- | --- |
-| three.js の場面、WebGLRenderer | 1280×720 | 19.4 ms | 20.3 ms |
+| three.js の場面、WebGLRenderer | 1280×720 | 19.0 ms | 20.3 ms |
 | 同じ | 1920×1080 | 19.4 ms | 20.4 ms |
-| 同じ場面、WebGPURenderer | 1280×720 | 113.9 ms | 169.5 ms |
-| 同じ | 1920×1080 | 131.2 ms | 188.6 ms |
-| <https://norio.github.io/tokyo-platform/>（WebGPU） | 1280×720 | 74.9 ms | 85.7 ms |
+| 同じ場面、WebGPURenderer | 1280×720 | 46.2 ms | 55.4 ms |
+| 同じ | 1920×1080 | 46.0 ms | 57.8 ms |
+| <https://norio.github.io/tokyo-platform/>（WebGPU） | 1280×720 | 59.8 ms | 77.6 ms |
 
 場面は、光の当たる結び目（7680 三角形）と箱 200 個と格子である。
 
 - **WebGL は毎秒 51 フレームほどで、大きさを変えても同じだった。**
-  画素の数ではなく、JavaScript と描画命令の側で決まっている。どこで決まるかは調べていない。
-- **WebGPU は WebGL の 6 倍ほど遅い。**
-  このボードでは wgpu が OpenGL ES で描き、できたフレームを CPU を通して写している（`docs/webgpu.md`）。
-  `render()` の呼び出しだけで 67 ms かかっている。内訳は測っていない。
+  three.js の `render()` は 2.3 ms で終わる。残りは、画面のない描画先がフレームを渡す側の時間で、どこで決まるかは調べていない。
+- **WebGPU は WebGL の 2.4 倍ほど遅い。** このボードでは wgpu が OpenGL ES で描く（`docs/webgpu.md`）。
+  `render()` に 29.5 ms かかる。内訳は次のとおりである。
+
+  | 処理 | 1 フレームの回数 | 時間 |
+  | --- | --- | --- |
+  | `GPUQueue.writeBuffer()` | 403 | 9.2 ms |
+  | `GPUQueue.submit()` | 2 | 5.8 ms |
+  | そのほかの WebGPU の呼び出し | | 0.8 ms |
+  | three.js の JavaScript（差から求めた値） | | 約 14 ms |
+
+  three.js の WebGPURenderer は、物体 1 個につきバッファを 2 回書く。wgpu はその 1 回ごとに一時バッファを作る。
 - **東京のページは読み込めて動くが、絵が欠ける。**
-  「ready」まで 24.6 秒。駅名の看板、広告、木が描かれない。
-  ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためで、2 種類の検証エラーが 18 回ずつ出る（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
+  「ready」まで 20.6 秒。駅名の看板、広告、木が描かれない。
+  ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためである（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
   このページを正しく描くには Vulkan のドライバが要る。
+
+### これまでの変化
+
+同じ場面の WebGPURenderer（1280×720）と東京のページの、平均のフレーム時間である。
+
+| 版 | 場面 | 東京のページ |
+| --- | --- | --- |
+| フレームを CPU を通して写す（`e2a23f0`） | 113.9 ms | 74.9 ms |
+| GPU の上で写す（`915fbc0`） | 59.9 ms | 56.7 ms |
+| OpenGL ES のコンテキストを呼び出しごとに切り替えない（`ee3c25b`） | 46.2 ms | 59.8 ms |
+
+東京のページの 56.7 ms と 59.8 ms の差は、1 回ずつの計測なので、意味があるとは言えない。
 
 ## 5. 確かめていないこと
 
