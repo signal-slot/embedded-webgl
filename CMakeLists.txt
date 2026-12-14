@@ -109,6 +109,16 @@ add_library(ewgl-qt STATIC
 target_compile_options(ewgl-qt PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 
+# The platform interfaces without a UI toolkit: what the Slint and Flutter
+# bindings use.  The C++ standard library only.
+add_library(ewgl-native STATIC
+    runtime/platform/native/environment.cpp
+    runtime/platform/native/eventloop.cpp
+    runtime/platform/native/threadfactory.cpp
+)
+target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-native PUBLIC ewgl)
+
 # The surface a map is drawn on, Canvas 2D and image decoding need the GUI part of Qt; the rest does not.
 add_library(ewgl-qt-gui STATIC
     runtime/platform/qt/qtglsurface.cpp
@@ -161,6 +171,12 @@ add_executable(ewgl-run examples/run/main.cpp)
 target_compile_definitions(ewgl-run PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
 target_link_libraries(ewgl-run PRIVATE ewgl-qt-gui v8)
 
+# The same runner on the platform adapter without Qt.
+add_executable(ewgl-run-native examples/run-native/main.cpp)
+target_compile_options(ewgl-run-native PRIVATE -Wall -Wextra)
+target_compile_definitions(ewgl-run-native PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+target_link_libraries(ewgl-run-native PRIVATE ewgl-native v8)
+
 # The reference the runtime is compared with: the same scripts in Qt WebEngine (tools/perf/).
 find_package(Qt6 QUIET COMPONENTS WebEngineWidgets)
 if(Qt6WebEngineWidgets_FOUND)
@@ -185,14 +201,18 @@ foreach(test ${runtime_tests})
         set(import_map --import-map ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/${name}/map.json)
     endif()
     add_test(NAME runtime.${name} COMMAND ewgl-run --wait ${import_map} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
+    # The same on the platform adapter without Qt (runtime/platform/native).
+    add_test(NAME native.runtime.${name} COMMAND ewgl-run-native --wait ${import_map} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${data} ${test})
 endforeach()
 # Tests of the global scope of a worker.
 file(GLOB worker_tests CONFIGURE_DEPENDS tests/runtime/worker/*.js)
 foreach(test ${worker_tests})
     get_filename_component(name ${test} NAME_WE)
     add_test(NAME worker.${name} COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
+    add_test(NAME native.worker.${name} COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
 endforeach()
 add_test(NAME worker.errors COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
+add_test(NAME native.worker.errors COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/errors.js)
 # Tests of Canvas 2D and images, in a window and in a worker.
 file(GLOB canvas_tests CONFIGURE_DEPENDS tests/runtime/canvas/*.js)
 foreach(test ${canvas_tests})
