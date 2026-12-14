@@ -439,8 +439,8 @@ impl Canvas {
         // path is in device space and goes back.
         let Some(back) = state.ctm.inverted() else { return };
         let user = match path {
-            Some(given) => given.to_skia(&Matrix::IDENTITY),
-            None => current.to_skia(&back),
+            Some(given) => given.to_skia_stroke(&Matrix::IDENTITY),
+            None => current.to_skia_stroke(&back),
         };
         let (Some(user), Some(shader)) = (user, state.stroke.shader(state.alpha as f32, Transform::identity())) else { return };
         pixmap.stroke_path(&user, &Self::paint(state, shader), &Self::stroke_of(state), state.ctm.to_skia(), Self::mask(state));

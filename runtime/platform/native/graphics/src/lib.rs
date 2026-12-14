@@ -8,6 +8,23 @@
 // decodes).  So a rule of Canvas is in one place, here, and can be tested
 // with `cargo test`.
 //
+// What a page sees differs from the Qt adapter (platform/qt/qtgraphics.cpp)
+// in these points.  The first group is tested by
+// tests/runtime/canvas/native/standard.js, where the standard decides.
+//
+// - A gradient without stops paints nothing; two stops at one offset make a
+//   hard edge; a gradient that fills text is placed in the canvas;
+//   putImageData with an empty dirty rectangle writes nothing; a font size
+//   keeps its fraction.
+// - Text is not hinted and glyphs are placed at fractions of a pixel, so
+//   advances are not whole numbers (Qt: whole pixels).  The fonts are the
+//   ones fontconfig names for the family, the weight and the slant.
+// - Edges (shapes, clips, scaled images) are anti-aliased by tiny-skia;
+//   single pixels on an edge differ from QPainter's.
+// - Glyphs are outlines in one colour: an emoji is drawn from an outline
+//   font, not in colour.  A family without a bold face is not made bold.
+// - WebP files are written without loss, whatever the quality.
+//
 // This file is the C interface, which ewgl_graphics.h declares and
 // documents.  Keep the two in step.  Rules for every function:
 //

@@ -205,6 +205,63 @@ impl CanvasPath {
         }
         builder.finish()
     }
+
+    /// The path to stroke, mapped by `transform`.  Canvas says how a path is
+    /// traced: segments of length zero are taken out first, and then the
+    /// subpaths that have no segment left.  So `moveTo(p); lineTo(p)` draws
+    /// nothing, also with round or square caps.  tiny-skia alone would draw
+    /// the caps there (a dot), as Skia does.
+    pub fn to_skia_stroke(&self, transform: &Matrix) -> Option<tiny_skia::Path> {
+        let mut builder = PathBuilder::new();
+        // Where the subpath began, where the pen is, and whether the
+        // subpath has a segment in `builder` yet (its start is written with
+        // the first one).
+        let (mut start, mut pen, mut drawn) = ((0.0, 0.0), (0.0, 0.0), false);
+        let begin = |builder: &mut PathBuilder, drawn: &mut bool, start: (f64, f64)| {
+            if !*drawn {
+                builder.move_to(start.0 as f32, start.1 as f32);
+                *drawn = true;
+            }
+        };
+        for segment in &self.segments {
+            match map_segment(segment, transform) {
+                Segment::Move(x, y) => {
+                    (start, pen, drawn) = ((x, y), (x, y), false);
+                }
+                Segment::Line(x, y) => {
+                    if (x, y) != pen {
+                        begin(&mut builder, &mut drawn, start);
+                        builder.line_to(x as f32, y as f32);
+                        pen = (x, y);
+                    }
+                }
+                Segment::Quad(cx, cy, x, y) => {
+                    if (cx, cy) != pen || (x, y) != pen {
+                        begin(&mut builder, &mut drawn, start);
+                        builder.quad_to(cx as f32, cy as f32, x as f32, y as f32);
+                        pen = (x, y);
+                    }
+                }
+                Segment::Cubic(c1x, c1y, c2x, c2y, x, y) => {
+                    if (c1x, c1y) != pen || (c2x, c2y) != pen || (x, y) != pen {
+                        begin(&mut builder, &mut drawn, start);
+                        builder.cubic_to(c1x as f32, c1y as f32, c2x as f32, c2y as f32, x as f32, y as f32);
+                        pen = (x, y);
+                    }
+                }
+                Segment::Close => {
+                    // Closing adds the line back to the start; a subpath
+                    // that is one point has none.
+                    if drawn {
+                        builder.close();
+                    }
+                    // What follows starts a subpath at the same point.
+                    (pen, drawn) = (start, false);
+                }
+            }
+        }
+        builder.finish()
+    }
 }
 
 fn map_segment(segment: &Segment, t: &Matrix) -> Segment {
@@ -226,5 +283,43 @@ fn map_segment(segment: &Segment, t: &Matrix) -> Segment {
             Segment::Cubic(c1x, c1y, c2x, c2y, x, y)
         }
         Segment::Close => Segment::Close,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(ops: &[(i32, [f64; 8])]) -> CanvasPath {
+        let mut path = CanvasPath::default();
+        for (op, a) in ops {
+            assert!(path.op(&Matrix::IDENTITY, *op, a));
+        }
+        path
+    }
+
+    fn at(x: f64, y: f64) -> [f64; 8] {
+        [x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    }
+
+    #[test]
+    fn stroking_drops_segments_of_length_zero() {
+        // A point, a point with a line to itself, a point that is closed.
+        let dots = path(&[(OP_MOVE_TO, at(1.0, 1.0)), (OP_MOVE_TO, at(2.0, 2.0)), (OP_LINE_TO, at(2.0, 2.0)), (OP_MOVE_TO, at(3.0, 3.0)), (OP_CLOSE, at(0.0, 0.0))]);
+        assert!(dots.to_skia_stroke(&Matrix::IDENTITY).is_none());
+        // The fill path keeps what it was given.
+        assert!(dots.to_skia(&Matrix::IDENTITY).is_some());
+
+        // A real line stays, without the zero-length one after it; closing it stays too.
+        let line = path(&[(OP_MOVE_TO, at(1.0, 1.0)), (OP_LINE_TO, at(5.0, 1.0)), (OP_LINE_TO, at(5.0, 1.0)), (OP_CLOSE, at(0.0, 0.0))]);
+        let stroked = line.to_skia_stroke(&Matrix::IDENTITY).unwrap();
+        assert_eq!(stroked.points().len(), 2);
+        assert_eq!(stroked.verbs().len(), 3, "move, line, close");
+
+        // After closePath the next line starts at the first point of the closed subpath.
+        let after = path(&[(OP_MOVE_TO, at(1.0, 1.0)), (OP_LINE_TO, at(5.0, 1.0)), (OP_CLOSE, at(0.0, 0.0)), (OP_LINE_TO, at(1.0, 9.0))]);
+        let stroked = after.to_skia_stroke(&Matrix::IDENTITY).unwrap();
+        let points: Vec<(f32, f32)> = stroked.points().iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(points, [(1.0, 1.0), (5.0, 1.0), (1.0, 1.0), (1.0, 9.0)]);
     }
 }

@@ -131,13 +131,15 @@ pub fn layout(font: &Font, text: &str) -> Line {
     }
 
     let mut outlines = PathBuilder::new();
-    for run in runs(text, |c| chain.face_for(c), &primary) {
+    for run in visual_runs(text, |c| chain.face_for(c), &primary) {
         let face = run.face.face();
         let scale = font.size / face.units_per_em() as f64;
         let mut buffer = rustybuzz::UnicodeBuffer::new();
         buffer.push_str(&text[run.start..run.end]);
-        // The direction and the language come from the script of the run.
+        buffer.set_direction(if run.rtl { rustybuzz::Direction::RightToLeft } else { rustybuzz::Direction::LeftToRight });
+        // The script and the language come from the characters of the run.
         buffer.guess_segment_properties();
+        // The glyphs come back from left to right, also for a run that reads from right to left.
         let shaped = rustybuzz::shape(face, &[], buffer);
         for (info, position) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
             let x = line.width + position.x_offset as f64 * scale;
@@ -170,15 +172,48 @@ pub fn layout(font: &Font, text: &str) -> Line {
     line
 }
 
-/// A part of the text that one font draws and that is in one script.
+/// A part of the text that one font draws, that is in one script and that
+/// reads in one direction.
 struct Run {
     start: usize,
     end: usize,
     face: Arc<LoadedFace>,
+    /// It reads from right to left (Arabic, Hebrew).
+    rtl: bool,
+}
+
+/// The runs of `text` in the order they are drawn, from left to right.  The
+/// Unicode bidirectional algorithm gives the parts that read in one
+/// direction and their order; the line as a whole reads from left to right
+/// (the `direction` of a canvas is "ltr" here).  Each part is then split by
+/// font and script.
+fn visual_runs(text: &str, face_for: impl Fn(char) -> Option<(usize, Arc<LoadedFace>)>, primary: &Arc<LoadedFace>) -> Vec<Run> {
+    let mut all = Vec::new();
+    let bidi = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
+    // One paragraph, but for a paragraph separator in the text.
+    for paragraph in &bidi.paragraphs {
+        let (levels, ranges) = bidi.visual_runs(paragraph, paragraph.range.clone());
+        for range in ranges {
+            let rtl = levels[range.start].is_rtl();
+            let mut part = runs(&text[range.clone()], &face_for, primary);
+            for run in &mut part {
+                run.start += range.start;
+                run.end += range.start;
+                run.rtl = rtl;
+            }
+            // Inside a part that reads from right to left, the first run is the rightmost.
+            if rtl {
+                part.reverse();
+            }
+            all.append(&mut part);
+        }
+    }
+    all
 }
 
 /// Splits `text` where the font changes (the first font of the chain that has
 /// the character) or the script changes (each run is shaped for one script).
+/// The runs are in the order of the text and say nothing of direction yet.
 fn runs(text: &str, face_for: impl Fn(char) -> Option<(usize, Arc<LoadedFace>)>, primary: &Arc<LoadedFace>) -> Vec<Run> {
     // What joins the character before it: combining marks, joiners and variation selectors.
     let joins = |c: char| {
@@ -205,7 +240,7 @@ fn runs(text: &str, face_for: impl Fn(char) -> Option<(usize, Arc<LoadedFace>)>,
         // A character no font has is drawn by the main font, as its "missing glyph".
         let (index, face) = face_for(c).unwrap_or((usize::MAX, primary.clone()));
         current = Some((index, if neutral { Script::Common } else { script }));
-        runs.push(Run { start: at, end, face });
+        runs.push(Run { start: at, end, face, rtl: false });
     }
     runs
 }
@@ -290,5 +325,28 @@ mod tests {
         let space = layout(&font, " ");
         assert!(space.width > 0.0 && space.ink.is_none());
         assert!(layout(&font, "東京").width > 80.0);
+    }
+
+    #[test]
+    fn runs_are_in_the_order_they_are_drawn() {
+        let chain = fonts::chain(&Font::default().request);
+        let primary = chain.primary().expect("a font");
+        let order = |text: &str| -> Vec<(String, bool)> {
+            visual_runs(text, |c| chain.face_for(c), &primary).iter().map(|run| (text[run.start..run.end].trim().to_string(), run.rtl)).collect()
+        };
+        // Hebrew between Latin: three parts, in the order of the text.
+        let mixed = order("abc \u{5e9}\u{5dc}\u{5d5}\u{5dd} def");
+        let parts: Vec<(&str, bool)> = mixed.iter().map(|(text, rtl)| (text.as_str(), *rtl)).filter(|(text, _)| !text.is_empty()).collect();
+        assert_eq!(parts, [("abc", false), ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", true), ("def", false)]);
+        // Two Arabic words are one part that reads from right to left: the
+        // shaper puts the first word on the right.
+        let arabic = order("\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64a}\u{643}\u{645}");
+        assert!(!arabic.is_empty() && arabic.iter().all(|(_, rtl)| *rtl), "{arabic:?}");
+        // A number after Hebrew belongs to the Hebrew part: it is drawn
+        // left of it, and its digits still read from left to right.
+        let numbers = order("\u{5d0}\u{5d1} 12");
+        let parts: Vec<(&str, bool)> = numbers.iter().map(|(text, rtl)| (text.as_str(), *rtl)).filter(|(text, _)| !text.is_empty()).collect();
+        assert_eq!(parts, [("12", false), ("\u{5d0}\u{5d1}", true)]);
+        assert!(order("").is_empty());
     }
 }

@@ -311,6 +311,10 @@ foreach(test ${canvas_tests})
     add_test(NAME native.canvas.${name} COMMAND ewgl-run-native --wait --timeout 60000 ${files})
     add_test(NAME native.canvas.worker.${name} COMMAND ewgl-run-native --worker --wait --timeout 60000 ${files})
 endforeach()
+# Rules of the Canvas standard that only the adapter without Qt keeps; the file says which and why.
+set(files ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/native/standard.js)
+add_test(NAME native.canvas.standard COMMAND ewgl-run-native --wait --timeout 60000 ${files})
+add_test(NAME native.canvas.worker.standard COMMAND ewgl-run-native --worker --wait --timeout 60000 ${files})
 # Tests of WebGL on a real OpenGL ES context.  They need a display; without one ewgl-run exits with 77.
 file(GLOB webgl_tests CONFIGURE_DEPENDS tests/runtime/webgl/*.js)
 foreach(test ${webgl_tests})

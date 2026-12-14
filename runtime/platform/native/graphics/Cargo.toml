@@ -17,6 +17,8 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 # Text: finding the fonts of the system, shaping, glyph outlines.
 rustybuzz = "0.20"
 unicode-script = "0.5"
+# The order of text that mixes writing directions (Arabic, Hebrew).
+unicode-bidi = { version = "0.3", default-features = false, features = ["std", "hardcoded-data"] }
 memmap2 = "0.9"
 # libfontconfig, loaded when the system has it, says which fonts to use.
 libloading = "0.8"
