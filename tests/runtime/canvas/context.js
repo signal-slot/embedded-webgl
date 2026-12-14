@@ -189,6 +189,57 @@ test('curves and arcs', () => {
     assertEqual(name, 'IndexSizeError');
 });
 
+test('roundRect: rounded corners, radii per corner, radii that do not fit', () => {
+    const filled = (ctx, x, y) => pixel(ctx, x, y)[3] === 255;
+    const draw = (...args) => {
+        const ctx = make(40, 40);
+        ctx.fillStyle = '#f00';
+        ctx.beginPath();
+        ctx.roundRect(...args);
+        ctx.fill();
+        return ctx;
+    };
+    // One radius: every corner is cut, the middle and the edges are filled.
+    let ctx = draw(4, 4, 32, 32, 10);
+    assert(filled(ctx, 20, 20) && filled(ctx, 20, 5) && filled(ctx, 5, 20) && filled(ctx, 34, 20) && filled(ctx, 20, 34), 'inside');
+    for (const [x, y] of [[5, 5], [34, 5], [34, 34], [5, 34]]) assert(!filled(ctx, x, y), `the corner at ${x},${y} is cut`);
+    assert(filled(ctx, 8, 8), 'inside the arc of the corner');
+    // No radius is a rectangle.
+    ctx = draw(4, 4, 32, 32);
+    assert(filled(ctx, 5, 5) && filled(ctx, 34, 34) && !filled(ctx, 2, 2), 'a rectangle');
+    // Four radii: top left, top right, bottom right, bottom left.
+    ctx = draw(4, 4, 32, 32, [10, 0, 0, 0]);
+    assert(!filled(ctx, 5, 5) && filled(ctx, 34, 5) && filled(ctx, 34, 34) && filled(ctx, 5, 34), 'only the top left corner is cut');
+    // Two radii: (top left, bottom right) and (top right, bottom left).
+    ctx = draw(4, 4, 32, 32, [0, 10]);
+    assert(filled(ctx, 5, 5) && !filled(ctx, 34, 5) && filled(ctx, 34, 34) && !filled(ctx, 5, 34), 'two radii');
+    // A point gives an elliptical corner.
+    ctx = draw(4, 4, 32, 32, [{x: 14, y: 4}]);
+    assert(!filled(ctx, 7, 4) && filled(ctx, 7, 8) && filled(ctx, 4, 10), 'an elliptical corner');
+    // Radii that do not fit are scaled down: 100 becomes half of the size, a circle.
+    ctx = draw(4, 4, 32, 32, 100);
+    assert(filled(ctx, 20, 20) && filled(ctx, 20, 5) && !filled(ctx, 7, 7) && filled(ctx, 11, 11), 'a circle');
+    // A negative size is the same rectangle from its other side.
+    ctx = draw(36, 36, -32, -32, [10, 0, 0, 0]);
+    assert(filled(ctx, 5, 5) && filled(ctx, 34, 5) && !filled(ctx, 34, 34) && filled(ctx, 5, 34), 'a negative size mirrors the corners');
+    // Path2D has it too; errors are as in a browser.
+    const path = new Path2D();
+    path.roundRect(4, 4, 32, 32, 10);
+    ctx = make(40, 40);
+    ctx.fill(path);
+    assert(filled(ctx, 20, 20) && !filled(ctx, 5, 5), 'Path2D');
+    for (const bad of [-1, [], [1, 2, 3, 4, 5], [{x: -1, y: 1}]]) {
+        let error;
+        try { make().roundRect(0, 0, 10, 10, bad); } catch (e) { error = e; }
+        assert(error instanceof RangeError, `radii ${JSON.stringify(bad)}: ${error}`);
+    }
+    ctx = make();
+    ctx.beginPath();
+    ctx.roundRect(0, 0, Infinity, 10, 4);
+    ctx.fill();
+    assert(!filled(ctx, 5, 5), 'a size that is not finite adds nothing');
+});
+
 test('strokes: width, caps, dashes, and no join without closePath', () => {
     const ctx = make(40, 40);
     ctx.strokeStyle = '#f00';

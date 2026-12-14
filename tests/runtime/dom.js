@@ -236,3 +236,103 @@ test('accessors and methods a library may take from the prototypes', () => {
     const childNodes = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
     assertEqual(childNodes.call(parsed.body).length, 1);
 });
+
+test('selectors: attributes, combinators and :not', () => {
+    const div = document.createElement('div');
+    div.innerHTML = '<ul id="list" class="menu main"><li class="item first" data-kind="a b" lang="en-US"><a href="https://example.com/x.png" rel="modulepreload">one</a></li>'
+        + '<li class="item"><span><a href="/y.jpg">two</a></span></li></ul><a title="outside">three</a>';
+    const texts = (selector) => div.querySelectorAll(selector).map((e) => e.textContent);
+    assertEqual(texts('a[rel="modulepreload"]'), ['one']);
+    assertEqual(texts("a[rel='modulepreload']"), ['one']);
+    assertEqual(texts('a[rel=modulepreload]'), ['one']);
+    assertEqual(texts('a[href]'), ['one', 'two']);
+    assertEqual(texts('[href^="https:"]'), ['one']);
+    assertEqual(texts('[href$=".jpg"]'), ['two']);
+    assertEqual(texts('[href*="example"]'), ['one']);
+    assertEqual(div.querySelectorAll('[data-kind~="b"]').length, 1);
+    assertEqual(div.querySelectorAll('[data-kind~="a b"]').length, 0);
+    assertEqual(div.querySelectorAll('[lang|="en"]').length, 1);
+    // Descendants and children.
+    assertEqual(texts('ul a'), ['one', 'two']);
+    assertEqual(texts('li > a'), ['one']);
+    assertEqual(texts('#list > li.item > span a'), ['two']);
+    assertEqual(texts('ul.menu.main li.first a, a[title]'), ['one', 'three']);
+    // As in a browser: the ancestors a selector names may lie outside of the element asked.
+    assertEqual(texts('div a'), ['one', 'two', 'three']);
+    assertEqual(texts('div > a'), ['three']);
+    assertEqual(texts('li:not(.first) a'), ['two']);
+    assertEqual(texts('a:not([href])'), ['three']);
+    assertEqual(texts('*'), ['onetwo', 'one', 'one', 'two', 'two', 'two', 'three']);
+    const link = div.querySelector('li > a');
+    assertEqual([link.matches('ul a'), link.matches('span a'), link.closest('li.item').className, link.closest('ul > li') === link.parentNode], [true, false, 'item first', true]);
+    // What is not supported says so, instead of matching the wrong elements.
+    for (const selector of ['a + b', 'a ~ b', 'a:hover', 'li:first-child', '', 'a,', '> a', 'a[href', 'a[href=]']) {
+        let error;
+        try { div.querySelectorAll(selector); } catch (e) { error = e; }
+        assert(error instanceof DOMException && error.name === 'SyntaxError', `'${selector}': ${error}`);
+    }
+});
+
+test('MutationObserver reports children, attributes and text, in a microtask', async () => {
+    const root = document.createElement('div'), child = document.createElement('p');
+    const seen = [];
+    const observer = new MutationObserver((records, self) => { assert(self === observer, 'the observer is the second argument'); seen.push(...records); });
+    observer.observe(root, {childList: true, subtree: true, attributes: true, attributeOldValue: true, characterData: true, characterDataOldValue: true});
+    root.appendChild(child);
+    assertEqual(seen.length, 0, 'nothing is reported before the script ends');
+    child.setAttribute('title', 'a');
+    child.setAttribute('title', 'b');
+    child.className = 'c';
+    child.removeAttribute('title');
+    child.removeAttribute('title'); // not there any more: no record
+    const text = document.createTextNode('one');
+    child.appendChild(text);
+    text.data = 'two';
+    const before = document.createElement('i');
+    root.insertBefore(before, child);
+    root.removeChild(child);
+    await Promise.resolve();
+    assertEqual(seen.map((r) => r.type), ['childList', 'attributes', 'attributes', 'attributes', 'attributes', 'childList', 'characterData', 'childList', 'childList']);
+    assertEqual([seen[0].target === root, seen[0].addedNodes[0] === child, seen[0].removedNodes.length, seen[0].previousSibling], [true, true, 0, null]);
+    assertEqual(seen.slice(1, 5).map((r) => [r.target === child, r.attributeName, r.oldValue]), [[true, 'title', null], [true, 'title', 'a'], [true, 'class', null], [true, 'title', 'b']]);
+    assertEqual([seen[5].target === child, seen[5].addedNodes[0] === text], [true, true]);
+    assertEqual([seen[6].target === text, seen[6].oldValue], [true, 'one']);
+    assertEqual([seen[7].addedNodes[0] === before, seen[7].nextSibling === child, seen[7].previousSibling], [true, true, null]);
+    assertEqual([seen[8].removedNodes[0] === child, seen[8].previousSibling === before, seen[8].nextSibling], [true, true, null]);
+
+    // Without subtree only the node itself counts; a filter names the attributes; old values are not kept unless asked for.
+    seen.length = 0;
+    observer.disconnect();
+    observer.observe(root, {attributeFilter: ['id']});
+    root.id = 'x';
+    root.title = 'y';
+    before.id = 'z';
+    root.appendChild(document.createElement('b'));
+    assertEqual(observer.takeRecords().map((r) => [r.type, r.attributeName, r.oldValue]), [['attributes', 'id', null]]);
+    await Promise.resolve();
+    assertEqual(seen.length, 0, 'takeRecords() empties the queue');
+
+    // After disconnect() nothing comes, also not what was queued.
+    root.id = 'again';
+    observer.disconnect();
+    root.id = 'later';
+    await Promise.resolve();
+    assertEqual(seen.length, 0);
+
+    // Two observers of one node; one that observes a node twice gets a record once.
+    const counts = [0, 0];
+    const first = new MutationObserver((records) => { counts[0] += records.length; });
+    const second = new MutationObserver((records) => { counts[1] += records.length; });
+    first.observe(root, {childList: true, subtree: true});
+    first.observe(before, {childList: true});
+    second.observe(before, {childList: true});
+    before.appendChild(document.createElement('u'));
+    await Promise.resolve();
+    assertEqual(counts, [1, 1]);
+    first.disconnect();
+    second.disconnect();
+
+    let error;
+    try { new MutationObserver(() => {}).observe(root, {}); } catch (e) { error = e; }
+    assert(error instanceof TypeError, 'options that observe nothing');
+});

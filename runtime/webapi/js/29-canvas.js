@@ -4,7 +4,7 @@
 // native.
 //
 // What Mapbox GL JS uses is implemented in full (docs/research/canvas2d.md).
-// Not implemented: shadows, filters, patterns, arcTo, roundRect, hit testing,
+// Not implemented: shadows, filters, patterns, arcTo, hit testing,
 // Path2D from SVG path data, text direction and spacing.  Their properties
 // keep what is assigned and have no effect; their methods do not exist.
 (function (native, internal) {
@@ -153,6 +153,50 @@
         arc(x, y, r, start, end, counterclockwise = false) { radius(n.path(target(this), ARC, x, y, r, start, end, counterclockwise ? 1 : 0), 'arc'); },
         ellipse(x, y, rx, ry, rotation, start, end, counterclockwise = false) {
             radius(n.path(target(this), ELLIPSE, x, y, rx, ry, rotation, start, end, counterclockwise ? 1 : 0), 'ellipse');
+        },
+        // A rectangle with rounded corners, made of lines and quarter
+        // ellipses.  `radii`: one radius or a list of one to four (top left,
+        // top right, bottom right, bottom left, as CSS has it); a radius is
+        // a number or a point {x, y}.
+        roundRect(x, y, w, h, radii = 0) {
+            const list = typeof radii === 'object' && radii !== null && typeof radii[Symbol.iterator] === 'function' ? [...radii] : [radii];
+            if (list.length < 1 || list.length > 4) throw new RangeError(`Failed to execute 'roundRect': ${list.length} radii provided. Between one and four radii are necessary.`);
+            [x, y, w, h] = [Number(x), Number(y), Number(w), Number(h)];
+            const corners = [];
+            let finite = [x, y, w, h].every(Number.isFinite);
+            for (const r of list) {
+                const corner = typeof r === 'object' && r !== null ? {x: Number(r.x ?? 0), y: Number(r.y ?? 0)} : {x: Number(r), y: Number(r)};
+                if (!Number.isFinite(corner.x) || !Number.isFinite(corner.y)) finite = false;
+                else if (corner.x < 0 || corner.y < 0) throw new RangeError(`Failed to execute 'roundRect': Radius value ${r} is negative.`);
+                corners.push(corner);
+            }
+            if (!finite) return; // as the other path methods: nothing is added
+            let [topLeft, topRight, bottomRight, bottomLeft] =
+                corners.length === 1 ? [corners[0], corners[0], corners[0], corners[0]] :
+                corners.length === 2 ? [corners[0], corners[1], corners[0], corners[1]] :
+                corners.length === 3 ? [corners[0], corners[1], corners[2], corners[1]] : corners;
+            // A negative size is the same rectangle drawn from its other side.
+            if (w < 0) { x += w; w = -w; [topLeft, topRight, bottomRight, bottomLeft] = [topRight, topLeft, bottomLeft, bottomRight]; }
+            if (h < 0) { y += h; h = -h; [topLeft, topRight, bottomRight, bottomLeft] = [bottomLeft, bottomRight, topRight, topLeft]; }
+            // Radii that do not fit are all scaled down by the same factor.
+            const room = (size, sum) => sum > 0 ? size / sum : 1;
+            const scale = Math.min(1, room(w, topLeft.x + topRight.x), room(h, topRight.y + bottomRight.y), room(w, bottomRight.x + bottomLeft.x), room(h, topLeft.y + bottomLeft.y));
+            const fit = (c) => ({x: c.x * scale, y: c.y * scale});
+            if (scale < 1) [topLeft, topRight, bottomRight, bottomLeft] = [fit(topLeft), fit(topRight), fit(bottomRight), fit(bottomLeft)];
+            const t = target(this), quarter = Math.PI / 2;
+            // A corner without a radius is the corner of the two lines.
+            const corner = (cx, cy, c, start) => { if (c.x > 0 && c.y > 0) n.path(t, ELLIPSE, cx, cy, c.x, c.y, 0, start, start + quarter, 0); };
+            n.path(t, MOVE, x + topLeft.x, y);
+            n.path(t, LINE, x + w - topRight.x, y);
+            corner(x + w - topRight.x, y + topRight.y, topRight, -quarter);
+            n.path(t, LINE, x + w, y + h - bottomRight.y);
+            corner(x + w - bottomRight.x, y + h - bottomRight.y, bottomRight, 0);
+            n.path(t, LINE, x + bottomLeft.x, y + h);
+            corner(x + bottomLeft.x, y + h - bottomLeft.y, bottomLeft, quarter);
+            n.path(t, LINE, x, y + topLeft.y);
+            corner(x + topLeft.x, y + topLeft.y, topLeft, 2 * quarter);
+            n.path(t, CLOSE);
+            n.path(t, MOVE, x, y);
         }
     });
     const paths = new WeakMap(); // Path2D -> native path

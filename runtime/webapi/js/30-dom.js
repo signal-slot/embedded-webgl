@@ -16,6 +16,82 @@
     internal.treeVersion = 0; // grows when a node enters or leaves a tree
     const changed = () => { internal.domVersion++; internal.boxesChanged?.(); };
 
+    // ------------------------------------------------ mutation observers
+    // What is recorded: children added and removed, attributes set and
+    // removed, the data of text nodes.  Not recorded: changes made through
+    // element.style (a page moves its elements every frame that way), and
+    // changes in a subtree after it left the observed tree.
+    const observing = new WeakMap(); // Node -> [{observer, options}]
+    const observerState = new WeakMap(); // MutationObserver -> {callback, records, nodes}
+    const toDeliver = new Set();
+    let anyObserver = false; // nothing is looked up before the first observe()
+    const deliverRecords = () => {
+        const observers = [...toDeliver];
+        toDeliver.clear();
+        for (const observer of observers) {
+            const state = observerState.get(observer);
+            const records = state.records.splice(0);
+            if (!records.length) continue;
+            try { state.callback.call(observer, records, observer); } catch (error) { internal.reportError(error); }
+        }
+    };
+    // Queues a record for the observers of `target` and of its ancestors.
+    const mutated = (type, target, details) => {
+        if (!anyObserver) return;
+        const told = new Set();
+        for (let node = target; node; node = node.parentNode) {
+            for (const {observer, options} of observing.get(node) ?? []) {
+                if (told.has(observer) || (node !== target && !options.subtree)) continue;
+                if (type === 'childList' && !options.childList) continue;
+                if (type === 'characterData' && !options.characterData) continue;
+                if (type === 'attributes' && (!options.attributes || (options.attributeFilter && !options.attributeFilter.includes(details.attributeName)))) continue;
+                told.add(observer);
+                const withOld = (type === 'attributes' && options.attributeOldValue) || (type === 'characterData' && options.characterDataOldValue);
+                observerState.get(observer).records.push(Object.freeze({
+                    type, target, addedNodes: details.addedNodes ?? [], removedNodes: details.removedNodes ?? [],
+                    previousSibling: details.previousSibling ?? null, nextSibling: details.nextSibling ?? null,
+                    attributeName: details.attributeName ?? null, attributeNamespace: null,
+                    oldValue: withOld ? details.oldValue : null,
+                }));
+                if (!toDeliver.size) queueMicrotask(deliverRecords);
+                toDeliver.add(observer);
+            }
+        }
+    };
+    class MutationObserver {
+        constructor(callback) {
+            if (typeof callback !== 'function') throw new TypeError("Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'.");
+            observerState.set(this, {callback, records: [], nodes: new Set()});
+        }
+        observe(target, options = {}) {
+            if (!(target instanceof Node)) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'.");
+            const o = {
+                childList: !!options.childList, subtree: !!options.subtree,
+                attributeOldValue: !!options.attributeOldValue, characterDataOldValue: !!options.characterDataOldValue,
+                attributeFilter: options.attributeFilter ? [...options.attributeFilter].map(String) : null,
+            };
+            // As the DOM standard has it: the "old value" and filter options imply their kind.
+            o.attributes = options.attributes ?? (o.attributeOldValue || !!o.attributeFilter);
+            o.characterData = options.characterData ?? o.characterDataOldValue;
+            if (!o.childList && !o.attributes && !o.characterData) {
+                throw new TypeError("Failed to execute 'observe' on 'MutationObserver': The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+            }
+            // Observing a node again replaces the options.
+            const list = (observing.get(target) ?? []).filter((r) => r.observer !== this);
+            list.push({observer: this, options: o});
+            observing.set(target, list);
+            observerState.get(this).nodes.add(target);
+            anyObserver = true;
+        }
+        disconnect() {
+            const state = observerState.get(this);
+            for (const node of state.nodes) observing.set(node, observing.get(node).filter((r) => r.observer !== this));
+            state.nodes.clear();
+            state.records.length = 0;
+        }
+        takeRecords() { return observerState.get(this).records.splice(0); }
+    }
+
     // ------------------------------------------------------------- nodes
     const kids = new WeakMap(); // Node -> child array
     const childrenOf = (node) => kids.get(node);
@@ -47,7 +123,11 @@
         // A fragment gives its children instead of itself.
         appendChild(child) {
             if (child instanceof DocumentFragment) { for (const c of child.childNodes) this.appendChild(c); return child; }
-            this.#adopt(child); childrenOf(this).push(child); return child;
+            this.#adopt(child);
+            const list = childrenOf(this);
+            list.push(child);
+            mutated('childList', this, {addedNodes: [child], previousSibling: list.at(-2)});
+            return child;
         }
         insertBefore(child, reference) {
             if (reference === null || reference === undefined) return this.appendChild(child);
@@ -55,8 +135,9 @@
             if (child === reference) return child;
             if (child instanceof DocumentFragment) { for (const c of child.childNodes) this.insertBefore(c, reference); return child; }
             this.#adopt(child);
-            const list = childrenOf(this);
-            list.splice(list.indexOf(reference), 0, child);
+            const list = childrenOf(this), at = list.indexOf(reference);
+            list.splice(at, 0, child);
+            mutated('childList', this, {addedNodes: [child], previousSibling: list[at - 1], nextSibling: reference});
             return child;
         }
         removeChild(child) {
@@ -64,6 +145,7 @@
             if (i < 0) throw new DOMException('The node to be removed is not a child of this node.', 'NotFoundError');
             list.splice(i, 1);
             child.#parent = null;
+            mutated('childList', this, {removedNodes: [child], previousSibling: list[i - 1], nextSibling: list[i]});
             internal.treeVersion++;
             changed();
             internal.treeChanged?.();
@@ -91,7 +173,12 @@
         #data = '';
         constructor(data = '') { super(); this.#data = String(data); }
         get data() { return this.#data; }
-        set data(value) { this.#data = String(value); changed(); }
+        set data(value) {
+            const oldValue = this.#data;
+            this.#data = String(value);
+            changed();
+            mutated('characterData', this, {oldValue});
+        }
         get nodeType() { return 3; }
         get nodeName() { return '#text'; }
         get textContent() { return this.data; }
@@ -217,16 +304,95 @@
         return voidElements.has(node.localName) ? `<${node.localName}${attributes}>` : `<${node.localName}${attributes}>${node.innerHTML}</${node.localName}>`;
     };
 
-    // Only what is needed: '*', a tag name, '.class', '#id', 'tag.class', and comma-separated lists of those.
+    // Selectors: a tag name or '*', '#id', '.class', '[attribute]' with the
+    // operators = ~= |= ^= $= *=, ':not(...)' of those, joined by descendant
+    // (space) and child ('>') combinators, in comma-separated lists.  Not
+    // supported: sibling combinators and the other pseudo-classes.
     const compileSelector = (selector) => {
-        const parts = String(selector).split(',').map((s) => s.trim()).map((s) => {
-            const m = /^(\*|[\w-]+)?((?:[.#][\w-]+)*)$/.exec(s);
-            if (!m) throw new DOMException(`'${selector}' is not a supported selector.`, 'SyntaxError');
-            const tag = m[1] && m[1] !== '*' ? m[1].toLowerCase() : null;
-            const classes = [...m[2].matchAll(/\.([\w-]+)/g)].map((c) => c[1]);
-            const id = /#([\w-]+)/.exec(m[2])?.[1] ?? null;
-            return (e) => (!tag || e.localName === tag) && (id === null || e.id === id) && classes.every((c) => e.classList.contains(c));
-        });
+        const unsupported = () => new DOMException(`'${selector}' is not a supported selector.`, 'SyntaxError');
+        const text = String(selector);
+        let at = 0;
+        const skipSpace = () => { const from = at; while (/\s/.test(text[at] ?? '')) at++; return at > from; };
+        const name = () => {
+            const m = /^(?:[\w-]|[^\x00-\x7f]|\\.)+/.exec(text.slice(at));
+            if (!m) throw unsupported();
+            at += m[0].length;
+            return m[0].replace(/\\(.)/g, '$1');
+        };
+        const attribute = () => {
+            skipSpace();
+            const key = name().toLowerCase();
+            skipSpace();
+            let test = (value) => value !== null;
+            const op = /^([~|^$*]?=)/.exec(text.slice(at));
+            if (op) {
+                at += op[1].length;
+                skipSpace();
+                const quoted = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/.exec(text.slice(at));
+                let wanted;
+                if (quoted) { at += quoted[0].length; wanted = (quoted[1] ?? quoted[2]).replace(/\\(.)/g, '$1'); } else wanted = name();
+                test = {
+                    '=': (v) => v === wanted,
+                    '~=': (v) => v !== null && wanted !== '' && v.split(/\s+/).includes(wanted),
+                    '|=': (v) => v !== null && (v === wanted || v.startsWith(`${wanted}-`)),
+                    '^=': (v) => v !== null && wanted !== '' && v.startsWith(wanted),
+                    '$=': (v) => v !== null && wanted !== '' && v.endsWith(wanted),
+                    '*=': (v) => v !== null && wanted !== '' && v.includes(wanted),
+                }[op[1]];
+                skipSpace();
+            }
+            if (text[at++] !== ']') throw unsupported();
+            return (e) => test(e.getAttribute(key));
+        };
+        // One element: 'tag#id.class[attribute]:not(...)'.
+        const compound = () => {
+            const tests = [];
+            if (text[at] === '*') at++;
+            else if (/[\w-]|[^\x00-\x7f]/.test(text[at] ?? '')) { const tag = name().toLowerCase(); tests.push((e) => e.localName === tag); }
+            else if (!'#.[:'.includes(text[at] ?? ' ')) throw unsupported();
+            for (;;) {
+                const c = text[at];
+                if (c === '#') { at++; const id = name(); tests.push((e) => e.id === id); }
+                else if (c === '.') { at++; const cls = name(); tests.push((e) => e.classList.contains(cls)); }
+                else if (c === '[') { at++; tests.push(attribute()); }
+                else if (text.startsWith(':not(', at)) {
+                    at += 5;
+                    skipSpace();
+                    const inner = compound();
+                    skipSpace();
+                    if (text[at++] !== ')') throw unsupported();
+                    tests.push((e) => !inner(e));
+                } else break;
+            }
+            return (e) => tests.every((t) => t(e));
+        };
+        // 'a b > c': the last compound is the element itself, the others its ancestors.
+        const complex = () => {
+            const steps = [{test: compound(), child: false}];
+            for (;;) {
+                const spaced = skipSpace();
+                if (at >= text.length || text[at] === ',') break;
+                let child = false;
+                if (text[at] === '>') { child = true; at++; skipSpace(); } else if (!spaced) throw unsupported();
+                steps.push({test: compound(), child});
+            }
+            const matches = (e, index) => {
+                if (!steps[index].test(e)) return false;
+                if (index === 0) return true;
+                let parent = e.parentElement;
+                if (steps[index].child) return !!parent && matches(parent, index - 1);
+                for (; parent; parent = parent.parentElement) if (matches(parent, index - 1)) return true;
+                return false;
+            };
+            return (e) => matches(e, steps.length - 1);
+        };
+        const parts = [];
+        for (;;) {
+            skipSpace();
+            parts.push(complex());
+            if (at >= text.length) break;
+            if (text[at++] !== ',') throw unsupported();
+        }
         return (e) => parts.some((p) => p(e));
     };
     const descendants = function* (node) {
@@ -268,13 +434,27 @@
         getAttribute(name) { return name === 'style' && this.#style ? this.#style.cssText : this.#attributes.get(String(name).toLowerCase()) ?? null; }
         setAttribute(name, value) {
             name = String(name).toLowerCase();
+            const oldValue = this.getAttribute(name);
             if (name === 'style') this.style.cssText = value;
             else this.#attributes.set(name, String(value));
             changed();
+            mutated('attributes', this, {attributeName: name, oldValue});
         }
-        setAttributeNS(namespace, name, value) { this.#attributes.set(String(name), String(value)); changed(); }
+        setAttributeNS(namespace, name, value) {
+            name = String(name);
+            const oldValue = this.#attributes.get(name) ?? null;
+            this.#attributes.set(name, String(value));
+            changed();
+            mutated('attributes', this, {attributeName: name, oldValue});
+        }
         getAttributeNS(namespace, name) { return this.#attributes.get(String(name)) ?? null; }
-        removeAttribute(name) { this.#attributes.delete(String(name).toLowerCase()); changed(); }
+        removeAttribute(name) {
+            name = String(name).toLowerCase();
+            const oldValue = this.#attributes.get(name) ?? null;
+            if (!this.#attributes.delete(name)) return;
+            changed();
+            mutated('attributes', this, {attributeName: name, oldValue});
+        }
         hasAttribute(name) { return this.#attributes.has(String(name).toLowerCase()); }
         toggleAttribute(name, force) {
             const on = force === undefined ? !this.hasAttribute(name) : !!force;
@@ -526,7 +706,7 @@
 
     internal.document = new Document();
     Object.assign(globalThis, {Node, Text, Element, HTMLElement, SVGElement, HTMLDivElement, HTMLSpanElement, HTMLButtonElement, HTMLAnchorElement,
-        HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DocumentFragment, DOMParser, DOMRect, DOMTokenList,
+        HTMLImageElement, HTMLVideoElement, HTMLCanvasElement, Document, HTMLDocument: Document, DocumentFragment, DOMParser, MutationObserver, DOMRect, DOMTokenList,
         UIEvent, MouseEvent, WheelEvent, PointerEvent, KeyboardEvent, FocusEvent, TouchEvent, Touch});
     Object.assign(internal, {Node, Element, HTMLCanvasElement, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, TouchEvent, Touch, UIEvent});
 })
