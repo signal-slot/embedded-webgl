@@ -91,6 +91,12 @@
             multiDrawArraysInstancedWEBGL(...args) { priv.multiDrawArraysInstanced.call(gl, ...args); },
             multiDrawElementsInstancedWEBGL(...args) { priv.multiDrawElementsInstanced.call(gl, ...args); }
         }),
+        EXT_clip_control: (gl) => ({LOWER_LEFT_EXT: 0x8CA1, UPPER_LEFT_EXT: 0x8CA2, NEGATIVE_ONE_TO_ONE_EXT: 0x935E, ZERO_TO_ONE_EXT: 0x935F,
+            CLIP_ORIGIN_EXT: 0x935C, CLIP_DEPTH_MODE_EXT: 0x935D,
+            clipControlEXT(origin, depth) { priv.clipControl.call(gl, origin, depth); }}),
+        // Textures and renderbuffers of 16 bits per channel, normalized.
+        EXT_texture_norm16: () => ({R16_EXT: 0x822A, RG16_EXT: 0x822C, RGB16_EXT: 0x8054, RGBA16_EXT: 0x805B, R16_SNORM_EXT: 0x8F98,
+            RG16_SNORM_EXT: 0x8F99, RGB16_SNORM_EXT: 0x8F9A, RGBA16_SNORM_EXT: 0x8F9B}),
         // In a shader: "#extension GL_ANGLE_clip_cull_distance : require", gl_ClipDistance and gl_CullDistance.
         WEBGL_clip_cull_distance: () => ({MAX_CLIP_DISTANCES_WEBGL: 0x0D32, MAX_CULL_DISTANCES_WEBGL: 0x82F9,
             MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: 0x82FA, CLIP_DISTANCE0_WEBGL: 0x3000, CLIP_DISTANCE1_WEBGL: 0x3001,

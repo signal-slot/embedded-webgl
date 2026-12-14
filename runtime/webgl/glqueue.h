@@ -43,7 +43,8 @@ public:
     static void makeCurrent(GlQueue *queue);
     static GlQueue *current();
     // A function that queues the OpenGL ES function `name` ("glDrawArrays"),
-    // or null for one the runtime does not use.  Also "ewglQueueFailed", a
+    // or null for one the runtime does not use, and for a function of an
+    // extension that the driver of the current queue lacks (setFunctions()).  Also "ewglQueueFailed", a
     // bool() that says whether failed() is true for the current queue.
     static void *function(const char *name);
 

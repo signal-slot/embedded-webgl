@@ -478,6 +478,15 @@ void *GlQueue::function(const char *name)
         return Choose<&Gl::member>::get();
     EWGL_GL_FUNCTIONS(X)
 #undef X
+    // A function of an extension is there only when the driver of the
+    // current queue has it: the caller offers the extension by that.
+#define X(result, member, args)                                              \
+    if (!strcmp(name, "gl" #member)) {                                       \
+        const GlQueue *queue = current();                                    \
+        return queue && queue->functions().member ? Choose<&Gl::member>::get() : nullptr; \
+    }
+    EWGL_GL_OPTIONAL_FUNCTIONS(X)
+#undef X
     return nullptr;
 }
 

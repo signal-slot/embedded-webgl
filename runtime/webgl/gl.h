@@ -172,6 +172,11 @@ namespace ewgl {
     X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))
+
+// Functions of extensions.  A driver without the extension lacks them: the
+// pointer is null then, and the WebGL layer does not offer what needs it.
+#define EWGL_GL_OPTIONAL_FUNCTIONS(X) \
+    X(void, ClipControlEXT, (GLenum, GLenum))
 // clang-format on
 
 // bufferData of at least this many bytes is checked by the runtime on its own
@@ -187,6 +192,7 @@ constexpr unsigned long long replacedBufferBytes = 64 * 1024;
 struct Gl {
 #define X(result, name, args) result (*name) args = nullptr;
     EWGL_GL_FUNCTIONS(X)
+    EWGL_GL_OPTIONAL_FUNCTIONS(X)
 #undef X
     // Set when the functions queue the calls for another thread (GlQueue,
     // docs/glthread.md): true once that thread has refused a call, and the
@@ -197,7 +203,8 @@ struct Gl {
     void (*queueResume)() = nullptr;
 
     // Fills the table.  Returns the name of the first function that is
-    // missing, or null when all were found.
+    // missing, or null when all were found; a function of an extension may
+    // be missing.
     template <class Resolve>
     const char *load(Resolve resolve)
     {
@@ -206,6 +213,9 @@ struct Gl {
     if (!name)                                                        \
         return "gl" #name;
         EWGL_GL_FUNCTIONS(X)
+#undef X
+#define X(result, name, args) name = reinterpret_cast<result (*) args>(resolve("gl" #name));
+        EWGL_GL_OPTIONAL_FUNCTIONS(X)
 #undef X
         queueFailed = reinterpret_cast<bool (*)()>(resolve("ewglQueueFailed"));
         queueResume = reinterpret_cast<void (*)()>(resolve("ewglQueueResume"));

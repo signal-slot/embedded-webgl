@@ -58,7 +58,12 @@ enum : GLenum {
     MAX_CLIENT_WAIT_TIMEOUT_WEBGL = 0x9247,
     // WEBGL_clip_cull_distance (EXT_clip_cull_distance)
     MAX_CLIP_DISTANCES_EXT = 0x0D32, MAX_CULL_DISTANCES_EXT = 0x82F9, MAX_COMBINED_CLIP_AND_CULL_DISTANCES_EXT = 0x82FA,
-    CLIP_DISTANCE0_EXT = 0x3000, CLIP_DISTANCE7_EXT = 0x3007
+    CLIP_DISTANCE0_EXT = 0x3000, CLIP_DISTANCE7_EXT = 0x3007,
+    // EXT_clip_control
+    CLIP_ORIGIN_EXT = 0x935C, CLIP_DEPTH_MODE_EXT = 0x935D,
+    // EXT_texture_norm16
+    R16_EXT = 0x822A, RG16_EXT = 0x822C, RGB16_EXT = 0x8054, RGBA16_EXT = 0x805B,
+    R16_SNORM_EXT = 0x8F98, RG16_SNORM_EXT = 0x8F99, RGB16_SNORM_EXT = 0x8F9A, RGBA16_SNORM_EXT = 0x8F9B
 };
 
 // The uniform that stands for gl_DrawID of WEBGL_multi_draw (translateShader()).
@@ -80,7 +85,7 @@ struct Context;
 // functions of the extension are refused, as WebGL asks.
 enum Extension : uint32_t {
     ExtS3tc = 1 << 0, ExtS3tcSrgb = 1 << 1, ExtRgtc = 1 << 2, ExtBptc = 1 << 3, ExtEtc = 1 << 4, ExtAstc = 1 << 5,
-    ExtMultiDraw = 1 << 6, ExtClipCullDistance = 1 << 7
+    ExtMultiDraw = 1 << 6, ExtClipCullDistance = 1 << 7, ExtClipControl = 1 << 8, ExtNorm16 = 1 << 9
 };
 
 // A compressed texture format: blocks of `blockWidth` x `blockHeight` pixels,
@@ -986,16 +991,27 @@ DIRECT(generateMipmap, GenerateMipmap(U(a, 0)))
 DIRECT(texParameteri, TexParameteri(U(a, 0), U(a, 1), I(a, 2)))
 DIRECT(texParameterf, TexParameterf(U(a, 0), U(a, 1), F(a, 2)))
 
-// A compressed format is known to WebGL only when its extension is enabled.
-// The driver would take it without.
+// An internal format of an extension is known to WebGL only when the
+// extension is enabled.  The driver would take it without.
 bool usableFormat(Context *c, GLenum format, const char *function)
 {
-    const CompressedFormat *compressed = compressedFormat(format);
-    if (!compressed || (c->enabled & compressed->extension))
+    uint32_t extension = 0;
+    switch (format) {
+    case R16_EXT: case RG16_EXT: case RGB16_EXT: case RGBA16_EXT:
+    case R16_SNORM_EXT: case RG16_SNORM_EXT: case RGB16_SNORM_EXT: case RGBA16_SNORM_EXT:
+        extension = ExtNorm16;
+        break;
+    default:
+        if (const CompressedFormat *compressed = compressedFormat(format))
+            extension = compressed->extension;
+        break;
+    }
+    if (!extension || (c->enabled & extension))
         return true;
-    c->fail(GL_INVALID_ENUM, function, "a compressed format whose extension is not enabled");
+    c->fail(GL_INVALID_ENUM, function, "a format whose extension is not enabled");
     return false;
 }
+
 METHOD(texStorage2D)
 {
     SELF;
@@ -1027,6 +1043,8 @@ void renderbufferStorageCommon(const Info &a, bool multisample)
         return c->fail(GL_INVALID_OPERATION, function, "no renderbuffer is bound");
     if (w < 0 || h < 0 || samples < 0 || w > c->maxRenderbufferSize || h > c->maxRenderbufferSize)
         return c->fail(GL_INVALID_VALUE, function, "a negative or too large size, or a negative number of samples");
+    if (!usableFormat(c, format, function))
+        return;
     if (format == GL_DEPTH_STENCIL)
         format = GL_DEPTH24_STENCIL8;
     if (multisample)
@@ -2596,6 +2614,8 @@ METHOD(texImage2D)
     SELF;
     if (a.Length() < 9)
         return throwTypeError(a, "texImage2D: this overload is handled by the runtime's script");
+    if (!usableFormat(c, U(a, 2), "texImage2D"))
+        return;
     const Upload upload = arrayUpload(c, a, "texImage2D", 8, I(a, 3), I(a, 4), 1, U(a, 6), U(a, 7), true, true);
     if (upload.ok)
         c->gl.TexImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), U(a, 7), upload.pixels);
@@ -2616,6 +2636,8 @@ METHOD(texSubImage2D)
 METHOD(texImage3D)
 {
     SELF;
+    if (!usableFormat(c, U(a, 2), "texImage3D"))
+        return;
     const Upload upload = arrayUpload(c, a, "texImage3D", 9, I(a, 3), I(a, 4), I(a, 5), U(a, 7), U(a, 8), true, false);
     if (upload.ok)
         c->gl.TexImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), U(a, 7), U(a, 8), upload.pixels);
@@ -3474,6 +3496,14 @@ METHOD(getParameter)
             break;
         return result.Set(c->gl.IsEnabled(name) == GL_TRUE);
 
+    case CLIP_ORIGIN_EXT: case CLIP_DEPTH_MODE_EXT: {
+        if (!(c->enabled & ExtClipControl))
+            break;
+        GLint value = 0;
+        c->gl.GetIntegerv(name, &value);
+        return result.Set(uint32_t(value));
+    }
+
     case GL_BLEND: case GL_CULL_FACE: case GL_DEPTH_TEST: case GL_DITHER: case GL_POLYGON_OFFSET_FILL: case GL_SCISSOR_TEST:
     case GL_STENCIL_TEST: case GL_DEPTH_WRITEMASK: case GL_SAMPLE_COVERAGE_INVERT: case GL_RASTERIZER_DISCARD:
     case GL_SAMPLE_ALPHA_TO_COVERAGE: case GL_SAMPLE_COVERAGE: {
@@ -3591,6 +3621,8 @@ const struct {
     {"GL_EXT_texture_compression_bptc", "EXT_texture_compression_bptc", ExtBptc},
     {"GL_KHR_texture_compression_astc_ldr", "WEBGL_compressed_texture_astc", ExtAstc},
     {"GL_EXT_clip_cull_distance", "WEBGL_clip_cull_distance", ExtClipCullDistance},
+    {"GL_EXT_clip_control", "EXT_clip_control", ExtClipControl},
+    {"GL_EXT_texture_norm16", "EXT_texture_norm16", ExtNorm16},
     // ETC2 and EAC are a part of OpenGL ES 3.0.
     {nullptr, "WEBGL_compressed_texture_etc", ExtEtc},
     // Done here with what OpenGL ES 3.0 has (multiDrawArraysCommon()): no
@@ -3608,6 +3640,14 @@ METHOD(enableExtension)
     for (const auto &entry : knownExtensions)
         if (name == entry.webgl)
             c->enabled |= entry.bit;
+}
+
+// clipControl(origin, depth): EXT_clip_control.clipControlEXT().
+METHOD(clipControl)
+{
+    SELF;
+    if (c->enabled & ExtClipControl)
+        c->gl.ClipControlEXT(U(a, 0), U(a, 1));
 }
 
 // astcProfiles(): what WEBGL_compressed_texture_astc.getSupportedProfiles() returns.
@@ -3687,9 +3727,14 @@ void createContext(const Info &a)
         const char *name = reinterpret_cast<const char *>(gl.GetStringi(GL_EXTENSIONS, GLuint(i)));
         if (!name)
             continue;
-        for (const auto &entry : knownExtensions)
-            if (entry.native && !strcmp(name, entry.native))
-                c->extensions.push_back(entry.webgl);
+        for (const auto &entry : knownExtensions) {
+            if (!entry.native || strcmp(name, entry.native))
+                continue;
+            // Not without the function of the extension.
+            if (entry.bit == ExtClipControl && !gl.ClipControlEXT)
+                continue;
+            c->extensions.push_back(entry.webgl);
+        }
         if (!strcmp(name, "GL_KHR_texture_compression_astc_hdr"))
             c->astcHdr = true;
     }
@@ -3779,7 +3824,7 @@ const MethodEntry methods[] = {
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
-                                       M(enableExtension), M(astcProfiles), M(multiDrawArrays), M(multiDrawArraysInstanced),
+                                       M(enableExtension), M(astcProfiles), M(clipControl), M(multiDrawArrays), M(multiDrawArraysInstanced),
                                        M(multiDrawElements), M(multiDrawElementsInstanced)};
 #undef M
 
