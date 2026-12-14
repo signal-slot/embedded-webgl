@@ -32,7 +32,7 @@ cmake --build build-arm64 --target ewgl-run-native
 ```
 
 コンパイラは V8 のビルドに使う clang である。sysroot の中の GCC 14 の libstdc++ を使うので、できたバイナリはボードのライブラリだけで動く。
-strip した `ewgl-run-native` は 51 MB だった。
+strip した `ewgl-run-native` は 46.7 MB だった。
 
 ## 3. 試験
 
@@ -72,7 +72,7 @@ strip した `ewgl-run-native` は 51 MB だった。
   `render()` の呼び出しだけで 67 ms かかっている。内訳は測っていない。
 - **東京のページは読み込めて動くが、絵が欠ける。**
   「ready」まで 24.6 秒。駅名の看板、広告、木が描かれない。
-  ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためで、検証エラーが 18 種類出る（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
+  ページが使う WebGPU の機能が、OpenGL ES の上の互換モードにないためで、2 種類の検証エラーが 18 回ずつ出る（`docs/webgpu.md` の「What the OpenGL backend cannot do」）。
   このページを正しく描くには Vulkan のドライバが要る。
 
 ## 5. 確かめていないこと
