@@ -388,6 +388,9 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # What three.js draws through WebGL extensions (multi-draw, compressed textures), read back and checked.
     add_test(NAME three.extensions COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/three-extensions.png ${three}/extensions.js)
+    # Text on a 2D canvas as a CanvasTexture, and a PNG file through TextureLoader, read back and checked.
+    add_test(NAME three.canvas-texture COMMAND ewgl-run --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/three-canvas-texture.png ${three}/canvas-texture.js)
     # Without Qt.
     add_test(NAME native.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
@@ -395,7 +398,10 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-extensions.png ${three}/extensions.js)
     add_test(NAME native.three.addons COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-addons.png --import =${three}/addons.mjs)
-    set_tests_properties(three.scene three.addons three.extensions native.three.scene native.three.addons native.three.extensions
+    add_test(NAME native.three.canvas-texture COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-canvas-texture.png ${three}/canvas-texture.js)
+    set_tests_properties(three.scene three.addons three.extensions three.canvas-texture
+        native.three.scene native.three.addons native.three.extensions native.three.canvas-texture
         PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
