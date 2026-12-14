@@ -392,7 +392,13 @@
             const state = S(this);
             const id = call(OP.CreateTextureView, S(state.device).id, state.id, descriptor === undefined ? undefined : json(descriptor));
             // The view keeps its texture alive, as it does in the library.
-            return make(GPUTextureView, {id, device: state.device, label: descriptor?.label, texture: this});
+            // The other members are what sameSubresources() compares.
+            const baseMipLevel = Number(descriptor?.baseMipLevel ?? 0);
+            return make(GPUTextureView, {
+                id, device: state.device, label: descriptor?.label, texture: this, baseMipLevel,
+                mipLevelCount: Number(descriptor?.mipLevelCount ?? state.mipLevelCount - baseMipLevel),
+                aspect: descriptor?.aspect ?? 'all', swizzle: descriptor?.swizzle ?? 'rgba'
+            });
         }
         destroy() {
             const state = S(this);
@@ -418,7 +424,7 @@
         // with one view dimension only, and says which: the one it was made
         // with, or else the one that goes with its shape.
         let bindingDimension = descriptor.textureBindingViewDimension;
-        if (!S(device).features.has('core-features-and-limits')) bindingDimension ??= dimension !== '2d' ? dimension : depthOrArrayLayers === 1 ? '2d' : '2d-array';
+        if (S(device).compatibility) bindingDimension ??= dimension !== '2d' ? dimension : depthOrArrayLayers === 1 ? '2d' : '2d-array';
         return make(GPUTexture, {
             id, device, label: descriptor.label, width, height, depthOrArrayLayers,
             mipLevelCount: Number(descriptor.mipLevelCount ?? 1), sampleCount: Number(descriptor.sampleCount ?? 1),
@@ -461,7 +467,8 @@
     const getBindGroupLayout = function getBindGroupLayout(index) {
         const state = S(this);
         const id = call(OP.PipelineGetBindGroupLayout, S(state.device).id, state.id, Number(index));
-        return make(GPUBindGroupLayout, {id, device: state.device});
+        // `pipeline`: checkViews() asks whose layout this is.
+        return make(GPUBindGroupLayout, {id, device: state.device, pipeline: this});
     };
     class GPURenderPipeline { constructor() { illegal(); } }
     class GPUComputePipeline { constructor() { illegal(); } }
@@ -492,13 +499,54 @@
         return id;
     };
     const labelIndex = (state, label) => state.labels.push(String(label)) - 1;
-    const recorder = (device, extra) => ({device, data: new Float64Array(64), length: 0, used: [], labels: [], ended: false, ...extra});
+    // `pipeline`, `groups`, `unchecked` and `error` are for checkViews().
+    const recorder = (device, extra) => ({
+        device, data: new Float64Array(64), length: 0, used: [], labels: [], ended: false,
+        pipeline: null, groups: [], unchecked: false, error: null, ...extra
+    });
     const commands = (state) => state.data.subarray(0, state.length);
+
+    // The rule of compatibility mode for a draw and a dispatch ("Validate
+    // encoder bind groups" in the standard): the views of one texture that
+    // the bind groups of the pipeline bind must show the same mip levels and
+    // the same aspect, with the same swizzle.  OpenGL ES has no texture
+    // views: it keeps one such choice for each texture.  wgpu does not check
+    // this, and its OpenGL backend then drops what a shader writes.
+    // A failure makes the encoder invalid, like every failure of a draw.
+    const sameSubresources = (a, b) =>
+        a.baseMipLevel === b.baseMipLevel && a.mipLevelCount === b.mipLevelCount && a.aspect === b.aspect && a.swizzle === b.swizzle;
+    const checkViews = (state) => {
+        if (!state.unchecked || state.error || !state.pipeline) return;
+        state.unchecked = false;
+        const pipeline = S(state.pipeline), seen = [];
+        for (let index = 0; index < state.groups.length; index++) {
+            const group = state.groups[index];
+            if (!group || !group.views.length) continue;
+            // The pipeline uses the group at `index` when its layout has one
+            // there.  With an automatic layout these are the groups made
+            // from the pipeline's own getBindGroupLayout().
+            if (pipeline.slots ? !pipeline.slots[index] : S(group.layout).pipeline !== state.pipeline) continue;
+            for (const view of group.views) {
+                if (seen.some((other) => other.texture === view.texture && !sameSubresources(other, view))) {
+                    state.error = 'In compatibility mode the views of one texture that a draw or a dispatch binds must have the same baseMipLevel, mipLevelCount, aspect and swizzle.';
+                    return;
+                }
+                seen.push(view);
+            }
+        }
+    };
+    // Called by every draw and dispatch before it is recorded.
+    const drawing = (state) => {
+        if (S(state.device).compatibility && !state.ended) checkViews(state);
+        return state;
+    };
 
     const sharedMethods = (pipelineClass) => ({
         setPipeline(pipeline) {
             const state = S(this);
             record(state, CMD.SetPipeline, used(state, pipeline, pipelineClass, 'setPipeline'));
+            state.pipeline = pipeline;
+            state.unchecked = true;
         },
         // (index, bindGroup, dynamicOffsets?) and (index, bindGroup, dynamicOffsetsData, start, length)
         setBindGroup(index, bindGroup, offsets, start, length) {
@@ -513,6 +561,9 @@
                 }
             }
             record(state, CMD.SetBindGroup, Number(index), id, list.length, ...list);
+            if (state.ended) return;
+            state.groups[Number(index)] = id ? S(bindGroup) : null;
+            state.unchecked = true;
         },
         pushDebugGroup(label) { const state = S(this); record(state, CMD.PushDebugGroup, labelIndex(state, label)); },
         popDebugGroup() { record(S(this), CMD.PopDebugGroup); },
@@ -531,17 +582,17 @@
             record(state, CMD.SetVertexBuffer, Number(slot), id, Number(offset), size === undefined ? -1 : Number(size));
         },
         draw(vertexCount, instanceCount = 1, firstVertex = 0, firstInstance = 0) {
-            record(S(this), CMD.Draw, Number(vertexCount), Number(instanceCount), Number(firstVertex), Number(firstInstance));
+            record(drawing(S(this)), CMD.Draw, Number(vertexCount), Number(instanceCount), Number(firstVertex), Number(firstInstance));
         },
         drawIndexed(indexCount, instanceCount = 1, firstIndex = 0, baseVertex = 0, firstInstance = 0) {
-            record(S(this), CMD.DrawIndexed, Number(indexCount), Number(instanceCount), Number(firstIndex), Number(baseVertex), Number(firstInstance));
+            record(drawing(S(this)), CMD.DrawIndexed, Number(indexCount), Number(instanceCount), Number(firstIndex), Number(baseVertex), Number(firstInstance));
         },
         drawIndirect(buffer, offset) {
-            const state = S(this);
+            const state = drawing(S(this));
             record(state, CMD.DrawIndirect, used(state, buffer, GPUBuffer, 'drawIndirect'), Number(offset));
         },
         drawIndexedIndirect(buffer, offset) {
-            const state = S(this);
+            const state = drawing(S(this));
             record(state, CMD.DrawIndexedIndirect, used(state, buffer, GPUBuffer, 'drawIndexedIndirect'), Number(offset));
         }
     };
@@ -554,9 +605,13 @@
         state.ended = true;
         const encoder = S(state.encoder);
         encoder.pass = null;
-        state.descriptor.$labels = state.labels;
-        call(operation, S(state.device).id, encoder.id, JSON.stringify(state.descriptor), commands(state));
-        state.used = state.data = null;
+        // An invalid pass makes its encoder invalid: finish() says why.
+        if (state.error) encoder.error ??= state.error;
+        if (!encoder.error) {
+            state.descriptor.$labels = state.labels;
+            call(operation, S(state.device).id, encoder.id, JSON.stringify(state.descriptor), commands(state));
+        }
+        state.used = state.data = state.groups = null;
     };
 
     class GPURenderPassEncoder {
@@ -574,7 +629,12 @@
         executeBundles(bundles) {
             const state = S(this);
             const ids = Array.from(bundles, (bundle) => used(state, bundle, GPURenderBundle, 'executeBundles'));
+            if (ids.includes(0)) state.error ??= 'executeBundles: a render bundle is not valid.';
             record(state, CMD.ExecuteBundles, ids.length, ...ids);
+            // The bundles leave no pipeline and no bind groups behind.
+            if (state.ended) return;
+            state.pipeline = null;
+            state.groups = [];
         }
         end() { endPass(S(this), OP.RenderPass); }
     }
@@ -582,9 +642,9 @@
 
     class GPUComputePassEncoder {
         constructor() { illegal(); }
-        dispatchWorkgroups(x, y = 1, z = 1) { record(S(this), CMD.DispatchWorkgroups, Number(x), Number(y), Number(z)); }
+        dispatchWorkgroups(x, y = 1, z = 1) { record(drawing(S(this)), CMD.DispatchWorkgroups, Number(x), Number(y), Number(z)); }
         dispatchWorkgroupsIndirect(buffer, offset) {
-            const state = S(this);
+            const state = drawing(S(this));
             record(state, CMD.DispatchWorkgroupsIndirect, used(state, buffer, GPUBuffer, 'dispatchWorkgroupsIndirect'), Number(offset));
         }
         end() { endPass(S(this), OP.ComputePass); }
@@ -598,10 +658,15 @@
             const state = S(this);
             if (state.ended) { ended(state); return make(GPURenderBundle, {id: 0, device: state.device, label: descriptor?.label}); }
             state.ended = true;
-            state.descriptor.$labels = state.labels;
-            state.descriptor.$bundle = encode(descriptor) ?? {};
-            const id = call(OP.CreateRenderBundle, S(state.device).id, JSON.stringify(state.descriptor), commands(state));
-            state.used = state.data = null;
+            let id = 0;
+            if (state.error) {
+                raise(S(state.device), 'validation', state.error);
+            } else {
+                state.descriptor.$labels = state.labels;
+                state.descriptor.$bundle = encode(descriptor) ?? {};
+                id = call(OP.CreateRenderBundle, S(state.device).id, JSON.stringify(state.descriptor), commands(state));
+            }
+            state.used = state.data = state.groups = null;
             return make(GPURenderBundle, {id, device: state.device, label: descriptor?.label});
         }
     }
@@ -664,7 +729,8 @@
             let id = 0;
             if (state.usable) {
                 state.finished = true;
-                id = call(OP.EncoderFinish, S(state.device).id, state.id, descriptor === undefined ? undefined : json(descriptor));
+                if (state.error) raise(S(state.device), 'validation', state.error);
+                else id = call(OP.EncoderFinish, S(state.device).id, state.id, descriptor === undefined ? undefined : json(descriptor));
             }
             return make(GPUCommandBuffer, {id, device: state.device, label: descriptor?.label});
         }
@@ -808,11 +874,22 @@
             return make(GPUBindGroupLayout, {id: call(OP.CreateBindGroupLayout, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
         }
         createPipelineLayout(descriptor) {
-            return make(GPUPipelineLayout, {id: call(OP.CreatePipelineLayout, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
+            const encoded = encode(descriptor) ?? {};
+            // `slots`: which indices have a bind group layout, for checkViews().
+            const slots = Array.isArray(encoded.bindGroupLayouts) ? encoded.bindGroupLayouts.map((layout) => layout !== null) : [];
+            return make(GPUPipelineLayout, {id: call(OP.CreatePipelineLayout, S(this).id, JSON.stringify(encoded)), device: this, label: descriptor?.label, slots});
         }
         createBindGroup(descriptor) {
-            // The group keeps what it binds alive, as it does in the library.
-            return make(GPUBindGroup, {id: call(OP.CreateBindGroup, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
+            const state = S(this);
+            // The entries are read once: they may be any iterable.
+            const entries = descriptor.entries === undefined || descriptor.entries === null ? descriptor.entries : Array.from(descriptor.entries);
+            const id = call(OP.CreateBindGroup, state.id, json({...descriptor, entries}));
+            // `views` and `layout` are for checkViews(), in compatibility mode only.
+            const views = [];
+            if (state.compatibility && entries) {
+                for (const entry of entries) if (entry?.resource instanceof GPUTextureView) views.push(S(entry.resource));
+            }
+            return make(GPUBindGroup, {id, device: this, label: descriptor?.label, views, layout: descriptor.layout});
         }
         createShaderModule(descriptor) {
             const id = call(OP.CreateShaderModule, S(this).id, json(descriptor));
@@ -820,16 +897,16 @@
             return make(GPUShaderModule, {id, device: this, label: descriptor?.label, code: descriptor.code});
         }
         createComputePipeline(descriptor) {
-            return make(GPUComputePipeline, {id: call(OP.CreateComputePipeline, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
+            return make(GPUComputePipeline, {id: call(OP.CreateComputePipeline, S(this).id, json(descriptor)), device: this, label: descriptor?.label, slots: layoutSlots(descriptor)});
         }
         createRenderPipeline(descriptor) {
-            return make(GPURenderPipeline, {id: call(OP.CreateRenderPipeline, S(this).id, json(descriptor)), device: this, label: descriptor?.label});
+            return make(GPURenderPipeline, {id: call(OP.CreateRenderPipeline, S(this).id, json(descriptor)), device: this, label: descriptor?.label, slots: layoutSlots(descriptor)});
         }
         createComputePipelineAsync(descriptor) { return pipelineAsync(this, GPUComputePipeline, OP.CreateComputePipeline, descriptor); }
         createRenderPipelineAsync(descriptor) { return pipelineAsync(this, GPURenderPipeline, OP.CreateRenderPipeline, descriptor); }
         createCommandEncoder(descriptor) {
             const id = call(OP.CreateCommandEncoder, S(this).id, descriptor === undefined ? undefined : json(descriptor));
-            return make(GPUCommandEncoder, {id, device: this, label: descriptor?.label, pass: null, finished: false, usable: true});
+            return make(GPUCommandEncoder, {id, device: this, label: descriptor?.label, pass: null, finished: false, usable: true, error: null});
         }
         createRenderBundleEncoder(descriptor) {
             S(this);
@@ -844,6 +921,9 @@
 
     // create*PipelineAsync(): the pipeline is made at once; its errors
     // reject the promise instead of going to the error scopes.
+    // Which indices of a pipeline's layout have a bind group layout, or null
+    // for an automatic layout.  For checkViews().
+    const layoutSlots = (descriptor) => (states.get(descriptor?.layout)?.slots ?? null);
     const pipelineAsync = (device, Class, operation, descriptor) => {
         const saved = captured;
         captured = [];
@@ -857,7 +937,7 @@
             captured = saved;
         }
         if (errors.length) return rejected(new GPUPipelineError(errors[0].message, {reason: errors[0].type === 'validation' ? 'validation' : 'internal'}));
-        return resolved(make(Class, {id, device, label: descriptor?.label}));
+        return resolved(make(Class, {id, device, label: descriptor?.label, slots: layoutSlots(descriptor)}));
     };
 
     const makeFeatures = (list) => make(GPUSupportedFeatures, {set: new Set(list)});
@@ -865,7 +945,9 @@
         const adapterState = S(adapter);
         const state = {
             id: made.id, label: descriptor?.label, features: makeFeatures(made.features), limits: makeLimits(made.limits),
-            adapterInfo: adapterState.info, scopes: [], lost: false, destroyed: false
+            adapterInfo: adapterState.info, scopes: [], lost: false, destroyed: false,
+            // Compatibility mode: the device lacks the core features.
+            compatibility: !made.features.includes('core-features-and-limits')
         };
         state.lostPromise = new Promise((resolve) => { state.resolveLost = resolve; });
         const device = make(GPUDevice, state);
