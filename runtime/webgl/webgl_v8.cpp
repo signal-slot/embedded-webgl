@@ -21,9 +21,9 @@
 // One Host has at most one context at a time: the contexts of a Host would
 // share one OpenGL context, and with it the state.
 //
-// Not implemented: transform feedback, samplers, queries, compressed
-// textures, copyBufferSubData, the get* functions Mapbox GL JS and three.js
-// do not call, and restoring a lost context.
+// Not implemented: transform feedback, samplers, queries, copyBufferSubData,
+// the get* functions Mapbox GL JS and three.js do not call, and restoring a
+// lost context.
 
 #include "engine/v8/v8access.h"
 #include "host.h"
@@ -66,6 +66,50 @@ const char *const kindNames[objectKinds] = {"WebGLBuffer", "WebGLTexture", "WebG
                                              "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync"};
 
 struct Context;
+
+// The extensions whose use this layer checks itself, as bits of
+// Context::enabled.  getExtension() sets the bit; until then the formats and
+// functions of the extension are refused, as WebGL asks.
+enum Extension : uint32_t {
+    ExtS3tc = 1 << 0, ExtS3tcSrgb = 1 << 1, ExtRgtc = 1 << 2, ExtBptc = 1 << 3, ExtEtc = 1 << 4, ExtAstc = 1 << 5
+};
+
+// A compressed texture format: blocks of `blockWidth` x `blockHeight` pixels,
+// each `blockBytes` long.
+struct CompressedFormat {
+    GLenum format;
+    uint8_t blockWidth, blockHeight, blockBytes;
+    uint32_t extension;
+};
+// The two ASTC formats (RGBA and sRGB) of a block size.
+#define ASTC(index, width, height) {0x93B0 + index, width, height, 16, ExtAstc}, {0x93D0 + index, width, height, 16, ExtAstc}
+constexpr CompressedFormat compressedFormats[] = {
+    // WEBGL_compressed_texture_s3tc: RGB and RGBA DXT1, DXT3, DXT5
+    {0x83F0, 4, 4, 8, ExtS3tc}, {0x83F1, 4, 4, 8, ExtS3tc}, {0x83F2, 4, 4, 16, ExtS3tc}, {0x83F3, 4, 4, 16, ExtS3tc},
+    // WEBGL_compressed_texture_s3tc_srgb: the same four
+    {0x8C4C, 4, 4, 8, ExtS3tcSrgb}, {0x8C4D, 4, 4, 8, ExtS3tcSrgb}, {0x8C4E, 4, 4, 16, ExtS3tcSrgb}, {0x8C4F, 4, 4, 16, ExtS3tcSrgb},
+    // EXT_texture_compression_rgtc: RED and SIGNED_RED RGTC1, RED_GREEN and SIGNED_RED_GREEN RGTC2
+    {0x8DBB, 4, 4, 8, ExtRgtc}, {0x8DBC, 4, 4, 8, ExtRgtc}, {0x8DBD, 4, 4, 16, ExtRgtc}, {0x8DBE, 4, 4, 16, ExtRgtc},
+    // EXT_texture_compression_bptc: RGBA and SRGB_ALPHA UNORM, RGB SIGNED_FLOAT and UNSIGNED_FLOAT
+    {0x8E8C, 4, 4, 16, ExtBptc}, {0x8E8D, 4, 4, 16, ExtBptc}, {0x8E8E, 4, 4, 16, ExtBptc}, {0x8E8F, 4, 4, 16, ExtBptc},
+    // WEBGL_compressed_texture_etc: R11, SIGNED_R11, RG11, SIGNED_RG11, RGB8 and SRGB8 ETC2, the same with
+    // PUNCHTHROUGH_ALPHA1, RGBA8 and SRGB8_ALPHA8 ETC2_EAC
+    {0x9270, 4, 4, 8, ExtEtc}, {0x9271, 4, 4, 8, ExtEtc}, {0x9272, 4, 4, 16, ExtEtc}, {0x9273, 4, 4, 16, ExtEtc},
+    {0x9274, 4, 4, 8, ExtEtc}, {0x9275, 4, 4, 8, ExtEtc}, {0x9276, 4, 4, 8, ExtEtc}, {0x9277, 4, 4, 8, ExtEtc},
+    {0x9278, 4, 4, 16, ExtEtc}, {0x9279, 4, 4, 16, ExtEtc},
+    // WEBGL_compressed_texture_astc
+    ASTC(0, 4, 4), ASTC(1, 5, 4), ASTC(2, 5, 5), ASTC(3, 6, 5), ASTC(4, 6, 6), ASTC(5, 8, 5), ASTC(6, 8, 6), ASTC(7, 8, 8),
+    ASTC(8, 10, 5), ASTC(9, 10, 6), ASTC(10, 10, 8), ASTC(11, 10, 10), ASTC(12, 12, 10), ASTC(13, 12, 12),
+};
+#undef ASTC
+
+const CompressedFormat *compressedFormat(GLenum format)
+{
+    for (const CompressedFormat &entry : compressedFormats)
+        if (entry.format == format)
+            return &entry;
+    return nullptr;
+}
 
 // What a WebGL object (WebGLBuffer, ...) is on the native side.  It lives as
 // long as its JavaScript object, which is held weakly while nothing in the
@@ -230,6 +274,8 @@ struct Context : NativeObject {
     GLint maxDrawBuffers = 1;
     GLint uniformOffsetAlignment = 1;
     std::vector<std::string> extensions; // WebGL names
+    uint32_t enabled = 0; // Extension bits
+    bool astcHdr = false; // the driver decodes the HDR profile of ASTC too
 
     // The bindings.
     Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer;
@@ -926,8 +972,29 @@ DIRECT(finish, Finish())
 DIRECT(generateMipmap, GenerateMipmap(U(a, 0)))
 DIRECT(texParameteri, TexParameteri(U(a, 0), U(a, 1), I(a, 2)))
 DIRECT(texParameterf, TexParameterf(U(a, 0), U(a, 1), F(a, 2)))
-DIRECT(texStorage2D, TexStorage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4)))
-DIRECT(texStorage3D, TexStorage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5)))
+
+// A compressed format is known to WebGL only when its extension is enabled.
+// The driver would take it without.
+bool usableFormat(Context *c, GLenum format, const char *function)
+{
+    const CompressedFormat *compressed = compressedFormat(format);
+    if (!compressed || (c->enabled & compressed->extension))
+        return true;
+    c->fail(GL_INVALID_ENUM, function, "a compressed format whose extension is not enabled");
+    return false;
+}
+METHOD(texStorage2D)
+{
+    SELF;
+    if (usableFormat(c, U(a, 2), "texStorage2D"))
+        c->gl.TexStorage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4));
+}
+METHOD(texStorage3D)
+{
+    SELF;
+    if (usableFormat(c, U(a, 2), "texStorage3D"))
+        c->gl.TexStorage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5));
+}
 // WebGL 2 keeps DEPTH_STENCIL, the format of WebGL 1 without a size, for
 // renderbuffers (WebGL 2.0, 3.7.5); OpenGL ES 3 has only the sized formats
 // and refuses it.  Mapbox GL JS asks for it for the depth and stencil of the
@@ -2321,6 +2388,118 @@ METHOD(texSubImage3D)
         c->gl.TexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), U(a, 9), upload.pixels);
 }
 
+// The data of a compressed upload, after the checks that keep the driver
+// inside it: the size must be the size the format has for the width, the
+// height and the depth.  `size` and `offset` or `data` start at `dataIndex`:
+//   ..., view[, srcOffset[, srcLengthOverride]]
+//   ..., imageSize, offset                        with a pixel unpack buffer bound
+struct CompressedUpload {
+    const void *data = nullptr;
+    GLsizei size = 0;
+    bool ok = false;
+};
+
+CompressedUpload compressedUpload(Context *c, const Info &a, const char *function, int dataIndex, GLenum format, int width, int height, int depth)
+{
+    CompressedUpload out;
+    const CompressedFormat *compressed = compressedFormat(format);
+    if (!compressed || !(c->enabled & compressed->extension)) {
+        c->fail(GL_INVALID_ENUM, function, "not a compressed format of an enabled extension");
+        return out;
+    }
+    if (width < 0 || height < 0 || depth < 0) {
+        c->fail(GL_INVALID_VALUE, function, "negative size");
+        return out;
+    }
+    const auto blocks = [](int pixels, int block) { return static_cast<unsigned __int128>((pixels + block - 1) / block); };
+    const unsigned __int128 expected = blocks(width, compressed->blockWidth) * blocks(height, compressed->blockHeight)
+        * compressed->blockBytes * static_cast<unsigned __int128>(depth);
+    if (expected > static_cast<unsigned __int128>(INT32_MAX)) {
+        c->fail(GL_INVALID_VALUE, function, "the size is too large");
+        return out;
+    }
+    if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
+        size_t offset;
+        if (!a[dataIndex]->IsNumber() || !a[dataIndex + 1]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; a size and an offset are expected");
+            return out;
+        }
+        if (!offsetArg(a, dataIndex + 1, offset)) {
+            c->fail(GL_INVALID_VALUE, function, "the offset is negative");
+            return out;
+        }
+        if (I(a, dataIndex) != GLsizei(expected)) {
+            c->fail(GL_INVALID_VALUE, function, "the size is not the size of the image in this format");
+            return out;
+        }
+        if (offset > buffer->size || uint64_t(expected) > buffer->size - offset) {
+            c->fail(GL_INVALID_OPERATION, function, "the pixel unpack buffer is too small for the image");
+            return out;
+        }
+        out.data = reinterpret_cast<const void *>(uintptr_t(offset));
+    } else {
+        if (a[dataIndex]->IsNumber()) {
+            c->fail(GL_INVALID_OPERATION, function, "a size and an offset were given and no pixel unpack buffer is bound");
+            return out;
+        }
+        if (!a[dataIndex]->IsArrayBufferView()) {
+            throwTypeError(a, "the compressed data must be a view of an ArrayBuffer");
+            return out;
+        }
+        const Bytes bytes = bytesOf(a[dataIndex]);
+        const size_t offset = a.Length() > dataIndex + 1 ? size_t(U(a, dataIndex + 1)) * bytes.elementSize : 0;
+        const size_t length = a.Length() > dataIndex + 2 ? size_t(U(a, dataIndex + 2)) * bytes.elementSize : 0;
+        if (offset > bytes.size || length > bytes.size - offset) {
+            c->fail(GL_INVALID_VALUE, function, "srcOffset and srcLengthOverride are outside the array");
+            return out;
+        }
+        if ((length ? length : bytes.size - offset) != size_t(expected)) {
+            c->fail(GL_INVALID_VALUE, function, "the length of the data is not the size of the image in this format");
+            return out;
+        }
+        out.data = bytes.data + offset;
+    }
+    out.size = GLsizei(expected);
+    out.ok = true;
+    return out;
+}
+
+// compressedTexImage2D(target, level, internalformat, width, height, border, data...)
+METHOD(compressedTexImage2D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexImage2D", 6, U(a, 2), I(a, 3), I(a, 4), 1);
+    if (upload.ok)
+        c->gl.CompressedTexImage2D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5), upload.size, upload.data);
+}
+
+// compressedTexSubImage2D(target, level, x, y, width, height, format, data...)
+METHOD(compressedTexSubImage2D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexSubImage2D", 7, U(a, 6), I(a, 4), I(a, 5), 1);
+    if (upload.ok)
+        c->gl.CompressedTexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), U(a, 6), upload.size, upload.data);
+}
+
+// compressedTexImage3D(target, level, internalformat, width, height, depth, border, data...)
+METHOD(compressedTexImage3D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexImage3D", 7, U(a, 2), I(a, 3), I(a, 4), I(a, 5));
+    if (upload.ok)
+        c->gl.CompressedTexImage3D(U(a, 0), I(a, 1), U(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), upload.size, upload.data);
+}
+
+// compressedTexSubImage3D(target, level, x, y, z, width, height, depth, format, data...)
+METHOD(compressedTexSubImage3D)
+{
+    SELF;
+    const CompressedUpload upload = compressedUpload(c, a, "compressedTexSubImage3D", 9, U(a, 8), I(a, 5), I(a, 6), I(a, 7));
+    if (upload.ok)
+        c->gl.CompressedTexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), U(a, 8), upload.size, upload.data);
+}
+
 // An upload from an image.  The runtime's script has turned the image into
 // tightly packed RGBA8 rows, top row first:
 //   (sub, target, level, internalformat or 0, x, y, format, type, width, height, pixels, premultiplied)
@@ -2885,7 +3064,14 @@ METHOD(getParameter)
         c->gl.GetIntegerv(name, &value);
         return result.Set(uint32_t(value));
     }
-    case GL_COMPRESSED_TEXTURE_FORMATS: return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, nullptr, 0));
+    case GL_COMPRESSED_TEXTURE_FORMATS: {
+        // Those of the extensions that are enabled.
+        std::vector<uint32_t> formats;
+        for (const CompressedFormat &entry : compressedFormats)
+            if (c->enabled & entry.extension)
+                formats.push_back(entry.format);
+        return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, formats.data(), formats.size()));
+    }
 
     case GL_VERSION: case GL_SHADING_LANGUAGE_VERSION: {
         const char *native = reinterpret_cast<const char *>(c->gl.GetString(name));
@@ -2996,6 +3182,50 @@ METHOD(getContextAttributes)
     a.GetReturnValue().Set(result);
 }
 
+// The extensions.  An extension is offered when the native one behind it
+// exists; `native` is null for what OpenGL ES 3.0 has by itself.  `bit` is
+// the Extension that getExtension() enables, 0 when this layer has nothing to
+// check for it.
+const struct {
+    const char *native, *webgl;
+    uint32_t bit;
+} knownExtensions[] = {
+    {"GL_EXT_color_buffer_float", "EXT_color_buffer_float", 0},
+    {"GL_EXT_color_buffer_half_float", "EXT_color_buffer_half_float", 0},
+    {"GL_OES_texture_float_linear", "OES_texture_float_linear", 0},
+    {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic", 0},
+    {"GL_KHR_parallel_shader_compile", "KHR_parallel_shader_compile", 0},
+    {"GL_EXT_blend_func_extended", "WEBGL_blend_func_extended", 0},
+    {"GL_EXT_texture_compression_s3tc", "WEBGL_compressed_texture_s3tc", ExtS3tc},
+    {"GL_EXT_texture_compression_s3tc_srgb", "WEBGL_compressed_texture_s3tc_srgb", ExtS3tcSrgb},
+    {"GL_EXT_texture_compression_rgtc", "EXT_texture_compression_rgtc", ExtRgtc},
+    {"GL_EXT_texture_compression_bptc", "EXT_texture_compression_bptc", ExtBptc},
+    {"GL_KHR_texture_compression_astc_ldr", "WEBGL_compressed_texture_astc", ExtAstc},
+    // ETC2 and EAC are a part of OpenGL ES 3.0.
+    {nullptr, "WEBGL_compressed_texture_etc", ExtEtc},
+};
+
+// enableExtension(name): getExtension() returned the extension for the first time.
+METHOD(enableExtension)
+{
+    SELF;
+    const std::string name = utf8(a, 0);
+    if (!c->hasExtension(name.c_str()))
+        return;
+    for (const auto &entry : knownExtensions)
+        if (name == entry.webgl)
+            c->enabled |= entry.bit;
+}
+
+// astcProfiles(): what WEBGL_compressed_texture_astc.getSupportedProfiles() returns.
+METHOD(astcProfiles)
+{
+    SELF;
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Value> profiles[2] = {str(isolate, "ldr"), str(isolate, "hdr")};
+    a.GetReturnValue().Set(v8::Array::New(isolate, profiles, c->astcHdr ? 2 : 1));
+}
+
 // ------------------------------------------------- the context as a whole
 
 // lose(): WEBGL_lose_context.loseContext(), and the end of a canvas.
@@ -3058,25 +3288,21 @@ void createContext(const Info &a)
     c->units.resize(size_t(c->maxUnits));
     c->uniformBindings.resize(size_t(c->maxUniformBindings));
 
-    // An extension is offered when the native one behind it exists.
-    static const struct {
-        const char *native, *webgl;
-    } known[] = {
-        {"GL_EXT_color_buffer_float", "EXT_color_buffer_float"},
-        {"GL_EXT_color_buffer_half_float", "EXT_color_buffer_half_float"},
-        {"GL_OES_texture_float_linear", "OES_texture_float_linear"},
-        {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic"},
-        {"GL_KHR_parallel_shader_compile", "KHR_parallel_shader_compile"},
-        {"GL_EXT_blend_func_extended", "WEBGL_blend_func_extended"},
-    };
     GLint count = 0;
     gl.GetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; ++i) {
         const char *name = reinterpret_cast<const char *>(gl.GetStringi(GL_EXTENSIONS, GLuint(i)));
-        for (const auto &entry : known)
-            if (name && !strcmp(name, entry.native))
+        if (!name)
+            continue;
+        for (const auto &entry : knownExtensions)
+            if (entry.native && !strcmp(name, entry.native))
                 c->extensions.push_back(entry.webgl);
+        if (!strcmp(name, "GL_KHR_texture_compression_astc_hdr"))
+            c->astcHdr = true;
     }
+    for (const auto &entry : knownExtensions)
+        if (!entry.native)
+            c->extensions.push_back(entry.webgl);
     c->extensions.push_back("WEBGL_debug_renderer_info");
     c->extensions.push_back("WEBGL_lose_context");
 
@@ -3137,7 +3363,8 @@ const MethodEntry methods[] = {
     M(bindRenderbuffer), M(bindTexture), M(bindVertexArray), M(blendColor), M(blendEquation), M(blendEquationSeparate), M(blendFunc),
     M(blendFuncSeparate), M(blitFramebuffer), M(bufferData), M(bufferSubData), M(checkFramebufferStatus), M(clear), M(clearBufferfi),
     M(clearBufferfv), M(clearBufferiv), M(clearBufferuiv), M(clearColor),
-    M(clearDepth), M(clearStencil), M(clientWaitSync), M(colorMask), M(compileShader), M(copyTexImage2D), M(copyTexSubImage2D), M(copyTexSubImage3D), M(createBuffer),
+    M(clearDepth), M(clearStencil), M(clientWaitSync), M(colorMask), M(compileShader),
+    M(compressedTexImage2D), M(compressedTexImage3D), M(compressedTexSubImage2D), M(compressedTexSubImage3D), M(copyTexImage2D), M(copyTexSubImage2D), M(copyTexSubImage3D), M(createBuffer),
     M(createFramebuffer), M(createProgram), M(createRenderbuffer), M(createShader), M(createTexture), M(createVertexArray), M(cullFace),
     M(deleteBuffer), M(deleteFramebuffer), M(deleteProgram), M(deleteRenderbuffer), M(deleteShader), M(deleteSync), M(deleteTexture),
     M(deleteVertexArray), M(depthFunc), M(depthMask), M(depthRange), M(detachShader), M(disable), M(disableVertexAttribArray),
@@ -3158,7 +3385,8 @@ const MethodEntry methods[] = {
     M(vertexAttribIPointer), M(vertexAttribPointer), M(viewport),
 };
 // Used by the runtime's script, not put on the prototype.
-const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize)};
+const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
+                                       M(enableExtension), M(astcProfiles)};
 #undef M
 
 } // namespace

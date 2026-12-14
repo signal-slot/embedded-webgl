@@ -330,6 +330,23 @@ struct Upload<M, Width, Height, Depth, Format, Type, Pixels, R (*Gl::*)(A...)> {
         queue.written();
     }
 };
+// Compressed uploads say their size (the argument at `Size`).  With a pixel
+// unpack buffer the pointer is an offset: nothing is copied and it is passed
+// on as it is.
+template <size_t Size>
+struct CompressedBytes {
+    template <class... A>
+    size_t operator()(A... args) const
+    {
+        const GLsizei size = std::get<Size>(std::tuple<A...>(args...));
+        return GlQueue::current()->unpackBuffer || size <= 0 ? 0 : size_t(size);
+    }
+};
+EWGL_COPY(CompressedTexImage2D, 7, CompressedBytes<6>)
+EWGL_COPY(CompressedTexImage3D, 8, CompressedBytes<7>)
+EWGL_COPY(CompressedTexSubImage2D, 8, CompressedBytes<7>)
+EWGL_COPY(CompressedTexSubImage3D, 10, CompressedBytes<9>)
+
 //                                     width height depth format type pixels
 EWGL_CHOOSE(TexImage2D, (&Upload<&Gl::TexImage2D, 3, 4, 0, 6, 7, 8, decltype(&Gl::TexImage2D)>::function))
 EWGL_CHOOSE(TexSubImage2D, (&Upload<&Gl::TexSubImage2D, 4, 5, 0, 6, 7, 8, decltype(&Gl::TexSubImage2D)>::function))

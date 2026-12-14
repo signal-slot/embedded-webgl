@@ -49,6 +49,13 @@
         return true;
     };
 
+    // The formats of WEBGL_compressed_texture_astc: one name per block size, for RGBA and for sRGB.
+    const astcFormats = {};
+    ['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12'].forEach((size, i) => {
+        astcFormats[`COMPRESSED_RGBA_ASTC_${size}_KHR`] = 0x93B0 + i;
+        astcFormats[`COMPRESSED_SRGB8_ALPHA8_ASTC_${size}_KHR`] = 0x93D0 + i;
+    });
+
     const extensions = {
         WEBGL_lose_context: (gl) => ({
             loseContext() { lose(gl); },
@@ -62,7 +69,21 @@
             ONE_MINUS_SRC1_ALPHA_WEBGL: 0x88FB, MAX_DUAL_SOURCE_DRAW_BUFFERS_WEBGL: 0x88FC}),
         EXT_color_buffer_float: () => ({}),
         EXT_color_buffer_half_float: () => ({}),
-        OES_texture_float_linear: () => ({})
+        OES_texture_float_linear: () => ({}),
+        // Compressed textures.  The sizes of the formats are in runtime/webgl/webgl_v8.cpp (compressedFormats).
+        WEBGL_compressed_texture_s3tc: () => ({COMPRESSED_RGB_S3TC_DXT1_EXT: 0x83F0, COMPRESSED_RGBA_S3TC_DXT1_EXT: 0x83F1,
+            COMPRESSED_RGBA_S3TC_DXT3_EXT: 0x83F2, COMPRESSED_RGBA_S3TC_DXT5_EXT: 0x83F3}),
+        WEBGL_compressed_texture_s3tc_srgb: () => ({COMPRESSED_SRGB_S3TC_DXT1_EXT: 0x8C4C, COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: 0x8C4D,
+            COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: 0x8C4E, COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: 0x8C4F}),
+        EXT_texture_compression_rgtc: () => ({COMPRESSED_RED_RGTC1_EXT: 0x8DBB, COMPRESSED_SIGNED_RED_RGTC1_EXT: 0x8DBC,
+            COMPRESSED_RED_GREEN_RGTC2_EXT: 0x8DBD, COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT: 0x8DBE}),
+        EXT_texture_compression_bptc: () => ({COMPRESSED_RGBA_BPTC_UNORM_EXT: 0x8E8C, COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: 0x8E8D,
+            COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: 0x8E8E, COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: 0x8E8F}),
+        WEBGL_compressed_texture_etc: () => ({COMPRESSED_R11_EAC: 0x9270, COMPRESSED_SIGNED_R11_EAC: 0x9271, COMPRESSED_RG11_EAC: 0x9272,
+            COMPRESSED_SIGNED_RG11_EAC: 0x9273, COMPRESSED_RGB8_ETC2: 0x9274, COMPRESSED_SRGB8_ETC2: 0x9275,
+            COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9276, COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9277,
+            COMPRESSED_RGBA8_ETC2_EAC: 0x9278, COMPRESSED_SRGB8_ALPHA8_ETC2_EAC: 0x9279}),
+        WEBGL_compressed_texture_astc: (gl) => ({...astcFormats, getSupportedProfiles() { return priv.astcProfiles.call(gl); }})
     };
     proto.getExtension = function getExtension(name) {
         const state = states.get(this);
@@ -70,7 +91,11 @@
         const wanted = String(name).toLowerCase();
         const found = this.getSupportedExtensions().find((supported) => supported.toLowerCase() === wanted);
         if (!found || !extensions[found]) return null;
-        if (!state.extensions.has(found)) state.extensions.set(found, Object.freeze(extensions[found](this)));
+        if (!state.extensions.has(found)) {
+            // From now on the context takes what the extension adds.
+            priv.enableExtension.call(this, found);
+            state.extensions.set(found, Object.freeze(extensions[found](this)));
+        }
         return state.extensions.get(found);
     };
 
