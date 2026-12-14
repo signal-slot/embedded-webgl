@@ -390,7 +390,7 @@ Qt Quick の `MapboxGLMap` は地図のための部品で、ページを読み�
 ページは、読み込みの終わりに自分で `body` に付けるクラスを付けるところまで進んだ（`load` イベントから約 38 秒後。`ewgl-run --gl 1280x720` でも同じで、約 41 秒後）。
 そこまでにログに出たエラーは、WebGPU の検証エラーだけだった（OpenGL の上の WebGPU の制限。[webgpu.md](webgpu.md)）。文書の読み込みとスクリプトの実行からのエラーはなかった。
 このページはクリックのあとに Web Audio を使う。Web Audio がなかったときは、クリックのあとに `AudioContext is not defined` で止まった。
-Web Audio（[webaudio.md](webaudio.md)）を入れたあと、同じページを `--page` と `--audio null --audio-capture 30` で読み込み、クリックして W キーを 12 秒押した（2026-12-14、開発機、`ewgl-run-native --gl 1280x720`、WebGPU は Vulkan）。
+Web Audio（[webaudio.md](webaudio.md)）を入れたあと、同じページを `--page` と `--audio null --audio-capture 30` で読み込み、クリックして W キーを 12 秒押した（2026-12-14、開発機、`ewgl-run-native --gl 1280x720`）。
 クリックのあとにエラーは出なかった。ページは `AudioContext` を 1 つ作り、その出力先に届いた信号は無音ではなかった（最大値は約 0.34）。
 実際に音を鳴らしての確認はしていない。
 
