@@ -53,6 +53,9 @@ private:
     struct Incoming {
         Task task;
         double delayMs = 0;
+        // When a delayed task is due.  The delay counts from the post, not
+        // from when the loop takes the task: the loop may be busy until then.
+        Clock::time_point due;
     };
 
     TimerId post(double ms, Task task, bool repeat, bool background);

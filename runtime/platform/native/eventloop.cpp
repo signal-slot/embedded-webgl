@@ -54,7 +54,7 @@ void NativeEventLoop::postFromAnyThread(Task task, double delayMs)
 {
     {
         std::lock_guard lock(m_mutex);
-        m_incoming.push_back({std::move(task), delayMs});
+        m_incoming.push_back({std::move(task), delayMs, delayMs > 0 ? Clock::now() + toDuration(delayMs) : Clock::time_point{}});
     }
     m_wake.notify_one();
 }
@@ -108,7 +108,8 @@ int NativeEventLoop::run()
         }
         for (Incoming &entry : incoming) {
             if (entry.delayMs > 0) {
-                post(entry.delayMs, std::move(entry.task), false, true);
+                const TimerId id = post(entry.delayMs, std::move(entry.task), false, true);
+                m_timers.at(id).due = entry.due;
             } else {
                 entry.task();
                 if (quitting())

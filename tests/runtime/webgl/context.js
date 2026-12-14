@@ -508,3 +508,30 @@ test('reading the canvas as an image leaves no error and no changed state', () =
     }
     noError();
 });
+
+// A page may ask for the next frame first and do its work after (three.js
+// does).  The work must not add to the time between the frames: the surface
+// counts the interval from when the frame was asked for.
+test('the time between frames does not grow by the work a page does after requestAnimationFrame()', async () => {
+    const period = (askFirst) => new Promise((resolve) => {
+        const times = [];
+        let last = performance.now();
+        const frame = () => {
+            const now = performance.now();
+            times.push(now - last);
+            last = now;
+            const done = times.length === 40;
+            if (askFirst && !done) requestAnimationFrame(frame);
+            while (performance.now() - now < 8) { /* the work of the page */ }
+            if (done) {
+                times.splice(0, 10);
+                resolve(times.sort((a, b) => a - b)[15]);
+            } else if (!askFirst) {
+                requestAnimationFrame(frame);
+            }
+        };
+        requestAnimationFrame(frame);
+    });
+    const [after, first] = [await period(false), await period(true)];
+    assert(first - after < 4, `asked after the work: ${after.toFixed(1)} ms between frames; asked first: ${first.toFixed(1)} ms`);
+});

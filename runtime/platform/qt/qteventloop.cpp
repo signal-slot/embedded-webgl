@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QTimer>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace ewgl {
@@ -48,10 +50,14 @@ EventLoop::TimerId QtEventLoop::postRepeating(double intervalMs, Task task)
 
 void QtEventLoop::postFromAnyThread(Task task, double delayMs)
 {
-    QMetaObject::invokeMethod(this, [this, delayMs, task = std::move(task)]() mutable {
+    // The delay counts from here, not from when the loop takes the call:
+    // the loop may be busy until then.
+    const auto posted = std::chrono::steady_clock::now();
+    QMetaObject::invokeMethod(this, [this, delayMs, posted, task = std::move(task)]() mutable {
         if (delayMs > 0) {
+            const double waited = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - posted).count();
             ++m_background;
-            postDelayed(delayMs, [this, task = std::move(task)] {
+            postDelayed(std::max(delayMs - waited, 0.0), [this, task = std::move(task)] {
                 --m_background;
                 task();
             });
