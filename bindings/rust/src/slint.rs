@@ -15,6 +15,12 @@
 //! ES on EGL (FemtoVG or Skia's OpenGL renderer, on Wayland, on X11 with EGL,
 //! or with the linuxkms backend).
 //!
+//! Pointer lock: while the page has the pointer (`requestPointerLock()`), the
+//! `WebGLView` hides the mouse cursor.  Slint has no way to keep the pointer
+//! inside the window or to get motion without a position, so the page gets
+//! the motion between the positions Slint reports: it stops when the hidden
+//! pointer reaches an edge of the view.
+//!
 //! The view uses the window's rendering notifier
 //! (`slint::Window::set_rendering_notifier`); a window has one.
 //!
@@ -60,6 +66,9 @@ pub struct WebGlView {
     state: Arc<Mutex<State>>,
     message: Handler<String>,
     error: Handler<(String, String)>,
+    pointer_lock: Handler<bool>,
+    /// Hides and shows the cursor of the WebGLView (slint_view! sets it).
+    cursor: Handler<bool>,
 }
 
 impl WebGlView {
@@ -88,6 +97,8 @@ impl WebGlView {
             })),
             message: Arc::default(),
             error: Arc::default(),
+            pointer_lock: Arc::default(),
+            cursor: Arc::default(),
         };
         let weak = app.as_weak();
         let view = this.clone();
@@ -148,6 +159,7 @@ impl WebGlView {
         }
         let weak = app.as_weak();
         let (message, error) = (self.message.clone(), self.error.clone());
+        let (pointer_lock, cursor) = (self.pointer_lock.clone(), self.cursor.clone());
         let callbacks = Callbacks {
             on_update: Some(Box::new(move || {
                 let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
@@ -165,6 +177,14 @@ impl WebGlView {
                     let _ = slint::invoke_from_event_loop(move || handler(report));
                 }
                 None => eprintln!("embedded-webgl: {text}\n{stack}"),
+            })),
+            on_pointer_lock: Some(Box::new(move |locked| {
+                let handlers = [cursor.lock().unwrap().clone(), pointer_lock.lock().unwrap().clone()];
+                let _ = slint::invoke_from_event_loop(move || {
+                    for handler in handlers.into_iter().flatten() {
+                        handler(locked);
+                    }
+                });
             })),
         };
         match View::new(&options, callbacks) {
@@ -260,6 +280,12 @@ impl WebGlView {
         self.with(move |page| page.import_module_as(&address, &global));
     }
 
+    /// See [`View::load_page`].
+    pub fn load_page(&self, address: &str) {
+        let address = address.to_string();
+        self.with(move |page| page.load_page(&address));
+    }
+
     /// See [`View::post_message`].
     pub fn post_message(&self, json: &str) {
         let json = json.to_string();
@@ -279,12 +305,30 @@ impl WebGlView {
         *self.error.lock().unwrap() = Some(Arc::new(handler));
     }
 
+    /// `handler` is told when the page locks the pointer (`true`) and when
+    /// the lock ends.  The `WebGLView` hides its cursor by itself; this is for
+    /// an application that shows the state or offers its own way out.  It is
+    /// called on the thread of the Slint event loop.
+    pub fn on_pointer_lock(&self, handler: impl Fn(bool) + Send + Sync + 'static) {
+        *self.pointer_lock.lock().unwrap() = Some(Arc::new(handler));
+    }
+
+    /// Ends the page's pointer lock, as the Escape key does.  See [`View::pointer_lock_lost`].
+    pub fn pointer_lock_lost(&self) {
+        self.with(|page| page.pointer_lock_lost());
+    }
+
     /// The newest frame as pixels; `None` before the first.  See [`View::grab`].
     pub fn grab(&self) -> Option<crate::Pixels> {
         self.state.lock().unwrap().view.as_ref().and_then(View::grab)
     }
 
     // What follows is for the WebGL global of slint/webgl.slint; slint_view! connects it.
+
+    #[doc(hidden)]
+    pub fn on_cursor(&self, handler: impl Fn(bool) + Send + Sync + 'static) {
+        *self.cursor.lock().unwrap() = Some(Arc::new(handler));
+    }
 
     #[doc(hidden)]
     pub fn pointer(&self, kind: i32, x: f32, y: f32, button: i32, modifiers: i32) {
@@ -382,6 +426,12 @@ macro_rules! slint_view {
             global.on_resized(move |width, height| page.resized(width, height));
             let page = view.clone();
             global.on_focused(move |focused| page.focused(focused));
+            let weak = app.as_weak();
+            view.on_cursor(move |locked| {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<$global>().set_pointer_locked(locked);
+                }
+            });
             view
         })
     }};
