@@ -1,0 +1,37 @@
+# The GN toolchain for V8 on Zephyr: the Zephyr SDK's aarch64 gcc (the build
+# with C++ threads, ~/org/zephyrproject/toolchain-threads), with the flags a
+# Zephyr application is compiled with.  tools/build-v8-zephyr.sh links this
+# directory into V8's tree as //build/toolchain/zephyr and passes the flags
+# (from the compile_commands.json of a configured Zephyr application) in
+# zephyr_cflags and zephyr_cxxflags.
+import("//build/toolchain/gcc_toolchain.gni")
+
+declare_args() {
+  # The bin/ directory of the aarch64-zephyr-elf toolchain.
+  zephyr_toolchain_bin = ""
+  # Flags of a Zephyr application, for C, C++ and assembly alike.
+  zephyr_cflags = ""
+  # C++ only.
+  zephyr_cxxflags = ""
+}
+
+gcc_toolchain("arm64") {
+  prefix = "$zephyr_toolchain_bin/aarch64-zephyr-elf-"
+  wrapper = rebase_path("cc-wrapper.sh", root_build_dir)
+  cc = "$wrapper ${prefix}gcc"
+  cxx = "$wrapper ${prefix}g++"
+  ar = "${prefix}ar"
+  nm = "${prefix}nm"
+  readelf = "${prefix}readelf"
+  ld = cxx
+  extra_cppflags = zephyr_cflags
+  extra_asmflags = zephyr_cflags
+  extra_cxxflags =
+      zephyr_cxxflags + " -include " + rebase_path("zephyr-prelude.h")
+  toolchain_args = {
+    current_cpu = "arm64"
+    current_os = "linux"
+    v8_current_cpu = "arm64"
+    is_clang = false
+  }
+}

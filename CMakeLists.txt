@@ -464,6 +464,17 @@ add_test(NAME native.page.no-document COMMAND ewgl-run-native --wait --page ${CM
 set_tests_properties(page.no-document native.page.no-document PROPERTIES
     PASS_REGULAR_EXPRESSION "Failed to load the page file://[^\n]*no-such-page.html" FAIL_REGULAR_EXPRESSION "ran after a page that did not load")
 
+# Map data that comes with the device (runtime/platform/native/localdata.h):
+# a block packed from tests/runtime/localdata/files, read with --local-data.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME localdata.pack COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/zephyr/map-quick/tools/mkpack.py
+        ${CMAKE_CURRENT_BINARY_DIR}/localdata-test.pack ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/localdata/files)
+    set_tests_properties(localdata.pack PROPERTIES FIXTURES_SETUP localdata)
+    add_test(NAME localdata.fetch COMMAND ewgl-run --wait --timeout 60000 --local-data ${CMAKE_CURRENT_BINARY_DIR}/localdata-test.pack
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/localdata/fetch.js)
+    set_tests_properties(localdata.fetch PROPERTIES FIXTURES_REQUIRED localdata)
+endif()
 # Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
 if(NODE)

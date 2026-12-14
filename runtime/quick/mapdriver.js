@@ -73,6 +73,9 @@
         pitch: config.pitch || 0,
         // The application moves the map with pan(), scale() and rotate() unless it asks for this.
         interactive: !!config.interactive,
+        // An empty family: CJK characters come from the style's glyphs too.
+        ...(typeof config.localIdeographFontFamily === 'string'
+            ? {localIdeographFontFamily: config.localIdeographFontFamily || false} : {}),
     });
     globalThis.map = map;
 

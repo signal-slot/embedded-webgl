@@ -1,0 +1,876 @@
+{
+ "version": 8,
+ "name": "map-quick offline",
+ "sources": {
+  "tokyo": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": [
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "water"
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          139.7,
+          35.45
+         ],
+         [
+          139.76,
+          35.52
+         ],
+         [
+          139.775,
+          35.6
+         ],
+         [
+          139.79,
+          35.635
+         ],
+         [
+          139.83,
+          35.645
+         ],
+         [
+          139.87,
+          35.655
+         ],
+         [
+          139.92,
+          35.64
+         ],
+         [
+          139.98,
+          35.58
+         ],
+         [
+          139.98,
+          35.45
+         ],
+         [
+          139.7,
+          35.45
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "park"
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          139.746,
+          35.68
+         ],
+         [
+          139.759,
+          35.68
+         ],
+         [
+          139.76,
+          35.689
+         ],
+         [
+          139.754,
+          35.692
+         ],
+         [
+          139.746,
+          35.69
+         ],
+         [
+          139.746,
+          35.68
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "park"
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          139.6935,
+          35.6655
+         ],
+         [
+          139.7015,
+          35.6655
+         ],
+         [
+          139.7015,
+          35.6765
+         ],
+         [
+          139.6935,
+          35.6765
+         ],
+         [
+          139.6935,
+          35.6655
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "park"
+      },
+      "geometry": {
+       "type": "Polygon",
+       "coordinates": [
+        [
+         [
+          139.77,
+          35.712
+         ],
+         [
+          139.777,
+          35.712
+         ],
+         [
+          139.777,
+          35.7185
+         ],
+         [
+          139.77,
+          35.7185
+         ],
+         [
+          139.77,
+          35.712
+         ]
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "river"
+      },
+      "geometry": {
+       "type": "LineString",
+       "coordinates": [
+        [
+         139.81,
+         35.75
+        ],
+        [
+         139.8,
+         35.72
+        ],
+        [
+         139.796,
+         35.7
+        ],
+        [
+         139.79,
+         35.68
+        ],
+        [
+         139.78,
+         35.665
+        ],
+        [
+         139.775,
+         35.645
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "road"
+      },
+      "geometry": {
+       "type": "LineString",
+       "coordinates": [
+        [
+         139.62,
+         35.69
+        ],
+        [
+         139.7,
+         35.69
+        ],
+        [
+         139.746,
+         35.686
+        ],
+        [
+         139.8,
+         35.7
+        ],
+        [
+         139.9,
+         35.72
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "road"
+      },
+      "geometry": {
+       "type": "LineString",
+       "coordinates": [
+        [
+         139.62,
+         35.6
+        ],
+        [
+         139.7,
+         35.63
+        ],
+        [
+         139.74,
+         35.66
+        ],
+        [
+         139.767,
+         35.681
+        ],
+        [
+         139.78,
+         35.73
+        ],
+        [
+         139.8,
+         35.8
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "road"
+      },
+      "geometry": {
+       "type": "LineString",
+       "coordinates": [
+        [
+         139.69,
+         35.8
+        ],
+        [
+         139.7,
+         35.73
+        ],
+        [
+         139.7,
+         35.66
+        ],
+        [
+         139.71,
+         35.58
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "rail"
+      },
+      "geometry": {
+       "type": "LineString",
+       "coordinates": [
+        [
+         139.7671,
+         35.6812
+        ],
+        [
+         139.7731,
+         35.6984
+        ],
+        [
+         139.7774,
+         35.7141
+        ],
+        [
+         139.771,
+         35.7281
+        ],
+        [
+         139.7608,
+         35.7381
+        ],
+        [
+         139.7468,
+         35.7365
+        ],
+        [
+         139.7393,
+         35.7334
+        ],
+        [
+         139.7109,
+         35.7295
+        ],
+        [
+         139.7038,
+         35.7126
+        ],
+        [
+         139.7005,
+         35.6896
+        ],
+        [
+         139.702,
+         35.683
+        ],
+        [
+         139.7027,
+         35.6702
+        ],
+        [
+         139.7016,
+         35.658
+        ],
+        [
+         139.7101,
+         35.6467
+        ],
+        [
+         139.7158,
+         35.634
+        ],
+        [
+         139.7238,
+         35.6262
+        ],
+        [
+         139.7286,
+         35.6197
+        ],
+        [
+         139.7388,
+         35.6285
+        ],
+        [
+         139.7476,
+         35.6457
+        ],
+        [
+         139.757,
+         35.6555
+        ],
+        [
+         139.7584,
+         35.6663
+        ],
+        [
+         139.7631,
+         35.675
+        ],
+        [
+         139.7671,
+         35.6812
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Tokyo"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7671,
+        35.6812
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Akihabara"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7731,
+        35.6984
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Ueno"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7774,
+        35.7141
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Nippori"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.771,
+        35.7281
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Tabata"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7608,
+        35.7381
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Komagome"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7468,
+        35.7365
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Sugamo"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7393,
+        35.7334
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Ikebukuro"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7109,
+        35.7295
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Takadanobaba"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7038,
+        35.7126
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Shinjuku"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7005,
+        35.6896
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Yoyogi"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.702,
+        35.683
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Harajuku"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7027,
+        35.6702
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Shibuya"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7016,
+        35.658
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Ebisu"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7101,
+        35.6467
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Meguro"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7158,
+        35.634
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Gotanda"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7238,
+        35.6262
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Osaki"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7286,
+        35.6197
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Shinagawa"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7388,
+        35.6285
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Tamachi"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7476,
+        35.6457
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Hamamatsucho"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.757,
+        35.6555
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Shimbashi"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7584,
+        35.6663
+       ]
+      }
+     },
+     {
+      "type": "Feature",
+      "properties": {
+       "kind": "station",
+       "name": "Yurakucho"
+      },
+      "geometry": {
+       "type": "Point",
+       "coordinates": [
+        139.7631,
+        35.675
+       ]
+      }
+     }
+    ]
+   },
+   "attribution": "Shapes drawn for this test"
+  }
+ },
+ "layers": [
+  {
+   "id": "land",
+   "type": "background",
+   "paint": {
+    "background-color": "#f2efe9"
+   }
+  },
+  {
+   "id": "water",
+   "type": "fill",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "water"
+   ],
+   "paint": {
+    "fill-color": "#a8cbe8"
+   }
+  },
+  {
+   "id": "park",
+   "type": "fill",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "park"
+   ],
+   "paint": {
+    "fill-color": "#c4e3b4"
+   }
+  },
+  {
+   "id": "river",
+   "type": "line",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "river"
+   ],
+   "paint": {
+    "line-color": "#a8cbe8",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     15,
+     12
+    ]
+   }
+  },
+  {
+   "id": "road",
+   "type": "line",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "road"
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#f7c873",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     15,
+     10
+    ]
+   }
+  },
+  {
+   "id": "rail",
+   "type": "line",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "rail"
+   ],
+   "layout": {
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#7bab4f",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     3,
+     15,
+     8
+    ]
+   }
+  },
+  {
+   "id": "station",
+   "type": "circle",
+   "source": "tokyo",
+   "filter": [
+    "==",
+    [
+     "get",
+     "kind"
+    ],
+    "station"
+   ],
+   "paint": {
+    "circle-color": "#ffffff",
+    "circle-stroke-color": "#333333",
+    "circle-stroke-width": 2,
+    "circle-radius": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     3,
+     15,
+     9
+    ]
+   }
+  }
+ ]
+}

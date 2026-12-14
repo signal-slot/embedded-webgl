@@ -73,6 +73,12 @@ class MapboxGLMap : public QQuickItem {
     Q_PROPERTY(QUrl pageUrl READ pageUrl WRITE setPageUrl NOTIFY pageUrlChanged)
     // The file with the ICU data of the JavaScript engine (icudtl.dat).
     Q_PROPERTY(QString icuData READ icuData WRITE setIcuData NOTIFY icuDataChanged)
+    // The font family the map draws Chinese, Japanese and Korean characters
+    // with on its own (Mapbox GL JS's localIdeographFontFamily, "sans-serif"
+    // by default).  Empty: those characters come from the style's glyphs like
+    // all others, for a system without such a font.  Read when the map starts.
+    Q_PROPERTY(QString localIdeographFontFamily READ localIdeographFontFamily WRITE setLocalIdeographFontFamily
+                   NOTIFY localIdeographFontFamilyChanged)
     // {fps, frameMs, worstMs} of the last second in which the map drew, and
     // {scriptMs, presentMs} of its last frame.
     Q_PROPERTY(QVariantMap stats READ stats NOTIFY statsChanged)
@@ -105,6 +111,8 @@ public:
     void setPageUrl(const QUrl &url);
     QString icuData() const { return m_icuData; }
     void setIcuData(const QString &path);
+    QString localIdeographFontFamily() const { return m_localIdeographFontFamily; }
+    void setLocalIdeographFontFamily(const QString &family);
     QVariantMap stats() const { return m_stats; }
 
     // The frame shown last with the logo and attribution on it.  For tests.
@@ -183,6 +191,7 @@ signals:
     void overlayAreaChanged();
     void pageUrlChanged();
     void icuDataChanged();
+    void localIdeographFontFamilyChanged();
     void statsChanged();
     // An error of the map or of its page, or a failure to start.
     void errorOccurred(const QString &message);
@@ -217,6 +226,7 @@ private:
     QGeoCoordinate m_center{35.6812, 139.7671};
     double m_zoomLevel = 14, m_bearing = 0, m_tilt = 0;
     QString m_styleUrl, m_accessToken, m_icuData;
+    QString m_localIdeographFontFamily{QStringLiteral("sans-serif")};
     QUrl m_library, m_styleSheet;
     QUrl m_pageUrl{QStringLiteral("http://localhost/")};
     QVariantMap m_stats;

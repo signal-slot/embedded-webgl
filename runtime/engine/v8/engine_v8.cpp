@@ -22,6 +22,10 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#ifndef O_CLOEXEC
+// Zephyr: one program, which never runs another.
+#define O_CLOEXEC 0
+#endif
 #if defined(EWGL_ICU_HEADERS)
 #include <unicode/udata.h>
 #endif
@@ -269,6 +273,24 @@ std::string key(std::string_view source)
     return text;
 }
 
+#if defined(__ZEPHYR__)
+// No files to keep compiled scripts in (yet): EngineOptions::codeCacheDirectory
+// is ignored, and the cache only lives in the process.
+Data load(const std::string &, const std::string &key)
+{
+    std::lock_guard lock(mutex);
+    const auto found = entries.find(key);
+    return found != entries.end() ? found->second : nullptr;
+}
+
+void forget(const std::string &key)
+{
+    std::lock_guard lock(mutex);
+    entries.erase(key);
+}
+
+void store(const std::string &, const std::string &, const uint8_t *, size_t) {}
+#else
 std::filesystem::path file(const std::string &directory, const std::string &key)
 {
     return std::filesystem::path(directory) / (key + ".v8code");
@@ -338,6 +360,7 @@ void store(const std::string &directory, const std::string &key, const uint8_t *
     if (error)
         std::filesystem::remove(beside, error);
 }
+#endif // __ZEPHYR__
 
 } // namespace codecache
 

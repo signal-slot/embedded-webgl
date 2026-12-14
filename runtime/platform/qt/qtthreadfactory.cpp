@@ -1,7 +1,12 @@
 #include "platform/qt/qtthreadfactory.h"
 
 #include "platform/qt/qteventloop.h"
+#include "platform/native/localdata.h"
+#ifdef EWGL_NO_NETWORK
+#include "platform/native/offlinehttpclient.h"
+#else
 #include "platform/qt/qthttpclient.h"
+#endif
 
 #include <QMutex>
 #include <QThread>
@@ -54,8 +59,13 @@ protected:
     {
         {
             QtEventLoop loop;
+#ifdef EWGL_NO_NETWORK
+            OfflineHttpClient http(loop);
+#else
             QtHttpClient http;
-            m_start(Platform{loop, &http, nullptr}); // no nested workers
+#endif
+            LocalDataHttpClient local(loop, http); // the data that came with the device, if any
+            m_start(Platform{loop, &local, nullptr}); // no nested workers
             {
                 QMutexLocker lock(&m_mutex);
                 m_loop = &loop;

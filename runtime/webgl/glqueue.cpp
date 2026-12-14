@@ -26,8 +26,21 @@ constexpr size_t batchSize = 64 * 1024, handOver = 16 * 1024, alignment = 16;
 constexpr size_t keptBatches = 2 * 1024 * 1024;
 // Batches the GL thread may have waiting before the calling thread waits.
 constexpr size_t maxReady = 8;
-// Names: made this many at a time, and again when fewer than half are left.
-constexpr size_t namesAhead = 256;
+// Names: made this many at a time, and again when fewer than half are left;
+// per kind (buffers, textures, framebuffers, renderbuffers, vertex arrays).
+// A page makes buffers and textures by the hundred but only a few of the
+// others, and a driver with fixed tables can hold few of them (yakogl: 255
+// framebuffers, 63 renderbuffers, 15 vertex arrays a context): every name made
+// ahead takes a slot.
+constexpr size_t namesAhead[] = {256, 256, 8, 8, 8};
+
+// A driver whose table is full gives 0 for the names it could not make.
+void keepNames(std::vector<unsigned> &pool, const std::vector<GLuint> &made)
+{
+    for (auto it = made.rbegin(); it != made.rend(); ++it)
+        if (*it)
+            pool.push_back(*it);
+}
 
 constexpr size_t aligned(size_t size) { return (size + alignment - 1) & ~(alignment - 1); }
 
@@ -383,28 +396,30 @@ void generate(GLsizei n, GLuint *out)
     if (pool.size() < size_t(n))
         queue.takeIncoming(Kind);
     if (pool.size() < size_t(n)) {
-        std::vector<GLuint> made(std::max<size_t>(size_t(n), namesAhead), 0);
+        std::vector<GLuint> made(std::max<size_t>(size_t(n), namesAhead[Kind]), 0);
         queue.run([&] {
             if (!queue.failed())
                 (queue.functions().*M)(GLsizei(made.size()), made.data());
         }, memberName<M>());
-        pool.insert(pool.end(), made.rbegin(), made.rend());
+        keepNames(pool, made);
     }
     for (GLsizei i = 0; i < n; ++i) {
-        out[i] = pool.back();
-        pool.pop_back();
+        // The driver has no more: 0, as its own glGen* gives then.
+        out[i] = pool.empty() ? 0 : pool.back();
+        if (!pool.empty())
+            pool.pop_back();
     }
-    if (pool.size() < namesAhead / 2 && !queue.refilling[Kind]) {
+    if (pool.size() < namesAhead[Kind] / 2 && !queue.refilling[Kind]) {
         queue.refilling[Kind] = true;
         const unsigned generation = queue.m_generation;
         queue.post([&queue, generation] {
             if (queue.failed() || generation != queue.m_generation)
                 return;
-            std::vector<GLuint> made(namesAhead, 0);
+            std::vector<GLuint> made(namesAhead[Kind], 0);
             (queue.functions().*M)(GLsizei(made.size()), made.data());
             std::lock_guard lock(queue.mutex());
             if (generation == queue.m_generation)
-                queue.m_incoming[Kind].insert(queue.m_incoming[Kind].end(), made.rbegin(), made.rend());
+                keepNames(queue.m_incoming[Kind], made);
         }, memberName<M>());
     }
 }
@@ -449,7 +464,12 @@ void queueResume()
 
 } // namespace
 
-GlQueue::GlQueue() : m_stats(getenv("EWGL_GLQUEUE_STATS")), m_errors(getenv("EWGL_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now()), m_thread([this] { loop(); }) {}
+GlQueue::GlQueue() : m_stats(getenv("EWGL_GLQUEUE_STATS")), m_errors(getenv("EWGL_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now())
+{
+#ifndef EWGL_SINGLE_THREAD
+    m_thread = std::thread([this] { loop(); });
+#endif
+}
 
 GlQueue::~GlQueue()
 {
@@ -459,7 +479,8 @@ GlQueue::~GlQueue()
         m_stop = true;
     }
     m_wake.notify_all();
-    m_thread.join();
+    if (m_thread.joinable())
+        m_thread.join();
     if (t_current == this)
         t_current = nullptr;
 }
@@ -580,6 +601,22 @@ void GlQueue::flush()
 {
     if (m_writing.used == 0)
         return;
+#ifdef EWGL_SINGLE_THREAD
+    // The calling thread runs it, in the queue's context.  A task in it may
+    // queue and flush again: it writes to another batch.
+    Batch batch = std::exchange(m_writing, takeBatch(batchSize));
+    if (m_bind)
+        m_bind();
+    execute(batch);
+    if (m_poll) {
+        if (m_bind)
+            m_bind();
+        m_poll();
+    }
+    std::lock_guard lock(m_mutex);
+    recycle(std::move(batch));
+    return;
+#endif
     {
         std::unique_lock lock(m_mutex);
         m_room.wait(lock, [this] { return m_ready.size() < maxReady || m_stop; });
@@ -609,6 +646,15 @@ void GlQueue::post(std::function<void()> task, const char *what)
 
 void GlQueue::run(const std::function<void()> &task, const char *what)
 {
+#ifdef EWGL_SINGLE_THREAD
+    // What was queued before it runs first.
+    (void)what;
+    flush();
+    if (m_bind)
+        m_bind();
+    task();
+    return;
+#endif
     if (onGlThread()) {
         task();
         return;
@@ -712,6 +758,23 @@ void GlQueue::reportGlThread()
     m_glSince = now;
 }
 
+void GlQueue::recycle(Batch batch)
+{
+    batch.used = 0;
+    m_free.push_back(std::move(batch));
+    // A batch grows to hold a large upload (the buffers of a tile) and would
+    // stay that large: the largest go first until what is kept for the next
+    // frames is small again.
+    size_t kept = 0;
+    for (const Batch &free : m_free)
+        kept += free.capacity;
+    while (kept > keptBatches) {
+        const auto largest = std::max_element(m_free.begin(), m_free.end(), [](const Batch &a, const Batch &b) { return a.capacity < b.capacity; });
+        kept -= largest->capacity;
+        m_free.erase(largest);
+    }
+}
+
 void GlQueue::loop()
 {
     // A name of its own, for tools that show threads (top, perf).
@@ -729,19 +792,7 @@ void GlQueue::loop()
             if (m_stats)
                 reportGlThread();
             lock.lock();
-            batch.used = 0;
-            m_free.push_back(std::move(batch));
-            // A batch grows to hold a large upload (the buffers of a tile)
-            // and would stay that large: the largest go first until what is
-            // kept for the next frames is small again.
-            size_t kept = 0;
-            for (const Batch &free : m_free)
-                kept += free.capacity;
-            while (kept > keptBatches) {
-                const auto largest = std::max_element(m_free.begin(), m_free.end(), [](const Batch &a, const Batch &b) { return a.capacity < b.capacity; });
-                kept -= largest->capacity;
-                m_free.erase(largest);
-            }
+            recycle(std::move(batch));
             continue;
         }
         if (m_stop)

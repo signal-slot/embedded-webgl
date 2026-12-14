@@ -157,6 +157,9 @@ private:
     std::function<void()> m_frame;
     std::function<void(QPainter &, const QSizeF &)> m_overlay;
     QTimer m_fallback; // runs frames while the scene does not
+#ifdef EWGL_SINGLE_THREAD
+    QTimer m_watch; // looks at the fences of the frames the GPU draws (no GL thread does)
+#endif
     QString m_error;
     QSizeF m_size;
     QRectF m_overlayArea;

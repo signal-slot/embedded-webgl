@@ -1,0 +1,18 @@
+/* V8 needs more than the board's 128 MB. */
+&sram0 {
+	reg = <0x0 0x40000000 0x0 DT_SIZE_M(1024)>;
+};
+
+/* QGuiApplication needs a screen: QEMU's virt machine has none, so a display
+ * that takes the frames and shows nothing. */
+/ {
+	chosen {
+		zephyr,display = &dummy_dc;
+	};
+
+	dummy_dc: dummy_dc {
+		compatible = "zephyr,dummy-dc";
+		height = <600>;
+		width = <1024>;
+	};
+};

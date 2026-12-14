@@ -40,11 +40,31 @@ QtQuickSurface::QtQuickSurface(QQuickItem *item, QOpenGLContext *scene, QOffscre
         runFrame();
     });
     m_queue->setPoll([this] { return publishDrawn(); });
+#ifdef EWGL_SINGLE_THREAD
+    // One thread for the scene and the map (glqueue.h): the page's context
+    // is made current again before its calls run, and the fences are looked
+    // at by a timer while frames are on the GPU.
+    m_queue->setBind([this] {
+        if (m_context && QOpenGLContext::currentContext() != m_context.get())
+            m_context->makeCurrent(m_offscreen);
+    });
+    m_watch.setTimerType(Qt::PreciseTimer);
+    m_watch.setInterval(1);
+    connect(&m_watch, &QTimer::timeout, this, [this] {
+        bool waiting = false;
+        m_queue->run([&] { waiting = publishDrawn(); }, "watch");
+        if (!waiting)
+            m_watch.stop();
+    });
+#endif
 }
 
 QtQuickSurface::~QtQuickSurface()
 {
     m_queue->setPoll(nullptr);
+#ifdef EWGL_SINGLE_THREAD
+    m_watch.stop();
+#endif
     destroyGlContext();
     m_queue->run([this] {
         if (m_sharer && m_sharer->makeCurrent(m_offscreen)) {
@@ -210,7 +230,9 @@ unsigned QtQuickSurface::drawingTexture(int width, int height, bool alpha)
             lock.unlock();
             m_queue->flush();
             lock.relock();
-            m_drawn.wait(&m_mutex, 1000);
+#ifndef EWGL_SINGLE_THREAD
+            m_drawn.wait(&m_mutex, 1000); // on one thread nothing would wake it: another buffer instead
+#endif
         }
     }
     if ((m_buffers[index].size != size || m_buffers[index].alpha != alpha) && m_buffers[index].texture) {
@@ -323,6 +345,10 @@ void QtQuickSurface::show(unsigned texture, void *given)
         }
     }, "present");
     m_queue->flush();
+#ifdef EWGL_SINGLE_THREAD
+    if (!m_watch.isActive())
+        m_watch.start();
+#endif
 }
 
 // With the mutex held: the textures the scene graph no longer uses, for the
@@ -394,6 +420,9 @@ void QtQuickSurface::paintOverlay()
 // frames are short never waits.
 void QtQuickSurface::yieldToScene()
 {
+#ifdef EWGL_SINGLE_THREAD
+    return; // the scene renders on this thread: waiting for it would only wait
+#endif
     if (!m_sceneClock || !m_sceneVisible || !m_gpuNs)
         return;
     const SceneClock &scene = *m_sceneClock;

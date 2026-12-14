@@ -10,6 +10,11 @@
 // The surface creates and uses its contexts only on the GL thread, through
 // run() and post(), and gives the queue the driver's functions there
 // (setFunctions()).
+//
+// Built with EWGL_SINGLE_THREAD, the queue has no thread: the calling thread
+// is the GL thread, and runs what is queued itself when it flushes or waits.
+// That is for a GL driver that takes every call of the process on one thread
+// (YakoGL); the surface then switches contexts on that thread (setBind()).
 
 #pragma once
 
@@ -75,6 +80,9 @@ public:
     // millisecond.  Set it before the first call and clear it before the
     // objects it uses go.
     void setPoll(std::function<bool()> poll);
+    // EWGL_SINGLE_THREAD: called before what is queued runs, to make the
+    // context current; the thread uses other contexts in between.
+    void setBind(std::function<void()> bind) { m_bind = std::move(bind); }
 
     // A call failed on the GL thread in a way that leaves what the runtime
     // knows about the context wrong (a buffer that did not get its size).
@@ -82,7 +90,11 @@ public:
     // the context.
     bool failed() const { return m_failed; }
 
+#ifdef EWGL_SINGLE_THREAD
+    bool onGlThread() const { return true; }
+#else
     bool onGlThread() const { return std::this_thread::get_id() == m_thread.get_id(); }
+#endif
     std::mutex &mutex() { return m_mutex; }
 
     // --- for the queued functions (glqueue.cpp)
@@ -127,6 +139,8 @@ private:
     std::deque<Batch> m_ready; // for the GL thread, oldest first
     std::vector<Batch> m_free;
     std::function<bool()> m_poll;
+    std::function<void()> m_bind;
+    void recycle(Batch batch); // with m_mutex held
     bool m_stop = false;
     uint64_t m_runsQueued = 0, m_runsDone = 0; // run(): queued by the calling thread, finished by the GL thread
     // With EWGL_GLQUEUE_STATS: the waits of run() of the last second, by

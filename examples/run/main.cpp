@@ -60,6 +60,7 @@
 #else
 #include "platform/native/alsaaudio.h"
 #endif
+#include "platform/native/localdata.h"
 #include "platform/qt/qtcodecache.h"
 #include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
@@ -115,7 +116,7 @@ int main(int argc, char **argv)
     const std::unique_ptr<QCoreApplication> application(new QGuiApplication(argc, argv));
     QCoreApplication &app = *application;
     QStringList files, expressions, scriptArgs;
-    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile, audioMode;
+    QString pageUrl, surfaceSize, cssFile, logList, profileDirectory, frameCsv, importMapFile, audioMode, localDataFile;
     double audioCaptureSeconds = 0;
     bool visible = false;
     QString icu = QStringLiteral(EWGL_DEFAULT_ICU_DATA);
@@ -136,6 +137,7 @@ int main(int argc, char **argv)
         else if (args[i] == "--log" && i + 1 < args.size()) logList = args[++i];
         else if (args[i] == "--profile" && i + 1 < args.size()) profileDirectory = args[++i];
         else if (args[i] == "--frame-csv" && i + 1 < args.size()) frameCsv = args[++i];
+        else if (args[i] == "--local-data" && i + 1 < args.size()) localDataFile = args[++i];
         else if (args[i] == "-e" && i + 1 < args.size()) expressions << args[++i];
         else if (args[i] == "--import-map" && i + 1 < args.size()) importMapFile = args[++i];
         else if (args[i] == "--audio" && i + 1 < args.size()) audioMode = args[++i];
@@ -147,6 +149,7 @@ int main(int argc, char **argv)
     if (files.isEmpty() && expressions.isEmpty()) {
         fprintf(stderr, "usage: ewgl-run [--icu FILE] [--timeout MS] [--verbose] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
                         "                [--gl WIDTHxHEIGHT | --window WIDTHxHEIGHT] [--css FILE] [--log LIST] [--audio null] [--audio-capture SECONDS]\n"
+                        "                [--local-data FILE]\n"
                         "                [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
@@ -179,7 +182,27 @@ int main(int argc, char **argv)
     options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
     options.profileDirectory = profileDirectory.toStdString();
     options.measureWebGL = !frameCsv.isEmpty();
-    ewgl::QtHttpClient http;
+    // --local-data: a block from zephyr/map-quick/tools/mkpack.py whose files
+    // are answered under ewgl::LocalData::urlPrefix, as on a device that
+    // carries its map data.
+    QByteArray localDataBytes;
+    ewgl::LocalData localData;
+    if (!localDataFile.isEmpty()) {
+        QFile file(localDataFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            fprintf(stderr, "ewgl-run: cannot read %s\n", qPrintable(localDataFile));
+            return 2;
+        }
+        localDataBytes = file.readAll();
+        const std::string problem = localData.open(reinterpret_cast<const uint8_t *>(localDataBytes.constData()), uint64_t(localDataBytes.size()));
+        if (!problem.empty()) {
+            fprintf(stderr, "ewgl-run: %s: %s\n", qPrintable(localDataFile), problem.c_str());
+            return 2;
+        }
+        ewgl::LocalData::installed() = &localData;
+    }
+    ewgl::QtHttpClient network;
+    ewgl::LocalDataHttpClient http(loop, network);
     ewgl::QtThreadFactory threads;
 
     std::unique_ptr<QWindow> window;

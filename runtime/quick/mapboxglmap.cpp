@@ -8,11 +8,16 @@
 #else
 #include "platform/native/alsaaudio.h"
 #endif
+#include "platform/native/localdata.h"
 #include "platform/qt/qtcodecache.h"
 #include "platform/qt/qtenvironment.h"
 #include "platform/qt/qteventloop.h"
 #include "platform/qt/qtgraphics.h"
+#ifdef EWGL_NO_NETWORK
+#include "platform/native/offlinehttpclient.h"
+#else
 #include "platform/qt/qthttpclient.h"
+#endif
 #include "platform/qt/qtinput.h"
 #include "platform/qt/qtmapoverlay.h"
 #include "platform/qt/qtthreadfactory.h"
@@ -208,6 +213,12 @@ struct Setup {
 } // namespace
 
 // The map's thread: the runtime with Mapbox GL JS, its surface and its input.
+//
+// Built with EWGL_SINGLE_THREAD, the thread is not started: the map runs on
+// the GUI thread (startHere()), and so do its OpenGL ES calls (glqueue.h).
+// That is for a GL driver that takes the calls of the process on one thread
+// only (YakoGL on Zephyr); the scene has to render on that thread as well
+// (QSG_RENDER_LOOP=basic).  What the page does holds the GUI up meanwhile.
 class MapboxGLMap::Thread : public QThread {
 public:
     Thread(MapboxGLMap *item, QOpenGLContext *scene, Setup setup) : m_item(item), m_scene(scene), m_setup(std::move(setup))
@@ -219,19 +230,48 @@ public:
         format.setVersion(3, 0);
         m_offscreen.setFormat(format);
         m_offscreen.create();
+#ifndef EWGL_SINGLE_THREAD
         m_poster.moveToThread(this);
+#endif
     }
 
     ~Thread() override
     {
+#ifdef EWGL_SINGLE_THREAD
+        m_sink = nullptr;
+        m_surface = nullptr;
+        m_live = nullptr;
+        m_here.reset();
+#else
         quit();
         wait();
+#endif
     }
 
     // Runs `task` on the map's thread, after the map exists.
     void post(std::function<void()> task) { QMetaObject::invokeMethod(&m_poster, std::move(task), Qt::QueuedConnection); }
     // The same, and waits for it.  Not after the thread was told to end.
+#ifdef EWGL_SINGLE_THREAD
+    void postAndWait(std::function<void()> task) { task(); }
+
+    // Instead of start(): the map on the calling thread, the GUI thread.
+    void startHere()
+    {
+        startupMark("thread");
+        auto live = std::make_unique<Live>(m_item, m_scene, &m_offscreen, m_setup);
+        startupMark("engine");
+        if (begin(*live)) {
+            startupMark("scripts");
+            m_live = live.get();
+            m_surface = &live->surface;
+            m_sink = &live->sink;
+            m_here = std::move(live);
+        }
+        m_setup = Setup();
+    }
+#else
     void postAndWait(std::function<void()> task) { QMetaObject::invokeMethod(&m_poster, std::move(task), Qt::BlockingQueuedConnection); }
+#endif
 
     // On the map's thread: calls a method of the driver (mapdriver.js) and
     // returns its JSON text.
@@ -309,11 +349,20 @@ private:
     // What lives on the map's thread, in the order it is made.
     struct Live {
         Live(MapboxGLMap *item, QOpenGLContext *scene, QOffscreenSurface *offscreen, const Setup &setup)
-            : surface(item, scene, offscreen), host(ewgl::Platform{loop, &http, &threads, &surface, &graphics, &audio}, setup.options), input(host, &sink, &overlay)
+            :
+#ifdef EWGL_NO_NETWORK
+              http(loop),
+#endif
+              local(loop, http), surface(item, scene, offscreen), host(ewgl::Platform{loop, &local, &threads, &surface, &graphics, &audio}, setup.options), input(host, &sink, &overlay)
         {
         }
         ewgl::QtEventLoop loop;
+#ifdef EWGL_NO_NETWORK
+        ewgl::OfflineHttpClient http; // a device without a network (Zephyr)
+#else
         ewgl::QtHttpClient http;
+#endif
+        ewgl::LocalDataHttpClient local; // the data that came with the device, if any (LocalData::installed)
         ewgl::QtThreadFactory threads;
         ewgl::QtGraphics graphics;
         ewgl::QtQuickSurface surface;
@@ -505,6 +554,9 @@ private:
     QOffscreenSurface m_offscreen;
     QObject m_poster;
     Live *m_live = nullptr; // on the map's thread only
+#ifdef EWGL_SINGLE_THREAD
+    std::unique_ptr<Live> m_here; // before the offscreen surface goes
+#endif
     std::atomic<ewgl::QtQuickSurface *> m_surface{nullptr};
     std::atomic<QObject *> m_sink{nullptr};
 };
@@ -612,6 +664,14 @@ void MapboxGLMap::setIcuData(const QString &path)
         return;
     m_icuData = path;
     emit icuDataChanged();
+}
+
+void MapboxGLMap::setLocalIdeographFontFamily(const QString &family)
+{
+    if (m_localIdeographFontFamily == family)
+        return;
+    m_localIdeographFontFamily = family;
+    emit localIdeographFontFamilyChanged();
 }
 
 void MapboxGLMap::setCenter(const QGeoCoordinate &center)
@@ -1104,7 +1164,8 @@ void MapboxGLMap::start()
                                              {QStringLiteral("zoom"), m_zoomLevel},
                                              {QStringLiteral("bearing"), m_bearing},
                                              {QStringLiteral("pitch"), m_tilt},
-                                             {QStringLiteral("interactive"), m_interactive}})
+                                             {QStringLiteral("interactive"), m_interactive},
+                                             {QStringLiteral("localIdeographFontFamily"), m_localIdeographFontFamily}})
                        .toJson(QJsonDocument::Compact);
     setup.size = size();
     setup.sceneClock = m_sceneClock;
@@ -1129,9 +1190,19 @@ void MapboxGLMap::start()
         setup.options.environment.screenWidth = screen->size().width();
         setup.options.environment.screenHeight = screen->size().height();
     }
+#ifdef EWGL_SINGLE_THREAD
+    if (scene->thread() != thread()) {
+        fail(QStringLiteral("the scene renders on a thread of its own; this build runs the map on the GUI thread, and needs QSG_RENDER_LOOP=basic"));
+        return;
+    }
+#endif
     d = std::make_unique<Thread>(this, scene, std::move(setup));
     d->setObjectName(QStringLiteral("map"));
+#ifdef EWGL_SINGLE_THREAD
+    d->startHere();
+#else
     d->start();
+#endif
     for (const auto &[type, layer] : std::as_const(m_listened))
         send("on", {type, layer});
     // The size and the visibility as they are once the map runs.

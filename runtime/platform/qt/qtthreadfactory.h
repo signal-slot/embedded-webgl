@@ -1,5 +1,5 @@
 // ewgl::ThreadFactory on QThread.  Each thread gets its own QtEventLoop and
-// QtHttpClient.
+// QtHttpClient (OfflineHttpClient where Qt has no network: EWGL_NO_NETWORK).
 
 #pragma once
 
