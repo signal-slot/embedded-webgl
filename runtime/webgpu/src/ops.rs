@@ -191,6 +191,7 @@ impl Context {
             }
         }
         let limits = adapter::device_limits(&chosen.limits(), &descriptor.required_limits).map_err(Failure::Operation)?;
+        let backend = chosen.get_info().backend;
         let request = chosen.request_device(&wgpu::DeviceDescriptor {
             label: descriptor.label.as_deref(),
             required_features: features,
@@ -219,7 +220,7 @@ impl Context {
             "features": adapter::feature_names(device.features()),
             "limits": adapter::limits_json(&device.limits()),
         });
-        self.add(Object::Device(DeviceState { device, queue, readback: None }));
+        self.add(Object::Device(DeviceState { device, queue, backend, readback: None }));
         Ok(Reply::Text(json.to_string()))
     }
 

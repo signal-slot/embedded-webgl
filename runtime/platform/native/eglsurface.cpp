@@ -427,6 +427,25 @@ void EglSurface::present(unsigned texture, int, int)
     m_queue->flush();
 }
 
+void EglSurface::presentShared(unsigned texture, int, int, void *sync)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_context && m_drawing >= 0 && m_buffers[size_t(m_drawing)].texture == texture) {
+            // The frame has its sync already: the GL thread hands it over when the sync is signaled.
+            m_pending.push_back({std::exchange(m_drawing, -1), sync});
+            sync = nullptr;
+        }
+    }
+    // Not a frame of this surface (the context was made anew meanwhile): only the sync is to go.
+    // Else nothing but a wake-up: the GL thread looks at the syncs when it has run its tasks.
+    m_queue->post([this, sync] {
+        if (sync)
+            m_egl->DeleteSync(static_cast<GLsync>(sync));
+    }, "present");
+    m_queue->flush();
+}
+
 // With the mutex held: the textures the scene no longer uses, for the caller
 // to delete on the GL thread once the mutex is released.
 void EglSurface::freeRetired(std::vector<unsigned> &textures)

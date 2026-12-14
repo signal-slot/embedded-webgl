@@ -64,6 +64,13 @@ public:
     // A surface that does not use EGL has nothing to give.
     virtual EglShare eglShare() { return {}; }
 
+    // present() for a frame that was drawn in a context made with eglShare(),
+    // not through glFunction().  `sync` is a GLsync that the caller made in
+    // that context after the last command of the frame, and flushed.  The
+    // surface reads the texture only after the sync is signaled, and deletes
+    // the sync.  Called only on a surface whose eglShare() gave a context.
+    virtual void presentShared(unsigned /*texture*/, int /*width*/, int /*height*/, void * /*sync*/) {}
+
     // Calls `callback` once, when the display is ready for the next frame.
     virtual void requestFrame(std::function<void()> callback) = 0;
 };

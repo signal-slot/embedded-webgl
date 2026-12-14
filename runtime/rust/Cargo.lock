@@ -270,6 +270,7 @@ dependencies = [
 name = "ewgl-webgpu"
 version = "0.1.0"
 dependencies = [
+ "glow",
  "khronos-egl",
  "serde",
  "serde_json",

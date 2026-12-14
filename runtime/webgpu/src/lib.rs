@@ -47,6 +47,8 @@ mod egl;
 mod ops;
 mod pass;
 mod pixels;
+mod present;
+mod share;
 
 use std::collections::HashMap;
 use std::ffi::c_char;
@@ -125,6 +127,8 @@ pub struct PendingError {
 pub struct DeviceState {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// The backend of wgpu that the device draws with.
+    pub backend: wgpu::Backend,
     /// The buffer that texture contents are read back through (pixels.rs); it grows as needed.
     pub readback: Option<wgpu::Buffer>,
 }
@@ -215,6 +219,8 @@ pub struct Context {
     /// The text of the last result.
     text: String,
     share: Option<(ShareFunction, *mut std::ffi::c_void)>,
+    /// What shows frames without a copy (present.rs); made with the first frame.
+    presenter: Option<present::Presenter>,
     /// None when no context can be made.
     gl: Option<Gl>,
     gl_tried: bool,
@@ -242,6 +248,7 @@ impl Context {
     fn new(share: Option<(ShareFunction, *mut std::ffi::c_void)>) -> Context {
         Context {
             share,
+            presenter: None,
             gl: None,
             gl_tried: false,
             objects: HashMap::new(),
@@ -385,8 +392,11 @@ pub unsafe extern "C" fn ewgpu_context_free(context: *mut Context) {
             let mut context = unsafe { Box::from_raw(context) };
             let mut gl = context.gl.take();
             {
-                // wgpu's OpenGL objects go while their context is current.
-                let _current = gl.as_ref().filter(|gl| gl.adapter.is_some()).map(|gl| gl.context.enter());
+                // wgpu's OpenGL objects, and the presenter's, go while their context is current.
+                let _current = gl.as_ref().map(|gl| gl.context.enter());
+                if let Some(mut presenter) = context.presenter.take() {
+                    presenter.release();
+                }
                 drop(context);
                 if let Some(gl) = &mut gl {
                     gl.adapter = None;
@@ -395,6 +405,35 @@ pub unsafe extern "C" fn ewgpu_context_free(context: *mut Context) {
             // The context itself goes last, when it is current no longer.
             drop(gl);
         }));
+    }
+}
+
+/// Shows the frame that the texture `texture` of `device` holds, without
+/// copying it through memory (present.rs).  `target` is asked, with `user`,
+/// for the texture of the surface to draw the frame into.  True: `frame`
+/// says where the frame is, for Surface::presentShared().  False: it cannot
+/// be done; the caller reads the texture (Op::ReadTexture) and uploads it.
+///
+/// # Safety
+/// `context` is live and used by this thread only.  `target` can be called
+/// with `user` during the call.  `frame` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgpu_present(
+    context: *mut Context, device: Id, texture: Id, opaque: bool, target: present::TargetFunction, user: *mut std::ffi::c_void, frame: *mut present::Frame,
+) -> bool {
+    // SAFETY: the caller's promise.
+    let context = unsafe { &mut *context };
+    let made = catch_unwind(AssertUnwindSafe(|| {
+        let _current = context.enter_gl();
+        context.present(device, texture, opaque, target, user)
+    }));
+    match made {
+        Ok(Some(made)) => {
+            // SAFETY: the caller's promise.
+            unsafe { *frame = made };
+            true
+        }
+        _ => false,
     }
 }
 

@@ -88,6 +88,24 @@ void ewgpu_context_free(ewgpu_context *context);
  * call looks for the adapters, which loads the graphics drivers. */
 bool ewgpu_context_available(ewgpu_context *context);
 
+/* Where a frame is that ewgpu_present() made: for Surface::presentShared(). */
+typedef struct ewgpu_frame {
+    uint32_t texture; /* the OpenGL ES texture that holds the frame */
+    void *sync;       /* a GLsync: signaled when the GPU has drawn the frame */
+    const char *how;  /* how the frame got there, for the statistics; a static string */
+} ewgpu_frame;
+
+/* Gives the texture of the surface that a frame is drawn into (`width` x
+ * `height`, with alpha or without; Surface::drawingTexture()), or 0. */
+typedef uint32_t (*ewgpu_target_function)(void *user, int32_t width, int32_t height, bool alpha);
+
+/* Shows the frame that the texture `texture` of the device `device` holds,
+ * without copying it through memory.  `target` is called with `user` for
+ * the texture to draw the frame into.  False: it cannot be done; the caller
+ * reads the texture (the operation ReadTexture) and uploads the pixels. */
+bool ewgpu_present(ewgpu_context *context, uint32_t device, uint32_t texture, bool opaque, ewgpu_target_function target, void *user,
+                   ewgpu_frame *frame);
+
 /* Runs the operation `op` with its numbers, its text (UTF-8, `text_size`
  * bytes) and its byte ranges, and writes the answer to `result`. */
 void ewgpu_call(ewgpu_context *context, uint32_t op, const double *numbers, size_t number_count, const char *text, size_t text_size,

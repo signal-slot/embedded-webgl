@@ -15,6 +15,9 @@
 
 #include <GLES3/gl3.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -25,17 +28,36 @@ namespace ewgl {
 
 namespace {
 
-// Shows frames that arrive as pixels: uploads them into a texture of the
-// surface's OpenGL ES context and presents that texture, as WebGL presents
-// its drawing buffer.  So every surface shows WebGPU frames without knowing
-// of WebGPU.
+// Shows frames on the surface, as WebGL presents its drawing buffer.  So
+// every surface shows WebGPU frames without knowing of WebGPU.  Two ways
+// (docs/webgpu.md, "Presentation"):
 //
-// This is the first way of presenting (docs/webgpu.md): the frame is read
-// back from the GPU and uploaded again.
-class PixelPresenter {
+//   showTexture()   The library draws the frame into a texture of the
+//                   surface, on the GPU.
+//   show()          The frame arrives as pixels, read back from the GPU, and
+//                   is uploaded into a texture of the surface.  For when the
+//                   first way cannot be gone.
+class Presenter {
 public:
-    explicit PixelPresenter(Surface &surface) : m_surface(surface) {}
-    ~PixelPresenter() { release(); }
+    explicit Presenter(Surface &surface) : m_surface(surface) {}
+    ~Presenter() { release(); }
+
+    // The frame is what the texture `texture` of `device` holds.  False when
+    // the library cannot bring it to the surface; `how` says how it did.
+    bool showTexture(ewgpu_context *context, uint32_t device, uint32_t texture, int width, int height, bool opaque, const char *&how)
+    {
+        if (!m_hasContext && !acquire())
+            return false;
+        ewgpu_frame frame;
+        const auto target = [](void *user, int32_t width, int32_t height, bool alpha) -> uint32_t {
+            return static_cast<Presenter *>(user)->m_surface.drawingTexture(width, height, alpha);
+        };
+        if (!ewgpu_present(context, device, texture, opaque, target, this, &frame))
+            return false;
+        m_surface.presentShared(frame.texture, width, height, frame.sync);
+        how = frame.how;
+        return true;
+    }
 
     // `pixels`: rows of RGBA, premultiplied, bottom row first, as
     // Surface::present() wants a texture.  False when the surface has no
@@ -125,10 +147,39 @@ private:
     int m_width = 0, m_height = 0;
 };
 
+// EWGL_WEBGPU_STATS=1: how long the frames take and how much of that is
+// showing them, on stderr, once every 120 frames that were shown.
+class PresentStats {
+public:
+    // `presentMs`: the time from the end of the page's frame until the frame was handed to the surface.
+    void presented(double presentMs, const char *how)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (m_frames == 0)
+            m_since = now;
+        m_present += presentMs;
+        m_longest = std::max(m_longest, presentMs);
+        if (++m_frames <= 120)
+            return;
+        const double period = std::chrono::duration<double, std::milli>(now - m_since).count() / 120;
+        fprintf(stderr, "ewgl: webgpu: 120 frames, %.2f ms per frame, of which %.2f ms to show it (%s; longest %.2f ms)\n", period,
+                m_present / 121, how, m_longest);
+        m_frames = 0;
+        m_present = m_longest = 0;
+    }
+
+private:
+    int m_frames = 0;
+    double m_present = 0, m_longest = 0;
+    std::chrono::steady_clock::time_point m_since;
+};
+
 struct Module {
     Host &host;
+    PresentStats stats;
+    const char *how = "copied through memory"; // how the last frame got to the surface
     ewgpu_context *context = nullptr; // made with the first call
-    std::unique_ptr<PixelPresenter> presenter;
+    std::unique_ptr<Presenter> presenter;
     // Functions of the script (internal.gpu.hooks): fail(kind, message)
     // throws the exception of a failed call; errors() takes the errors that
     // a call left; frameEnd() runs when an animation frame ends.
@@ -236,7 +287,10 @@ Value Module::call(CallInfo &info)
 //   names                     the operations and pass commands of the library, as JSON (ewgpu_names())
 //   call(op, ...)             one operation (ewgl_webgpu.h); see Module::call()
 //   hooks(fail, errors, frameEnd)   the functions of the script that this file calls
-//   show(pixels, width, height)     shows a frame on the surface; false when that cannot be done
+//   present(device, texture, width, height, opaque)
+//                             shows what a texture holds on the surface, on the GPU; false when that cannot be done
+//   show(pixels, width, height)     shows a frame that was read back; false when the surface cannot show one
+//   stats, presented(ms)      EWGL_WEBGPU_STATS: whether to measure, and how long one frame took to show
 //   surfaceLost()             another API took the surface's OpenGL ES context
 void installWebGPU(Host &host)
 {
@@ -246,7 +300,7 @@ void installWebGPU(Host &host)
     Engine &engine = host.engine();
     auto module = std::make_shared<Module>(host);
     if (Surface *surface = host.platform().surface)
-        module->presenter = std::make_unique<PixelPresenter>(*surface);
+        module->presenter = std::make_unique<Presenter>(*surface);
     // Before the engine goes: the values, and the objects of the page.  The
     // presenter's context is the surface's, which outlives the host.
     host.addCleanup([module] {
@@ -279,6 +333,22 @@ void installWebGPU(Host &host)
         if (!module->presenter || !(width >= 1) || !(height >= 1) || double(pixels.size()) != width * height * 4)
             return info.engine.boolean(false);
         return info.engine.boolean(module->presenter->show(pixels.data(), int(width), int(height)));
+    }));
+    // EWGL_WEBGPU_STATS=1: the script says how long it took to show each frame.
+    const char *stats = getenv("EWGL_WEBGPU_STATS");
+    gpu.set("stats", engine.boolean(stats && !strcmp(stats, "1")));
+    gpu.set("presented", engine.function("presented", [module](CallInfo &info) {
+        module->stats.presented(info.arg(0).toNumber(), module->how);
+        return Value();
+    }));
+    gpu.set("present", engine.function("present", [module](CallInfo &info) {
+        const double width = info.arg(2).toNumber(), height = info.arg(3).toNumber();
+        if (!module->presenter || !module->context || !(width >= 1) || !(height >= 1))
+            return info.engine.boolean(false);
+        module->how = "copied through memory";
+        return info.engine.boolean(module->presenter->showTexture(module->context, uint32_t(info.arg(0).toNumber()),
+                                                                  uint32_t(info.arg(1).toNumber()), int(width), int(height),
+                                                                  info.arg(4).toBoolean(), module->how));
     }));
     gpu.set("surfaceLost", engine.function("surfaceLost", [module](CallInfo &) {
         if (module->presenter)
