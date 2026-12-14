@@ -701,7 +701,9 @@
     }
     class HTMLMetaElement extends HTMLElement {}
     reflected(HTMLMetaElement, ['name', 'content', 'httpEquiv:http-equiv', 'media']);
+    let baseElements = 0; // how many <base> elements were made: most pages have none, and then nothing is searched
     class HTMLBaseElement extends HTMLElement {
+        constructor(localName) { super(localName); baseElements++; }
         // Relative to the document's own address, not to what a <base> says.
         get href() {
             const value = this.getAttribute('href');
@@ -777,6 +779,7 @@
         get documentURI() { return this.URL; }
         // The document base URL: the first <base href> of the document, read against the document's address.
         get baseURI() {
+            if (!baseElements) return this.URL;
             const state = documentStates.get(this);
             if (!state.base || state.base.version !== internal.domVersion || state.base.url !== this.URL) {
                 let href = this.URL;

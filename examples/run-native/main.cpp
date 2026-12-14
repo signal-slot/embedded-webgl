@@ -8,7 +8,7 @@
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
 // ones that are missing here are not implemented yet (the store of HTTP
 // responses on disk among them).  __runner has quit,
-// env, engine, args, imports, screenshot, frame and input.
+// env, engine, args, imports, screenshot, frame, input and pointerLock.
 //
 // --gl gives the scripts a surface of that size to draw on with WebGL.
 // Nothing is shown, and no window system is needed where the OpenGL ES
