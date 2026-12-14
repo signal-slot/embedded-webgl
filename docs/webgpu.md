@@ -13,7 +13,7 @@ This document says how it is built, what the rules are, and what is missing.
 | Library | `runtime/webgpu/src` (crate `ewgl-webgpu`) | Does the work with the `wgpu` crate, version 31. |
 | C interface | `runtime/webgpu/ewgl_webgpu.h` | The few functions between the bridge and the library. |
 
-wgpu validates every call and runs it on Vulkan or on OpenGL / OpenGL ES.
+wgpu validates every call and runs it on Vulkan or on OpenGL ES.
 The runtime does not validate again, with one exception that "What the OpenGL backend cannot do" names.
 
 ### One call
@@ -54,12 +54,27 @@ Everything runs on the thread of the page.
   A timer asks the library what has finished (`Poll`) while one of them is pending.
   The callbacks of wgpu only put an event in a list; they never call into JavaScript.
 - The surfaces of the runtime run OpenGL ES on a thread of their own (`docs/glthread.md`).
-  The context that wgpu makes for its OpenGL backend belongs to the thread of the page.
-  The two do not meet.
+  wgpu never runs there. A frame of WebGPU reaches the surface as a texture (see "Presentation").
 
-One rule for an application: wgpu's OpenGL backend makes its own context current on the thread of the page while it works, and leaves no context current after that.
-An application that keeps an EGL context of its own current on that thread must make it current again before it uses it.
-With Vulkan there is no such rule.
+### The OpenGL ES context of the library
+
+The library makes one OpenGL ES context for each page (`src/egl.rs`), when the page first needs it. It is used for two things:
+
+- wgpu's OpenGL backend draws in it. wgpu gets it as a context from outside (`wgpu::hal::gles::Adapter::new_external`) and never calls EGL itself.
+- A frame is drawn into the surface's texture in it, with either backend.
+
+The context is in the share group of the surface: `Surface::eglShare()` gives the display, a context and a config, and the library makes its context with these.
+So a texture of the surface is a texture of the library too.
+The library asks for OpenGL ES 3.2, then 3.1, then 3.0. It needs `EGL_KHR_surfaceless_context`, or else it makes a pbuffer of one pixel.
+A surface without EGL gives nothing. The library then makes a context of its own (on the surfaceless platform of EGL if there is one), and frames are copied through memory.
+
+The rule about what is current:
+
+- The context is current on the thread of the page only inside a call into the library: `ewgpu_call()`, `ewgpu_present()` and `ewgpu_context_free()`.
+- When the call returns, the context and the surfaces that were current before are current again. Nothing is current if nothing was.
+- So an application may keep an EGL context of its own current on the thread of the page. It does not have to make it current again.
+
+The context is made when the page asks for an adapter and no Vulkan adapter with a GPU suits, or when the first frame is shown.
 
 ## Errors
 
@@ -88,40 +103,80 @@ A canvas with a WebGPU context shows the texture of `getCurrentTexture()` when t
 This is the same moment at which WebGL presents its drawing buffer.
 A draw outside an animation frame is shown after its task.
 
-How a frame is shown today:
+The texture of the canvas is an ordinary wgpu texture. How it gets to the surface depends on the backend.
+In every case the surface gives the texture that the frame goes into (`Surface::drawingTexture()`), as it does for WebGL, and takes the frame with `Surface::presentShared()`.
+The code is in `src/present.rs`; `Presenter` in `webgpu.cpp` is the surface's side of it.
 
-1. The texture of the canvas is an ordinary wgpu texture.
-2. `ReadTexture` copies it into a buffer, waits for the GPU, and gives the pixels as RGBA, bottom row first.
-   `alphaMode: "opaque"` sets the alpha to 1. `bgra8unorm` and `rgba16float` are converted.
-3. `PixelPresenter` (`webgpu.cpp`) uploads the pixels into a texture of the surface's OpenGL ES context and calls `Surface::present()`.
+**OpenGL backend.** The texture of the canvas is a texture (or a renderbuffer) of the library's context.
+One `glBlitFramebuffer` draws it into the surface's texture, upside down: WebGPU has the first row at the top, and the surface wants the bottom row first.
+Nothing leaves the GPU. A blit and not a hand-over of the texture itself, because the orientation must change, and because the page may read the texture again.
 
-So a surface shows WebGPU frames without knowing of WebGPU.
-This was run with the two runners (`ewgl-run`, `ewgl-run-native`) and with the C library.
-The Slint and Flutter views and the Qt Quick item use the same surfaces, but were not run with a WebGPU page.
-The cost is one readback and one upload for each frame, and a wait for the GPU.
+**Vulkan backend.** The frame crosses from Vulkan to OpenGL ES through an image that both use (`src/share.rs`):
+
+1. Vulkan makes an image whose memory is a dma-buf and exports the file descriptor.
+   EGL imports it as an `EGLImage`, which becomes an OpenGL ES texture.
+2. wgpu copies the texture of the canvas into the image (`copyTextureToTexture`).
+3. The same blit as above draws the image into the surface's texture.
+
+The library keeps up to four such images and uses one again only when OpenGL ES has finished reading it.
+
+A dma-buf and not `GL_EXT_memory_object_fd`: the OpenGL ES drivers of embedded boards import dma-bufs, for video and for their window systems, and few of them have memory objects. Desktop drivers have both.
+
+**Alpha.** The surface wants premultiplied alpha. `alphaMode: "premultiplied"` is that already.
+For `alphaMode: "opaque"` the surface's texture has no alpha channel (`GL_RGB8`), so the alpha of the canvas is dropped by the blit.
+`bgra8unorm` and `rgba16float` canvases are converted by the blit.
+
+**No frame is read before it is finished.** Three places need an order, and none of them makes a thread wait in the usual case:
+
+- The surface must not read its texture before the blit is done.
+  The library makes a `GLsync` after the blit and flushes. The surface's GL thread looks at the sync and hands the frame on when it is signaled. This is what the surfaces do for WebGL.
+- OpenGL ES must not read the shared image before Vulkan has finished the copy.
+  The copy signals a Vulkan semaphore. Its state goes to EGL as a sync file (`VK_KHR_external_semaphore_fd`, `EGL_ANDROID_native_fence_sync`), and `eglWaitSyncKHR` makes the commands that follow wait for it on the GPU's side.
+  Without these extensions the thread of the page waits until the GPU has finished the copy (`device.poll`). This is said once on stderr.
+- Vulkan must not write a shared image again before OpenGL ES has read it.
+  Each image has the `GLsync` of the blit that read it last, and is used again only when that is signaled.
+
+wgpu switches on only the device extensions it uses itself. So a Vulkan device is opened through wgpu-hal (`Adapter::open_with_callback`) when the driver has `VK_KHR_external_semaphore_fd`, with that extension added (`open_device` in `src/adapter.rs`).
+
+**The copy through memory stays** as the way that every machine has:
+`ReadTexture` copies the texture into a buffer, waits for the GPU, and gives the pixels; `Presenter::show()` uploads them into a texture of the surface.
+It is used when a step above cannot be done: the surface has no EGL context to share, an extension is missing, Vulkan and EGL have no image layout in common, or the first frame of a format left an OpenGL error.
+The library says why, once, on stderr (`ewgl: webgpu: frames are copied through memory: ...`), and does not try again for that page.
+`EWGL_WEBGPU_PRESENT=copy` forces this way, for tests and for measuring.
+`ReadTexture` also stays for reading a canvas as an image (`toBlob`, `copyExternalImageToTexture`).
+
+What the ways without a copy need:
+
+| | Needs |
+| --- | --- |
+| Both | A surface with `eglShare()`: `EglSurface`, `QtGlSurface` and `QtQuickSurface` on EGL. OpenGL ES 3.0, `EGL_KHR_surfaceless_context` or pbuffers. |
+| Vulkan, the image | `VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf`, `VK_EXT_image_drm_format_modifier`; `EGL_EXT_image_dma_buf_import`, `EGL_EXT_image_dma_buf_import_modifiers`, `EGL_KHR_image_base`; `GL_OES_EGL_image`. A DRM format modifier for the format of the canvas (`ABGR8888`, `ARGB8888` or `ABGR16161616F`) that Vulkan can export with one plane and that EGL imports as a 2D texture. |
+| Vulkan, no wait | `VK_KHR_external_semaphore_fd` with sync files; `EGL_ANDROID_native_fence_sync`, `EGL_KHR_fence_sync`, `EGL_KHR_wait_sync`. |
+
+Limits:
+
+- The shared image stays in the layout that wgpu left it in after the copy, and is not released to another queue family.
+  The NVIDIA driver reads it correctly so. A driver that keeps data beside the image for some modifiers (compression) may need more; this was not run.
+- The Vulkan device and the OpenGL ES context must be on the same GPU. The library does not check this; a driver refuses the import when it cannot do it, and frames are then copied.
+
+`EWGL_WEBGPU_STATS=1` prints, every 120 frames that were shown, the time of a frame, the time it took to show a frame (from the end of the page's frame until the surface has it), and the way the frame took:
+
+    ewgl: webgpu: 120 frames, 20.20 ms per frame, of which 0.30 ms to show it (through an image shared by Vulkan and OpenGL ES; longest 2.09 ms)
 
 The surface shows one canvas: the one that got its context last.
-The surface has one OpenGL ES context. When a WebGPU canvas shows a frame, a WebGL context that had the surface is lost (`webglcontextlost`).
-
-### Zero copy, later
-
-The copy can go away without a change to the pages or to the surfaces. Only step 2 and 3 change.
-What it takes depends on the backend:
-
-- **OpenGL ES**: wgpu must draw in a context that shares textures with the surface's context.
-  wgpu can take a context from outside (`wgpu::hal::gles::Adapter::new_external`).
-  The runtime would make that context in the share group of the surface and run wgpu on the thread that owns it.
-  The texture of the canvas is then a texture the surface can show as it is: `Surface::drawingTexture()` already hands out such textures for WebGL.
-- **Vulkan**: the frame must cross from Vulkan to OpenGL ES.
-  The texture of the canvas would be made from memory that both can use (a dma-buf, `VK_EXT_external_memory_dma_buf` and `EGL_EXT_image_dma_buf_import`), with a fence so that the surface does not read a frame that is not finished.
-
-In both cases `ReadTexture` stays for reading a canvas as an image (`toBlob`, `copyExternalImageToTexture`).
+The surface has one OpenGL ES context for a page's WebGL. When a WebGPU canvas shows a frame, a WebGL context that had the surface is lost (`webglcontextlost`).
 
 ## Backends
 
-wgpu chooses among the adapters of the machine: a discrete GPU first, then an integrated one, then a software one; Vulkan before OpenGL.
+The library chooses among the adapters of the machine: a discrete GPU first, then an integrated one, then a software one; Vulkan before OpenGL.
 `EWGL_WEBGPU_BACKEND=vulkan` or `=gl` allows only that backend.
 `EWGL_WEBGPU=off` leaves `navigator.gpu` out.
+
+wgpu's own OpenGL backend is not started. The one OpenGL adapter is the OpenGL ES context of the library (see "Threads"), so the OpenGL backend is always OpenGL ES, never desktop OpenGL.
+The reason: wgpu asks EGL for desktop OpenGL 3.3 where EGL offers it, and that does not work everywhere.
+NVIDIA gives exactly OpenGL 3.3 with `GL_ARB_compute_shader`. wgpu then believes that compute shaders work, and makes compute pipelines of its own when a device is opened (the validation of indirect draws). They need GLSL 4.30; the shader compiler fails, and every `requestDevice()` rejected with "Parent device is lost".
+Mesa gives OpenGL 4.5 for the same request, where that worked, but there Mesa does not list `GL_ARB_color_buffer_float`, and wgpu said that float formats cannot be render targets.
+With OpenGL ES 3.2 from the library both are gone.
 
 `navigator.gpu` appears only when an adapter exists.
 The runtime looks for adapters when a page first reads `navigator.gpu`. A page that never reads it pays nothing.
@@ -141,32 +196,30 @@ three.js knows compatibility mode. What follows from it, as seen on Mesa llvmpip
   wgpu 31 does not check it, and its OpenGL backend then silently drops what the shader writes.
   So the JavaScript layer checks it (`checkViews` in `36-webgpu.js`): the encoder becomes invalid and `finish()` reports the error.
   This is the one rule that the runtime validates itself.
-- On OpenGL ES the features `timestamp-query` and `indirect-first-instance` are missing. On desktop OpenGL they are there.
-- Timestamps on llvmpipe are not exact: the end of a compute pass was seen up to 3 ms before its beginning.
+- The features `timestamp-query` and `indirect-first-instance` are missing.
 
-One gap is a defect of wgpu 31, not of the mode:
+One defect of wgpu 31 on OpenGL ES is repaired outside of wgpu:
 
-- Where EGL offers desktop OpenGL, wgpu makes a desktop OpenGL context (3.3 core) and not an OpenGL ES context.
-  In a core context Mesa does not list `GL_ARB_color_buffer_float`, because float color buffers are part of OpenGL 3.0.
-  wgpu looks for that name, does not find it, and says that `r32float`, `rg32float`, `rgba32float` and `rg11b10ufloat` cannot be render targets (`wgpu-hal/src/gles/adapter.rs`). `float32-filterable` is missing for the same reason.
-  The standard requires these render targets. A page that needs them gets a validation error:
-  `Texture usages TextureUsages(RENDER_ATTACHMENT) are not allowed on a texture of type R32Float due to downlevel restrictions`.
-- With `MESA_GL_VERSION_OVERRIDE=3.2` in the environment, Mesa refuses the desktop context, wgpu falls back to OpenGL ES 3.2, and the formats work.
-  This is a way to test, not a fix. The fix is in wgpu, or a context from outside as described under "Zero copy".
-- A machine that has only OpenGL ES (most embedded boards) is not affected, and neither is Vulkan.
+- wgpu makes the storage of a `bgra8unorm` texture as `GL_RGBA8` and writes `GL_BGRA` data to it (`wgpu-hal/src/gles/conv.rs`).
+  OpenGL ES refuses that with `GL_INVALID_OPERATION`; the write does nothing and the texture stays black. NVIDIA's OpenGL ES does so; Mesa accepts the write.
+  So the library makes such a texture itself, with the storage `GL_BGRA8_EXT` of `GL_EXT_texture_format_BGRA8888`, and gives it to wgpu (`src/bgra.rs`).
+  wgpu does not check a texture from outside. So wgpu first makes a texture of its own from the same descriptor, which says whether the descriptor is valid, and that texture is dropped again.
+  `bgra8unorm-srgb` has no such storage in OpenGL ES and is not repaired.
+  The right place for this is wgpu-hal.
 
 So the OpenGL backend is for pages that keep to compatibility mode. A page that needs the core features needs Vulkan.
 
 ### What was run
 
-All tests run on Mesa llvmpipe, a software renderer, in two ways:
+| Driver | Backend | What ran |
+| --- | --- | --- |
+| NVIDIA 620.85.02 (GeForce RTX 5070 Ti), Vulkan 1.4 | Vulkan | All tests. Frames through a shared image, with a sync file. |
+| NVIDIA 620.85.02, OpenGL ES 3.2 on EGL | OpenGL | All WebGPU tests (`EWGL_WEBGPU_BACKEND=gl`). Frames drawn into the surface's texture. |
+| Mesa 26.3 llvmpipe, OpenGL ES 3.2 on EGL | OpenGL | All tests. Frames drawn into the surface's texture. This is what `ctest` uses on a machine without a Vulkan driver. |
+| Mesa lavapipe | Vulkan | The tests of the first version only, with the copy through memory. Not run with the shared image. |
 
-- wgpu's OpenGL backend with the Mesa of the machine. This is what `ctest` uses on a machine without a Vulkan driver.
-- wgpu's Vulkan backend with lavapipe, Mesa's software Vulkan driver.
-  The machine of the first tests had no Vulkan driver, so lavapipe was built from the Mesa sources into a temporary directory and chosen with `VK_DRIVER_FILES`.
-  lavapipe must use the same LLVM as the Mesa of the machine: with two versions of LLVM in one process it crashed inside LLVM.
-
-No hardware GPU was used. The speed on one is not known.
+No embedded GPU was used. On one, look at the first lines of stderr: the library says when it copies frames and why.
+The surfaces: `EglSurface` (`ewgl-run-native`, the C library) and `QtGlSurface` (`ewgl-run`) ran with both backends. `QtQuickSurface` has the same code but was not run with a WebGPU page, and neither were the Slint and Flutter views.
 
 ## Not implemented
 
@@ -190,4 +243,6 @@ No hardware GPU was used. The speed on one is not known.
 | `three.webgpu.*` (`tests/three/webgpu.mjs`) | The WebGPURenderer of three.js: each scene is drawn by its WebGPU backend and by its WebGL 2 backend, and the frames are compared. |
 
 Every test also runs on the runner without Qt (`native.` before the name).
+A test that waits for a frame fails when the draw throws; it does not wait for its time-out.
+To run the WebGPU tests on one backend or with the copy through memory: `EWGL_WEBGPU_BACKEND=gl ctest -R webgpu`, `EWGL_WEBGPU_PRESENT=copy ctest -R webgpu`.
 The crate has unit tests of its own: `cargo test` in `runtime/webgpu`.

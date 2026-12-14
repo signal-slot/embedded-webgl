@@ -1029,16 +1029,21 @@
     let hasSurface = false;
     const present = () => {
         presentPosted = false;
+        const began = gpu.stats ? performance.now() : 0;
         // Once a frame: what the GPU finished, and the memory wgpu can give back.
         if (deviceStates.size) poll();
         for (const state of [...drawn]) {
-            if (state.canvas === internal.surfaceCanvas) {
-                const frame = readCanvas(state, true);
-                if (frame) {
-                    // The surface has one OpenGL ES context: a WebGL context that has it gives way.
-                    if (!hasSurface) internal.loseWebGL?.();
-                    hasSurface = gpu.show(frame.data, frame.width, frame.height);
+            const texture = S(state.texture);
+            if (state.canvas === internal.surfaceCanvas && !texture.destroyed && texture.width && texture.height) {
+                // The surface has one OpenGL ES context: a WebGL context that has it gives way.
+                if (!hasSurface) internal.loseWebGL?.();
+                // On the GPU when that can be done, else through memory.
+                hasSurface = gpu.present(S(state.configuration.device).id, texture.id, texture.width, texture.height, state.configuration.alphaMode === 'opaque');
+                if (!hasSurface) {
+                    const frame = readCanvas(state, true);
+                    hasSurface = !!frame && gpu.show(frame.data, frame.width, frame.height);
                 }
+                if (gpu.stats && hasSurface) gpu.presented(performance.now() - began);
             }
             expire(state);
         }

@@ -99,6 +99,16 @@ bool QtQuickSurface::ensureSharer()
     return true;
 }
 
+EglShare QtQuickSurface::eglShare()
+{
+    EglShare share;
+    m_queue->run([&] {
+        if (ensureSharer())
+            share = eglShareOf(m_sharer.get());
+    });
+    return share;
+}
+
 bool QtQuickSurface::createGlContext()
 {
     destroyGlContext();
@@ -245,18 +255,46 @@ void QtQuickSurface::present(unsigned texture, int width, int height)
 {
     Q_UNUSED(width);
     Q_UNUSED(height);
-    int index;
+    show(texture, nullptr);
+}
+
+void QtQuickSurface::presentShared(unsigned texture, int width, int height, void *sync)
+{
+    Q_UNUSED(width);
+    Q_UNUSED(height);
+    show(texture, sync);
+}
+
+void QtQuickSurface::show(unsigned texture, void *given)
+{
+    int index = -1;
     {
         QMutexLocker lock(&m_mutex);
-        if (!m_context || m_drawing < 0 || m_buffers[m_drawing].texture != texture)
-            return;
-        index = std::exchange(m_drawing, -1);
-        m_pending.push_back({index, nullptr});
-        if (m_trace) {
-            if (int(m_traces.size()) <= index)
-                m_traces.resize(size_t(index) + 1);
-            m_traces[size_t(index)] = {m_frameHeld, m_frameBegin, m_clock.nsecsElapsed(), 0, 0};
+        if (m_context && m_drawing >= 0 && m_buffers[m_drawing].texture == texture) {
+            index = std::exchange(m_drawing, -1);
+            m_pending.push_back({index, nullptr});
+            if (m_trace) {
+                if (int(m_traces.size()) <= index)
+                    m_traces.resize(size_t(index) + 1);
+                m_traces[size_t(index)] = {m_frameHeld, m_frameBegin, m_clock.nsecsElapsed(), 0, 0};
+            }
         }
+    }
+    if (index < 0) {
+        // Not a frame of this surface (the context was made anew meanwhile): only the sync is to go.
+        if (given) {
+            m_queue->post([this, given] {
+                // The page's context is current on this thread when there is one.
+                if (m_context) {
+                    m_context->extraFunctions()->glDeleteSync(static_cast<GLsync>(given));
+                } else if (m_sharer && m_sharer->makeCurrent(m_offscreen)) {
+                    m_sharer->extraFunctions()->glDeleteSync(static_cast<GLsync>(given));
+                    m_sharer->doneCurrent();
+                }
+            }, "present");
+            m_queue->flush();
+        }
+        return;
     }
     // The scene graph samples the texture from another context, and must not
     // before the GPU has drawn the frame.  No thread waits for that: the GL
@@ -264,11 +302,15 @@ void QtQuickSurface::present(unsigned texture, int width, int height)
     // then.  (Waiting held the page back, and a wait in the scene graph's
     // context held the whole scene back, whenever other processes kept the
     // GPU busy.)
-    m_queue->post([this, index] {
+    // A frame that was drawn in a context of eglShare() brings its fence.
+    m_queue->post([this, index, given] {
         yieldToScene();
         QOpenGLExtraFunctions *f = m_context->extraFunctions();
-        GLsync sync = f->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        f->glFlush();
+        GLsync sync = static_cast<GLsync>(given);
+        if (!sync) {
+            sync = f->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            f->glFlush();
+        }
         QMutexLocker lock(&m_mutex);
         for (Pending &pending : m_pending) {
             if (pending.index == index && !pending.sync) {

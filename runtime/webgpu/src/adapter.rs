@@ -2,18 +2,25 @@
 // for features and limits.
 //
 // One instance serves every page of the process.  It is made when a page
-// first asks for WebGPU and is never dropped: wgpu's OpenGL ES backend may
-// share its EGL display with the surface of the runtime, and ending the
-// instance would end that display too.
+// first asks for WebGPU and is never dropped.
+//
+// The Vulkan adapters belong to the instance and so to the process.  The
+// OpenGL ES adapter belongs to a page: it draws in a context that the
+// runtime makes for that page (egl.rs), and wgpu's own OpenGL backend is
+// not started at all.
 
 use crate::desc;
+use crate::egl::GlContext;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use wgpu::{Features, Limits};
 
 pub struct Shared {
-    /// Never used again, and never dropped (see above).
-    pub _instance: wgpu::Instance,
+    pub instance: wgpu::Instance,
+    /// The Vulkan adapters, best first.
     pub adapters: Vec<wgpu::Adapter>,
+    /// Whether a page may get an OpenGL ES adapter.
+    pub gl: bool,
 }
 
 static SHARED: OnceLock<Option<Shared>> = OnceLock::new();
@@ -56,7 +63,7 @@ fn rank(info: &wgpu::AdapterInfo) -> u32 {
     device * 2 + backend
 }
 
-/// The instance and its adapters, best first.  None when there is no adapter.
+/// The instance and its Vulkan adapters.  None when WebGPU is switched off.
 pub fn shared() -> Option<&'static Shared> {
     SHARED
         .get_or_init(|| {
@@ -64,38 +71,137 @@ pub fn shared() -> Option<&'static Shared> {
             if backends.is_empty() {
                 return None;
             }
-            // No display handle: nothing is shown through wgpu, so its OpenGL
-            // ES backend needs no window system (EGL without a surface).
+            // No display handle: nothing is shown through wgpu.
             let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-            descriptor.backends = backends;
+            // Not GL: that would start wgpu's own OpenGL backend with a context of its own.
+            let vulkan = backends & wgpu::Backends::VULKAN;
+            descriptor.backends = vulkan;
             // - Indirect draws are validated, as WebGPU demands.
             // - Timestamps are in nanoseconds, as WebGPU demands, whatever the unit of the driver.
-            // - Software renderers (llvmpipe, lavapipe) are adapters too: the fallback adapters.
+            // - Software renderers (lavapipe) are adapters too: the fallback adapters.
             // The WGPU_* environment variables of wgpu may change the flags, for debugging.
             descriptor.flags = (wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL
                 | wgpu::InstanceFlags::AUTOMATIC_TIMESTAMP_NORMALIZATION
                 | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER)
                 .with_env();
             let instance = wgpu::Instance::new(descriptor);
-            let mut adapters = block_on(instance.enumerate_adapters(backends));
+            let mut adapters = if vulkan.is_empty() { Vec::new() } else { block_on(instance.enumerate_adapters(vulkan)) };
             adapters.sort_by_key(|adapter| rank(&adapter.get_info()));
-            if adapters.is_empty() { None } else { Some(Shared { _instance: instance, adapters }) }
+            Some(Shared { instance, adapters, gl: backends.contains(wgpu::Backends::GL) })
         })
         .as_ref()
 }
 
-/// requestAdapter(): the index of the adapter that suits the options, or None.
-pub fn choose(shared: &Shared, options: &desc::RequestAdapterOptions) -> Option<usize> {
-    let is_cpu = |adapter: &wgpu::Adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu;
-    let mut candidates: Vec<usize> = (0..shared.adapters.len()).collect();
-    if options.force_fallback_adapter {
-        candidates.retain(|&index| is_cpu(&shared.adapters[index]));
+/// An adapter of wgpu's OpenGL backend that draws in `context`.  None when
+/// wgpu cannot use the context (it is older than OpenGL ES 3.0).
+///
+/// The context must be current now, and whenever the adapter or anything
+/// made from it is used or dropped.
+pub fn gl_adapter(shared: &Shared, context: &Rc<GlContext>) -> Option<wgpu::Adapter> {
+    let options = wgpu::GlBackendOptions::default();
+    // SAFETY: the context is current (the caller's promise).  The function
+    // addresses are those of the context's driver.
+    let exposed = unsafe { wgpu::hal::gles::Adapter::new_external(|name| context.function(name), options) }?;
+    // SAFETY: an adapter of wgpu-hal's OpenGL backend goes to wgpu as one.  wgpu
+    // asks that it "comes from this instance": the OpenGL backend of this
+    // instance is not started, and an adapter from outside belongs to none.
+    Some(unsafe { shared.instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) })
+}
+
+/// requestDevice().  The features and limits of `descriptor` are ones the adapter has.
+///
+/// A Vulkan device also gets the extension that tells OpenGL ES when a
+/// frame is finished (share.rs), when the driver has it.  wgpu switches on
+/// only the extensions it uses itself, so such a device is opened through
+/// wgpu-hal.
+pub fn open_device(adapter: &wgpu::Adapter, descriptor: &wgpu::DeviceDescriptor) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    if let Some(opened) = open_vulkan_device(adapter, descriptor) {
+        return Ok(opened);
     }
+    block_on(adapter.request_device(descriptor)).map_err(|error| error.to_string())
+}
+
+/// A Vulkan device with VK_KHR_external_semaphore_fd.  None: the adapter is
+/// not Vulkan's or has no such extension, or the device could not be opened
+/// this way; the caller then opens it as wgpu does.
+fn open_vulkan_device(adapter: &wgpu::Adapter, descriptor: &wgpu::DeviceDescriptor) -> Option<(wgpu::Device, wgpu::Queue)> {
+    use ash::khr::external_semaphore_fd::NAME;
+    use ash::vk;
+    // SAFETY: the adapter of wgpu-hal is only asked what it supports, and for a device.
+    let hal_adapter = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    // The extension needs Vulkan 1.1 (VK_KHR_external_semaphore is a part of it).
+    let version = hal_adapter.physical_device_capabilities().properties().api_version;
+    if vk::api_version_major(version) == 1 && vk::api_version_minor(version) < 1 {
+        return None;
+    }
+    if !hal_adapter.physical_device_capabilities().supports_extension(NAME) {
+        return None;
+    }
+    // What wgpu does to the limits in request_device() and not for a device
+    // from wgpu-hal: steps 7 to 9 of "a new device" in the WebGPU standard
+    // (wgpu-core, instance.rs, normalize_max_resource_per_shader_stage_limits()).
+    let mut descriptor = descriptor.clone();
+    let limits = &mut descriptor.required_limits;
+    limits.max_storage_buffers_per_shader_stage =
+        limits.max_storage_buffers_per_shader_stage.max(limits.max_storage_buffers_in_vertex_stage).max(limits.max_storage_buffers_in_fragment_stage);
+    limits.max_storage_textures_per_shader_stage =
+        limits.max_storage_textures_per_shader_stage.max(limits.max_storage_textures_in_vertex_stage).max(limits.max_storage_textures_in_fragment_stage);
+    limits.max_storage_buffers_in_vertex_stage = limits.max_storage_buffers_per_shader_stage;
+    limits.max_storage_buffers_in_fragment_stage = limits.max_storage_buffers_per_shader_stage;
+    limits.max_storage_textures_in_vertex_stage = limits.max_storage_textures_per_shader_stage;
+    limits.max_storage_textures_in_fragment_stage = limits.max_storage_textures_per_shader_stage;
+
+    let add: Box<wgpu::hal::vulkan::CreateDeviceCallback> = Box::new(|arguments| arguments.extensions.push(NAME));
+    // SAFETY: the extension is one the physical device has; nothing else is changed.
+    let opened = unsafe { hal_adapter.open_with_callback(descriptor.required_features, &descriptor.required_limits, &descriptor.memory_hints, Some(add)) };
+    let opened = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            eprintln!("ewgl: webgpu: no Vulkan device with VK_KHR_external_semaphore_fd ({error}); opening one without");
+            return None;
+        }
+    };
+    drop(hal_adapter);
+    // SAFETY: the device is of this adapter, with the features and limits of the descriptor.
+    match unsafe { adapter.create_device_from_hal(opened, &descriptor) } {
+        Ok(made) => Some(made),
+        Err(error) => {
+            eprintln!("ewgl: webgpu: wgpu did not take the Vulkan device ({error}); opening one as wgpu does");
+            None
+        }
+    }
+}
+
+fn is_cpu(adapter: &wgpu::Adapter) -> bool {
+    adapter.get_info().device_type == wgpu::DeviceType::Cpu
+}
+
+/// Whether the adapter is a GPU for certain.  Such a Vulkan adapter is
+/// better than any OpenGL ES adapter (rank()).
+fn is_hardware(adapter: &wgpu::Adapter) -> bool {
+    matches!(adapter.get_info().device_type, wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu)
+}
+
+/// Whether requestAdapter() has to look at the OpenGL ES adapter of the
+/// page: when no Vulkan adapter that suits the options is a GPU for certain.
+/// So a page on such a GPU never makes an OpenGL ES adapter.
+pub fn wants_gl(shared: &Shared, options: &desc::RequestAdapterOptions) -> bool {
+    shared.gl && !shared.adapters.iter().any(|adapter| is_hardware(adapter) && !options.force_fallback_adapter)
+}
+
+/// requestAdapter(): the adapter that suits the options, or None.  `gl` is
+/// the OpenGL ES adapter of the page, when wants_gl() asked for it and there is one.
+pub fn choose(shared: &Shared, gl: Option<&wgpu::Adapter>, options: &desc::RequestAdapterOptions) -> Option<wgpu::Adapter> {
+    let mut candidates: Vec<&wgpu::Adapter> = shared.adapters.iter().chain(gl).collect();
+    if options.force_fallback_adapter {
+        candidates.retain(|adapter| is_cpu(adapter));
+    }
+    candidates.sort_by_key(|adapter| rank(&adapter.get_info()));
     if options.power_preference == Some(crate::desc::PowerPreference::LowPower) {
         // An integrated GPU first; the order is kept otherwise.
-        candidates.sort_by_key(|&index| shared.adapters[index].get_info().device_type != wgpu::DeviceType::IntegratedGpu);
+        candidates.sort_by_key(|adapter| adapter.get_info().device_type != wgpu::DeviceType::IntegratedGpu);
     }
-    candidates.first().copied()
+    candidates.first().map(|adapter| (*adapter).clone())
 }
 
 // ----------------------------------------------------------------- features

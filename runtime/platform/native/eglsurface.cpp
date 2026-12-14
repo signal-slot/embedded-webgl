@@ -286,6 +286,21 @@ void EglSurface::destroyGlContext()
     m_drawing = -1;
 }
 
+EglShare EglSurface::eglShare()
+{
+    EglShare share;
+    m_queue->run([&] {
+        const bool had = m_sharer != nullptr;
+        if (!ensureSharer())
+            return;
+        // Made just now, it is current on the GL thread, which has no use for it yet.
+        if (!had)
+            eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        share = {m_display, m_sharer, m_config};
+    });
+    return share;
+}
+
 void EglSurface::activate()
 {
     GlQueue::makeCurrent(m_queue.get());
@@ -408,6 +423,25 @@ void EglSurface::present(unsigned texture, int, int)
         }
         // The frame is no longer waited for (the context was destroyed meanwhile).
         m_egl->DeleteSync(sync);
+    }, "present");
+    m_queue->flush();
+}
+
+void EglSurface::presentShared(unsigned texture, int, int, void *sync)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_context && m_drawing >= 0 && m_buffers[size_t(m_drawing)].texture == texture) {
+            // The frame has its sync already: the GL thread hands it over when the sync is signaled.
+            m_pending.push_back({std::exchange(m_drawing, -1), sync});
+            sync = nullptr;
+        }
+    }
+    // Not a frame of this surface (the context was made anew meanwhile): only the sync is to go.
+    // Else nothing but a wake-up: the GL thread looks at the syncs when it has run its tasks.
+    m_queue->post([this, sync] {
+        if (sync)
+            m_egl->DeleteSync(static_cast<GLsync>(sync));
     }, "present");
     m_queue->flush();
 }

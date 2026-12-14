@@ -10,7 +10,8 @@ const format = navigator.gpu.getPreferredCanvasFormat();
 let device;
 const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST;
 
-const frame = (draw) => new Promise((resolve) => requestAnimationFrame(() => { draw(); resolve(); }));
+// A draw that throws fails the test; it must not leave the test waiting for ever.
+const frame = (draw) => new Promise((resolve, reject) => requestAnimationFrame(() => { try { draw(); resolve(); } catch (error) { reject(error); } }));
 // The newest frame of the surface: {width, height, data}, premultiplied, top row first.
 // The frame is shown when the animation frame ends.
 const shown = async () => {

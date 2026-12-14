@@ -162,10 +162,12 @@ impl Context {
         if !matches!(options.feature_level.as_deref(), None | Some("core" | "compatibility")) {
             return Ok(Reply::Nothing);
         }
-        let Some(index) = adapter::choose(shared, &options) else {
+        let gl = if adapter::wants_gl(shared, &options) { self.gl_adapter() } else { None };
+        let Some(chosen) = adapter::choose(shared, gl.as_ref(), &options) else {
             return Ok(Reply::Nothing);
         };
-        let chosen = shared.adapters[index].clone();
+        // The adapter of wgpu's OpenGL backend is used with its context current, from here on.
+        let _current = self.enter_gl();
         let json = serde_json::json!({
             "features": adapter::feature_names(chosen.features()),
             "limits": adapter::limits_json(&chosen.limits()),
@@ -189,13 +191,14 @@ impl Context {
             }
         }
         let limits = adapter::device_limits(&chosen.limits(), &descriptor.required_limits).map_err(Failure::Operation)?;
-        let request = chosen.request_device(&wgpu::DeviceDescriptor {
+        let backend = chosen.get_info().backend;
+        let (device, queue) = adapter::open_device(chosen, &wgpu::DeviceDescriptor {
             label: descriptor.label.as_deref(),
             required_features: features,
             required_limits: limits,
             ..Default::default()
-        });
-        let (device, queue) = adapter::block_on(request).map_err(|error| Failure::Operation(error.to_string()))?;
+        })
+        .map_err(Failure::Operation)?;
 
         let id = self.last_id + 1;
         let errors = self.errors.clone();
@@ -217,7 +220,7 @@ impl Context {
             "features": adapter::feature_names(device.features()),
             "limits": adapter::limits_json(&device.limits()),
         });
-        self.add(Object::Device(DeviceState { device, queue, readback: None }));
+        self.add(Object::Device(DeviceState { device, queue, backend, readback: None }));
         Ok(Reply::Text(json.to_string()))
     }
 
@@ -355,12 +358,13 @@ impl Context {
         let device_id = a.id(0)?;
         let d: desc::TextureDescriptor = parse(a.text)?;
         let size = d.size.to_wgpu().map_err(Failure::Type)?;
-        let device = &get!(self, Device, device_id)?.device;
+        let state = get!(self, Device, device_id)?;
+        let (device, backend) = (&state.device, state.backend);
         let usage = convert::texture_usages(d.usage).unwrap_or_else(|| {
             self.validation(device_id, "The usage of the texture has unknown bits.");
             wgpu::TextureUsages::empty()
         });
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let descriptor = wgpu::TextureDescriptor {
             label: d.label.as_deref(),
             size,
             mip_level_count: d.mip_level_count,
@@ -370,7 +374,10 @@ impl Context {
             usage,
             view_formats: &d.view_formats,
             texture_binding_view_dimension: d.texture_binding_view_dimension.map(desc::TextureViewDimension::to_wgpu),
-        });
+        };
+        // OpenGL ES needs another storage for bgra8unorm than wgpu makes (bgra.rs).
+        let special = if backend == wgpu::Backend::Gl { crate::bgra::create(device, &descriptor) } else { None };
+        let texture = special.unwrap_or_else(|| device.create_texture(&descriptor));
         self.made(Object::Texture(texture))
     }
 

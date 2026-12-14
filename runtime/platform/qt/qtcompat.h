@@ -1,7 +1,10 @@
 // Small differences between the Qt versions the runtime builds with.
 #pragma once
 
+#include "platform/surface.h"
+
 #include <QtGui/QImage>
+#include <QtGui/QOpenGLContext>
 
 #include <algorithm>
 
@@ -16,6 +19,19 @@ inline QImage flippedVertically(const QImage &image)
 #else
     return image.mirrored(false, true);
 #endif
+}
+
+// What a context of Qt is to EGL, for Surface::eglShare().  Nothing when Qt
+// does not use EGL on this platform (GLX): the caller then does without.
+inline EglShare eglShareOf(QOpenGLContext *context)
+{
+#if QT_CONFIG(egl)
+    if (const auto *egl = context ? context->nativeInterface<QNativeInterface::QEGLContext>() : nullptr)
+        return {egl->display(), egl->nativeContext(), egl->config()};
+#else
+    Q_UNUSED(context);
+#endif
+    return {};
 }
 
 // Limits every colour of a picture read from a WebGL canvas (RGBA, 8 bits,

@@ -11,6 +11,9 @@
  * Rules:
  * - A context holds the WebGPU objects of one page.  It is used by the
  *   thread of that page only.
+ * - With wgpu's OpenGL backend, the library makes an OpenGL ES context
+ *   current on that thread during a call, and puts back what was current
+ *   before (src/egl.rs).
  * - The functions do not throw and do not call back.
  */
 #ifndef EWGL_WEBGPU_H
@@ -55,18 +58,53 @@ typedef struct ewgpu_result {
     size_t text_size;
 } ewgpu_result;
 
-/* Whether WebGPU can be used: an adapter exists.  The first call looks for
- * the adapters, which loads the graphics drivers.  Any thread. */
-bool ewgpu_available(void);
 
 /* The names of the operations and of the commands of a pass, each in the
  * order of its numbers, as JSON: {"ops": [...], "commands": [...]}.  A
  * static string. */
 const char *ewgpu_names(void);
 
-ewgpu_context *ewgpu_context_new(void);
+/* What an OpenGL ES context of the library shares the textures of the
+ * page's surface through (ewgl::EglShare, platform/surface.h): EGLDisplay,
+ * EGLContext, EGLConfig. */
+typedef struct ewgpu_share {
+    void *display;
+    void *context;
+    void *config;
+} ewgpu_share;
+
+/* Fills `share` for the surface of the page.  False: there is nothing to
+ * share with (no surface, or one without EGL). */
+typedef bool (*ewgpu_share_function)(void *user, ewgpu_share *share);
+
+/* `share` (null is allowed) is called with `user` when the page first needs
+ * an OpenGL ES context, on the thread of the context.  Both stay valid
+ * until the context is freed. */
+ewgpu_context *ewgpu_context_new(ewgpu_share_function share, void *user);
 /* Frees the context with its objects.  Null is allowed. */
 void ewgpu_context_free(ewgpu_context *context);
+
+/* Whether WebGPU can be used by the page: an adapter exists.  The first
+ * call looks for the adapters, which loads the graphics drivers. */
+bool ewgpu_context_available(ewgpu_context *context);
+
+/* Where a frame is that ewgpu_present() made: for Surface::presentShared(). */
+typedef struct ewgpu_frame {
+    uint32_t texture; /* the OpenGL ES texture that holds the frame */
+    void *sync;       /* a GLsync: signaled when the GPU has drawn the frame */
+    const char *how;  /* how the frame got there, for the statistics; a static string */
+} ewgpu_frame;
+
+/* Gives the texture of the surface that a frame is drawn into (`width` x
+ * `height`, with alpha or without; Surface::drawingTexture()), or 0. */
+typedef uint32_t (*ewgpu_target_function)(void *user, int32_t width, int32_t height, bool alpha);
+
+/* Shows the frame that the texture `texture` of the device `device` holds,
+ * without copying it through memory.  `target` is called with `user` for
+ * the texture to draw the frame into.  False: it cannot be done; the caller
+ * reads the texture (the operation ReadTexture) and uploads the pixels. */
+bool ewgpu_present(ewgpu_context *context, uint32_t device, uint32_t texture, bool opaque, ewgpu_target_function target, void *user,
+                   ewgpu_frame *frame);
 
 /* Runs the operation `op` with its numbers, its text (UTF-8, `text_size`
  * bytes) and its byte ranges, and writes the answer to `result`. */
