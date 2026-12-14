@@ -297,16 +297,26 @@ mod tests {
 
         let mut required = BTreeMap::new();
         required.insert("maxBindGroups".to_string(), Some(8.0));
-        required.insert("notALimit".to_string(), Some(1.0));
+        // Undefined members ask for nothing, whatever their name.
         required.insert("maxVertexBuffers".to_string(), None);
+        required.insert("notALimit".to_string(), None);
         assert_eq!(device_limits(&adapter, &required).unwrap().max_bind_groups, 8);
         required.insert("maxBindGroups".to_string(), Some(9.0));
         assert!(device_limits(&adapter, &required).is_err());
+        // A value for a name that is no limit is an error.
+        let mut unknown = BTreeMap::new();
+        unknown.insert("notALimit".to_string(), Some(1.0));
+        assert!(device_limits(&adapter, &unknown).is_err());
 
+        // An alignment gets better downwards: the adapter can do 32, the default is 256.
+        adapter.min_uniform_buffer_offset_alignment = 32;
+        assert_eq!(device_limits(&adapter, &none).unwrap().min_uniform_buffer_offset_alignment, 256);
         let mut required = BTreeMap::new();
         required.insert("minUniformBufferOffsetAlignment".to_string(), Some(64.0));
         assert_eq!(device_limits(&adapter, &required).unwrap().min_uniform_buffer_offset_alignment, 64);
         required.insert("minUniformBufferOffsetAlignment".to_string(), Some(100.0));
-        assert!(device_limits(&adapter, &required).is_err());
+        assert!(device_limits(&adapter, &required).is_err(), "not a power of two");
+        required.insert("minUniformBufferOffsetAlignment".to_string(), Some(16.0));
+        assert!(device_limits(&adapter, &required).is_err(), "below what the adapter can do");
     }
 }
