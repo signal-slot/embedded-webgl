@@ -30,13 +30,19 @@ namespace ewgl {
     X(void, BufferSubData, (GLenum, GLintptr, GLsizeiptr, const void *)) \
     X(GLenum, CheckFramebufferStatus, (GLenum)) \
     X(void, Clear, (GLbitfield)) \
+    X(void, ClearBufferfi, (GLenum, GLint, GLfloat, GLint)) \
+    X(void, ClearBufferfv, (GLenum, GLint, const GLfloat *)) \
+    X(void, ClearBufferiv, (GLenum, GLint, const GLint *)) \
+    X(void, ClearBufferuiv, (GLenum, GLint, const GLuint *)) \
     X(void, ClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, ClearDepthf, (GLfloat)) \
     X(void, ClearStencil, (GLint)) \
+    X(GLenum, ClientWaitSync, (GLsync, GLbitfield, GLuint64)) \
     X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
     X(void, CompileShader, (GLuint)) \
     X(void, CopyTexImage2D, (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
     X(void, CopyTexSubImage2D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
+    X(void, CopyTexSubImage3D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
     X(GLuint, CreateProgram, ()) \
     X(GLuint, CreateShader, (GLenum)) \
     X(void, CullFace, (GLenum)) \
@@ -81,6 +87,7 @@ namespace ewgl {
     X(void, GetBooleanv, (GLenum, GLboolean *)) \
     X(GLenum, GetError, ()) \
     X(void, GetFloatv, (GLenum, GLfloat *)) \
+    X(void, GetFramebufferAttachmentParameteriv, (GLenum, GLenum, GLenum, GLint *)) \
     X(void, GetIntegerv, (GLenum, GLint *)) \
     X(void, GetProgramInfoLog, (GLuint, GLsizei, GLsizei *, GLchar *)) \
     X(void, GetProgramiv, (GLuint, GLenum, GLint *)) \
@@ -100,6 +107,7 @@ namespace ewgl {
     X(void *, MapBufferRange, (GLenum, GLintptr, GLsizeiptr, GLbitfield)) \
     X(void, PixelStorei, (GLenum, GLint)) \
     X(void, PolygonOffset, (GLfloat, GLfloat)) \
+    X(void, ReadBuffer, (GLenum)) \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
     X(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei)) \
     X(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) \
@@ -140,6 +148,10 @@ namespace ewgl {
     X(void, Uniform2iv, (GLint, GLsizei, const GLint *)) \
     X(void, Uniform3iv, (GLint, GLsizei, const GLint *)) \
     X(void, Uniform4iv, (GLint, GLsizei, const GLint *)) \
+    X(void, Uniform1uiv, (GLint, GLsizei, const GLuint *)) \
+    X(void, Uniform2uiv, (GLint, GLsizei, const GLuint *)) \
+    X(void, Uniform3uiv, (GLint, GLsizei, const GLuint *)) \
+    X(void, Uniform4uiv, (GLint, GLsizei, const GLuint *)) \
     X(void, UniformBlockBinding, (GLuint, GLuint, GLuint)) \
     X(void, UniformMatrix2fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
     X(void, UniformMatrix3fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \

@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
@@ -52,7 +53,8 @@ enum : GLenum {
     UNPACK_FLIP_Y_WEBGL = 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL = 0x9241, CONTEXT_LOST_WEBGL = 0x9242,
     UNPACK_COLORSPACE_CONVERSION_WEBGL = 0x9243, BROWSER_DEFAULT_WEBGL = 0x9244,
     UNMASKED_VENDOR_WEBGL = 0x9245, UNMASKED_RENDERER_WEBGL = 0x9246,
-    COMPLETION_STATUS_KHR = 0x91B1, MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF, MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT = 0x88FC
+    COMPLETION_STATUS_KHR = 0x91B1, MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF, MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT = 0x88FC,
+    MAX_CLIENT_WAIT_TIMEOUT_WEBGL = 0x9247
 };
 
 enum Kind : uint32_t {
@@ -156,6 +158,7 @@ struct Program : Object {
 
 struct Shader : Object {
     static constexpr Kind kindId = KindShader;
+    std::string source; // as the page gave it to shaderSource
 };
 
 struct Renderbuffer : Object {
@@ -224,6 +227,7 @@ struct Context : NativeObject {
     bool alpha = true, dirty = false, presentPosted = false;
 
     GLint maxAttributes = 0, maxUnits = 0, maxUniformBindings = 0, maxTextureSize = 0, maxRenderbufferSize = 0;
+    GLint maxDrawBuffers = 1;
     GLint uniformOffsetAlignment = 1;
     std::vector<std::string> extensions; // WebGL names
 
@@ -252,6 +256,8 @@ struct Context : NativeObject {
     bool flipY = false, premultiply = false;
     GLint unpackAlignment = 4, packAlignment = 4;
     bool scissorTest = false, rasterizerDiscard = false;
+    // readBuffer() of the drawing buffer: BACK, or NONE.
+    bool readBack = true;
     // A frame was shown: the drawing buffer is to be cleared before the page
     // uses it again (touchDrawingBuffer()).
     bool clearPending = false;
@@ -963,6 +969,13 @@ METHOD(copyTexSubImage2D)
     c->touchDrawingBuffer(false, true);
     c->gl.CopyTexSubImage2D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7));
 }
+// copyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height)
+METHOD(copyTexSubImage3D)
+{
+    SELF;
+    c->touchDrawingBuffer(false, true);
+    c->gl.CopyTexSubImage3D(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4), I(a, 5), I(a, 6), I(a, 7), I(a, 8));
+}
 
 METHOD(enable)
 {
@@ -1047,6 +1060,62 @@ METHOD(clear)
     SELF;
     c->touchDrawingBuffer(true, false);
     c->gl.Clear(U(a, 0));
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+
+// clearBuffer{f,i,ui}v(buffer, drawbuffer, values[, srcOffset])
+//
+// The driver reads four values for a colour buffer and one for the depth or
+// the stencil, so the list is checked here.  WebGL also refuses values whose
+// type is not the type of the colour buffer (floats for an integer buffer);
+// OpenGL ES leaves the result of that undefined.
+template <class T>
+void clearBufferVector(const Info &a, const char *function, void (*Gl::*call)(GLenum, GLint, const T *))
+{
+    SELF;
+    const GLenum buffer = U(a, 0);
+    const GLint drawBuffer = I(a, 1);
+    List<T> list;
+    if (!listArg(a, 2, list))
+        return;
+    const bool other = std::is_floating_point_v<T> ? buffer == GL_DEPTH : std::is_signed_v<T> && buffer == GL_STENCIL;
+    if (buffer != GL_COLOR && !other)
+        return c->fail(GL_INVALID_ENUM, function, "the buffer cannot be cleared with values of this type");
+    const size_t offset = a.Length() > 3 ? U(a, 3) : 0, needed = buffer == GL_COLOR ? 4 : 1;
+    if (offset > list.count || list.count - offset < needed)
+        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
+    if (drawBuffer < 0 || drawBuffer >= (buffer == GL_COLOR ? c->maxDrawBuffers : 1))
+        return c->fail(GL_INVALID_VALUE, function, "there is no such draw buffer");
+    if (buffer == GL_COLOR) {
+        // The component type of the buffer: the drawing buffer is RGBA8 or RGB8.
+        GLint type = GL_UNSIGNED_NORMALIZED;
+        if (Framebuffer *framebuffer = c->drawFramebuffer.get()) {
+            const GLenum attachment = GL_COLOR_ATTACHMENT0 + GLenum(drawBuffer);
+            if (!framebuffer->attachments.count(attachment))
+                return; // nothing to clear
+            c->gl.GetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &type);
+        }
+        const bool matches = std::is_floating_point_v<T> ? type != GL_INT && type != GL_UNSIGNED_INT
+            : type == (std::is_signed_v<T> ? GL_INT : GL_UNSIGNED_INT);
+        if (!matches)
+            return c->fail(GL_INVALID_OPERATION, function, "the values do not have the type of the colour buffer");
+    }
+    c->touchDrawingBuffer(true, false);
+    (c->gl.*call)(buffer, drawBuffer, list.data + offset);
+    if (!c->drawFramebuffer)
+        c->markDirty();
+}
+METHOD(clearBufferfv) { clearBufferVector<GLfloat>(a, "clearBufferfv", &Gl::ClearBufferfv); }
+METHOD(clearBufferiv) { clearBufferVector<GLint>(a, "clearBufferiv", &Gl::ClearBufferiv); }
+METHOD(clearBufferuiv) { clearBufferVector<GLuint>(a, "clearBufferuiv", &Gl::ClearBufferuiv); }
+
+// clearBufferfi(DEPTH_STENCIL, 0, depth, stencil)
+METHOD(clearBufferfi)
+{
+    SELF;
+    c->touchDrawingBuffer(true, false);
+    c->gl.ClearBufferfi(U(a, 0), I(a, 1), F(a, 2), I(a, 3));
     if (!c->drawFramebuffer)
         c->markDirty();
 }
@@ -1554,6 +1623,29 @@ ATTRIBUTE_VALUE(vertexAttrib4f, VertexAttrib4f(U(a, 0), F(a, 1), F(a, 2), F(a, 3
 ATTRIBUTE_VALUE(vertexAttribI4i, VertexAttribI4i(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4)))
 ATTRIBUTE_VALUE(vertexAttribI4ui, VertexAttribI4ui(U(a, 0), U(a, 1), U(a, 2), U(a, 3), U(a, 4)))
 
+// vertexAttrib{1234}fv(index, values): the first values of the list.
+void attributeVector(const Info &a, size_t components, const char *function)
+{
+    SELF;
+    const GLuint index = U(a, 0);
+    List<GLfloat> list;
+    if (!listArg(a, 1, list) || !attributeIndex(c, index, function))
+        return;
+    if (list.count < components)
+        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
+    const GLfloat *v = list.data;
+    switch (components) {
+    case 1: c->gl.VertexAttrib1f(index, v[0]); break;
+    case 2: c->gl.VertexAttrib2f(index, v[0], v[1]); break;
+    case 3: c->gl.VertexAttrib3f(index, v[0], v[1], v[2]); break;
+    default: c->gl.VertexAttrib4f(index, v[0], v[1], v[2], v[3]); break;
+    }
+}
+METHOD(vertexAttrib1fv) { attributeVector(a, 1, "vertexAttrib1fv"); }
+METHOD(vertexAttrib2fv) { attributeVector(a, 2, "vertexAttrib2fv"); }
+METHOD(vertexAttrib3fv) { attributeVector(a, 3, "vertexAttrib3fv"); }
+METHOD(vertexAttrib4fv) { attributeVector(a, 4, "vertexAttrib4fv"); }
+
 // ---------------------------------------------------- shaders and programs
 
 METHOD(createShader)
@@ -1583,10 +1675,18 @@ METHOD(shaderSource)
     if (!shader)
         return;
     // GLSL ES 3.00 goes to the driver as it is (docs/research/webgl2.md, 4.6).
-    const std::string source = utf8(a, 1);
-    const GLchar *text = source.c_str();
-    const GLint length = GLint(source.size());
+    shader->source = utf8(a, 1);
+    const GLchar *text = shader->source.c_str();
+    const GLint length = GLint(shader->source.size());
     c->gl.ShaderSource(shader->name, 1, &text, &length);
+}
+
+METHOD(getShaderSource)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    if (Shader *shader = required<Shader>(c, a, 0, "getShaderSource"))
+        a.GetReturnValue().Set(v8::String::NewFromUtf8(a.GetIsolate(), shader->source.data(), v8::NewStringType::kNormal, int(shader->source.size())).ToLocalChecked());
 }
 
 METHOD(compileShader)
@@ -1932,7 +2032,7 @@ UNIFORM(uniform2ui, Uniform2ui(location, U(a, 1), U(a, 2)))
 UNIFORM(uniform3ui, Uniform3ui(location, U(a, 1), U(a, 2), U(a, 3)))
 UNIFORM(uniform4ui, Uniform4ui(location, U(a, 1), U(a, 2), U(a, 3), U(a, 4)))
 
-// uniform{1234}{fi}v(location, list[, srcOffset[, srcLength]])
+// uniform{1234}{f,i,ui}v(location, list[, srcOffset[, srcLength]])
 #define UNIFORM_VECTOR(name, T, components, function)                                                  \
     METHOD(name)                                                                                       \
     {                                                                                                  \
@@ -1953,6 +2053,10 @@ UNIFORM_VECTOR(uniform1iv, GLint, 1, Uniform1iv)
 UNIFORM_VECTOR(uniform2iv, GLint, 2, Uniform2iv)
 UNIFORM_VECTOR(uniform3iv, GLint, 3, Uniform3iv)
 UNIFORM_VECTOR(uniform4iv, GLint, 4, Uniform4iv)
+UNIFORM_VECTOR(uniform1uiv, GLuint, 1, Uniform1uiv)
+UNIFORM_VECTOR(uniform2uiv, GLuint, 2, Uniform2uiv)
+UNIFORM_VECTOR(uniform3uiv, GLuint, 3, Uniform3uiv)
+UNIFORM_VECTOR(uniform4uiv, GLuint, 4, Uniform4uiv)
 
 // uniformMatrix{234}fv(location, transpose, list[, srcOffset[, srcLength]])
 #define UNIFORM_MATRIX(name, components, function)                                                     \
@@ -2419,6 +2523,27 @@ METHOD(blitFramebuffer)
         c->markDirty();
 }
 
+// readBuffer(BACK, NONE or COLOR_ATTACHMENTi): where readPixels and the copies
+// read from.  The drawing buffer is a framebuffer object here, and BACK is
+// its colour attachment 0.
+METHOD(readBuffer)
+{
+    SELF;
+    const GLenum source = U(a, 0);
+    const bool attachment = source >= GL_COLOR_ATTACHMENT0 && source <= GL_COLOR_ATTACHMENT31;
+    if (source != GL_BACK && source != GL_NONE && !attachment)
+        return c->fail(GL_INVALID_ENUM, "readBuffer", "not BACK, NONE or a colour attachment");
+    if (c->readFramebuffer) {
+        if (source == GL_BACK)
+            return c->fail(GL_INVALID_OPERATION, "readBuffer", "a framebuffer object has no BACK");
+        return c->gl.ReadBuffer(source); // the driver refuses an attachment beyond MAX_COLOR_ATTACHMENTS
+    }
+    if (attachment)
+        return c->fail(GL_INVALID_OPERATION, "readBuffer", "the drawing buffer takes BACK or NONE");
+    c->readBack = source == GL_BACK;
+    c->gl.ReadBuffer(c->readBack ? GLenum(GL_COLOR_ATTACHMENT0) : GLenum(GL_NONE));
+}
+
 // readPixels(x, y, width, height, format, type, view[, dstOffset])
 // readPixels(x, y, width, height, format, type, offset)   with a pixel pack buffer bound
 METHOD(readPixels)
@@ -2483,6 +2608,22 @@ METHOD(getSyncParameter)
     GLint value = 0;
     c->gl.GetSynciv(sync->sync, U(a, 1), 1, nullptr, &value);
     a.GetReturnValue().Set(uint32_t(value));
+}
+
+// clientWaitSync(sync, flags, timeout): whether the fence was reached.  It
+// never waits: MAX_CLIENT_WAIT_TIMEOUT_WEBGL is 0, as WebGL allows, so that a
+// page cannot stop the thread that runs it.
+METHOD(clientWaitSync)
+{
+    SELF;
+    a.GetReturnValue().Set(uint32_t(GL_WAIT_FAILED));
+    Sync *sync = required<Sync>(c, a, 0, "clientWaitSync");
+    if (!sync)
+        return;
+    const double timeout = D(a, 2);
+    if (std::isfinite(timeout) && std::trunc(timeout) != 0)
+        return c->fail(GL_INVALID_OPERATION, "clientWaitSync", "the timeout is beyond MAX_CLIENT_WAIT_TIMEOUT_WEBGL, which is 0");
+    a.GetReturnValue().Set(uint32_t(c->gl.ClientWaitSync(sync->sync, U(a, 1), 0)));
 }
 
 METHOD(deleteSync)
@@ -2677,10 +2818,18 @@ METHOD(getParameter)
     case UNPACK_PREMULTIPLY_ALPHA_WEBGL: return result.Set(c->premultiply);
     case UNPACK_COLORSPACE_CONVERSION_WEBGL: return result.Set(uint32_t(BROWSER_DEFAULT_WEBGL));
     case GL_MAX_VERTEX_ATTRIBS: return result.Set(c->maxAttributes);
+    case MAX_CLIENT_WAIT_TIMEOUT_WEBGL: return result.Set(0);
     // pixelStorei() refuses any other value for these.
     case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS: case GL_UNPACK_IMAGE_HEIGHT:
     case GL_UNPACK_SKIP_IMAGES: case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS:
         return result.Set(0);
+    case GL_READ_BUFFER: {
+        if (!c->readFramebuffer)
+            return result.Set(uint32_t(c->readBack ? GL_BACK : GL_NONE));
+        GLint value = 0;
+        c->gl.GetIntegerv(name, &value);
+        return result.Set(uint32_t(value));
+    }
     case GL_COMPRESSED_TEXTURE_FORMATS: return result.Set(typedArray<v8::Uint32Array, uint32_t>(isolate, nullptr, 0));
 
     case GL_VERSION: case GL_SHADING_LANGUAGE_VERSION: {
@@ -2845,6 +2994,7 @@ void createContext(const Info &a)
     gl.GetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &c->maxUniformBindings);
     gl.GetIntegerv(GL_MAX_TEXTURE_SIZE, &c->maxTextureSize);
     gl.GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &c->maxRenderbufferSize);
+    gl.GetIntegerv(GL_MAX_DRAW_BUFFERS, &c->maxDrawBuffers);
     gl.GetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &c->uniformOffsetAlignment);
     c->uniformOffsetAlignment = std::max(c->uniformOffsetAlignment, 1);
     c->defaultVertexArray.kind = KindVertexArray;
@@ -2930,8 +3080,9 @@ void measured(const Info &a)
 const MethodEntry methods[] = {
     M(activeTexture), M(attachShader), M(bindAttribLocation), M(bindBuffer), M(bindBufferBase), M(bindBufferRange), M(bindFramebuffer),
     M(bindRenderbuffer), M(bindTexture), M(bindVertexArray), M(blendColor), M(blendEquation), M(blendEquationSeparate), M(blendFunc),
-    M(blendFuncSeparate), M(blitFramebuffer), M(bufferData), M(bufferSubData), M(checkFramebufferStatus), M(clear), M(clearColor),
-    M(clearDepth), M(clearStencil), M(colorMask), M(compileShader), M(copyTexImage2D), M(copyTexSubImage2D), M(createBuffer),
+    M(blendFuncSeparate), M(blitFramebuffer), M(bufferData), M(bufferSubData), M(checkFramebufferStatus), M(clear), M(clearBufferfi),
+    M(clearBufferfv), M(clearBufferiv), M(clearBufferuiv), M(clearColor),
+    M(clearDepth), M(clearStencil), M(clientWaitSync), M(colorMask), M(compileShader), M(copyTexImage2D), M(copyTexSubImage2D), M(copyTexSubImage3D), M(createBuffer),
     M(createFramebuffer), M(createProgram), M(createRenderbuffer), M(createShader), M(createTexture), M(createVertexArray), M(cullFace),
     M(deleteBuffer), M(deleteFramebuffer), M(deleteProgram), M(deleteRenderbuffer), M(deleteShader), M(deleteSync), M(deleteTexture),
     M(deleteVertexArray), M(depthFunc), M(depthMask), M(depthRange), M(detachShader), M(disable), M(disableVertexAttribArray),
@@ -2939,16 +3090,16 @@ const MethodEntry methods[] = {
     M(enableVertexAttribArray), M(fenceSync), M(finish), M(flush), M(framebufferRenderbuffer), M(framebufferTexture2D),
     M(framebufferTextureLayer), M(frontFace), M(generateMipmap), M(getActiveAttrib), M(getActiveUniform), M(getAttribLocation),
     M(getBufferParameter), M(getBufferSubData), M(getContextAttributes), M(getError), M(getParameter), M(getProgramInfoLog),
-    M(getProgramParameter), M(getShaderInfoLog), M(getShaderParameter), M(getShaderPrecisionFormat), M(getSupportedExtensions),
+    M(getProgramParameter), M(getShaderInfoLog), M(getShaderParameter), M(getShaderPrecisionFormat), M(getShaderSource), M(getSupportedExtensions),
     M(getSyncParameter), M(getUniformBlockIndex), M(getUniformLocation), M(hint), M(invalidateFramebuffer), M(isContextLost),
-    M(isEnabled), M(lineWidth), M(linkProgram), M(pixelStorei), M(polygonOffset), M(readPixels), M(renderbufferStorage),
+    M(isEnabled), M(lineWidth), M(linkProgram), M(pixelStorei), M(polygonOffset), M(readBuffer), M(readPixels), M(renderbufferStorage),
     M(renderbufferStorageMultisample), M(sampleCoverage), M(scissor), M(shaderSource), M(stencilFunc), M(stencilFuncSeparate),
     M(stencilMask), M(stencilMaskSeparate), M(stencilOp), M(stencilOpSeparate), M(texImage2D), M(texImage3D), M(texParameterf),
     M(texParameteri), M(texStorage2D), M(texStorage3D), M(texSubImage2D), M(texSubImage3D), M(uniform1f), M(uniform1fv), M(uniform1i),
-    M(uniform1iv), M(uniform1ui), M(uniform2f), M(uniform2fv), M(uniform2i), M(uniform2iv), M(uniform2ui), M(uniform3f), M(uniform3fv),
-    M(uniform3i), M(uniform3iv), M(uniform3ui), M(uniform4f), M(uniform4fv), M(uniform4i), M(uniform4iv), M(uniform4ui),
+    M(uniform1iv), M(uniform1ui), M(uniform1uiv), M(uniform2f), M(uniform2fv), M(uniform2i), M(uniform2iv), M(uniform2ui), M(uniform2uiv), M(uniform3f), M(uniform3fv),
+    M(uniform3i), M(uniform3iv), M(uniform3ui), M(uniform3uiv), M(uniform4f), M(uniform4fv), M(uniform4i), M(uniform4iv), M(uniform4ui), M(uniform4uiv),
     M(uniformBlockBinding), M(uniformMatrix2fv), M(uniformMatrix3fv), M(uniformMatrix4fv), M(useProgram), M(vertexAttrib1f),
-    M(vertexAttrib2f), M(vertexAttrib3f), M(vertexAttrib4f), M(vertexAttribDivisor), M(vertexAttribI4i), M(vertexAttribI4ui),
+    M(vertexAttrib1fv), M(vertexAttrib2f), M(vertexAttrib2fv), M(vertexAttrib3f), M(vertexAttrib3fv), M(vertexAttrib4f), M(vertexAttrib4fv), M(vertexAttribDivisor), M(vertexAttribI4i), M(vertexAttribI4ui),
     M(vertexAttribIPointer), M(vertexAttribPointer), M(viewport),
 };
 // Used by the runtime's script, not put on the prototype.

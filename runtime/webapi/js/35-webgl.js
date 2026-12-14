@@ -129,8 +129,13 @@
         m.bindFramebuffer.call(gl, READ_FRAMEBUFFER, null);
         m.bindBuffer.call(gl, PIXEL_PACK_BUFFER, null);
         for (const [name, value] of pack) m.pixelStorei.call(gl, name, value);
+        // The page may have set readBuffer(NONE) for the drawing buffer.
+        const READ_BUFFER = 0x0C02, BACK = 0x0405;
+        const readBuffer = m.getParameter.call(gl, READ_BUFFER);
+        m.readBuffer.call(gl, BACK);
         const rows = new Uint8Array(width * height * 4);
         m.readPixels.call(gl, 0, 0, width, height, 0x1908 /* RGBA */, 0x1401 /* UNSIGNED_BYTE */, rows);
+        m.readBuffer.call(gl, readBuffer);
         pack.forEach(([name], i) => m.pixelStorei.call(gl, name, saved[i]));
         m.bindBuffer.call(gl, PIXEL_PACK_BUFFER, buffer);
         m.bindFramebuffer.call(gl, READ_FRAMEBUFFER, framebuffer);

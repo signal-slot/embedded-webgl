@@ -203,6 +203,11 @@ struct InvalidateBytes {
 struct StringBytes {
     size_t operator()(GLuint, GLuint, const GLchar *name) const { return strlen(name) + 1; }
 };
+// clearBuffer{f,i,ui}v: four values for a colour buffer, one for the depth or the stencil.
+template <class T>
+struct ClearBufferBytes {
+    size_t operator()(GLenum buffer, GLint, const T *) const { return (buffer == GL_COLOR ? 4 : 1) * sizeof(T); }
+};
 
 using Vector1fBytes = VectorBytes<1, GLfloat>;
 using Vector2fBytes = VectorBytes<2, GLfloat>;
@@ -212,6 +217,10 @@ using Vector1iBytes = VectorBytes<1, GLint>;
 using Vector2iBytes = VectorBytes<2, GLint>;
 using Vector3iBytes = VectorBytes<3, GLint>;
 using Vector4iBytes = VectorBytes<4, GLint>;
+using Vector1uiBytes = VectorBytes<1, GLuint>;
+using Vector2uiBytes = VectorBytes<2, GLuint>;
+using Vector3uiBytes = VectorBytes<3, GLuint>;
+using Vector4uiBytes = VectorBytes<4, GLuint>;
 using Matrix2Bytes = MatrixBytes<2>;
 using Matrix3Bytes = MatrixBytes<3>;
 using Matrix4Bytes = MatrixBytes<4>;
@@ -226,6 +235,10 @@ EWGL_COPY(Uniform1iv, 2, Vector1iBytes)
 EWGL_COPY(Uniform2iv, 2, Vector2iBytes)
 EWGL_COPY(Uniform3iv, 2, Vector3iBytes)
 EWGL_COPY(Uniform4iv, 2, Vector4iBytes)
+EWGL_COPY(Uniform1uiv, 2, Vector1uiBytes)
+EWGL_COPY(Uniform2uiv, 2, Vector2uiBytes)
+EWGL_COPY(Uniform3uiv, 2, Vector3uiBytes)
+EWGL_COPY(Uniform4uiv, 2, Vector4uiBytes)
 EWGL_COPY(UniformMatrix2fv, 3, Matrix2Bytes)
 EWGL_COPY(UniformMatrix3fv, 3, Matrix3Bytes)
 EWGL_COPY(UniformMatrix4fv, 3, Matrix4Bytes)
@@ -238,6 +251,9 @@ EWGL_COPY(BufferSubData, 3, SubDataBytes)
 EWGL_COPY(DrawBuffers, 1, DrawBuffersBytes)
 EWGL_COPY(InvalidateFramebuffer, 2, InvalidateBytes)
 EWGL_COPY(BindAttribLocation, 2, StringBytes)
+EWGL_COPY(ClearBufferfv, 2, ClearBufferBytes<GLfloat>)
+EWGL_COPY(ClearBufferiv, 2, ClearBufferBytes<GLint>)
+EWGL_COPY(ClearBufferuiv, 2, ClearBufferBytes<GLuint>)
 
 // bufferData: the size the runtime keeps for validation must be the size the
 // driver gave the buffer.  The GL thread checks; when the driver refused, it
