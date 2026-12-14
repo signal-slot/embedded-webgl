@@ -82,7 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let three = std::env::var_os("EWGL_THREE_DIR").map(PathBuf::from).unwrap_or_else(|| here.join("../../third_party/three/npm"));
     let three = three.canonicalize().map_err(|_| format!("three.js is not in {}: run tools/fetch-three.sh, or set EWGL_THREE_DIR", three.display()))?;
     let options = Options {
-        base_url: Some(directory_url(here.join("examples/three"))),
+        base_url: Some(directory_url(here.join("../../examples/three"))),
         import_map: Some(format!(
             r#"{{"imports": {{"three": "{}", "three/addons/": "{}"}}}}"#,
             file_url(three.join("build/three.module.js")),

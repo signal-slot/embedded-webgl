@@ -430,3 +430,12 @@ if(CARGO AND TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js
         ${CMAKE_CURRENT_BINARY_DIR}/slint-three.png)
     set_tests_properties(slint.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
 endif()
+
+# The Flutter binding (bindings/flutter): its example's integration test, in
+# a real window.  Like slint.three it runs only inside tools/run-headless.sh;
+# it is also skipped where Flutter is not installed.
+if(TARGET embedded-webgl AND EXISTS "${THREE_JS}/build/three.module.js")
+    add_test(NAME flutter.three COMMAND ${CMAKE_CURRENT_LIST_DIR}/tools/test-flutter.sh ${CMAKE_CURRENT_BINARY_DIR} ${THREE_JS}
+        ${CMAKE_CURRENT_BINARY_DIR}/flutter-three.png)
+    set_tests_properties(flutter.three PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+endif()

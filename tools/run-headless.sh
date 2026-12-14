@@ -14,7 +14,9 @@ command -v weston > /dev/null || { echo "run-headless.sh: weston is not installe
 
 socket="ewgl-headless-$$"
 log="$(mktemp)"
-weston --backend=headless --renderer=gl --socket="$socket" --width=1280 --height=1024 --idle-time=0 > "$log" 2>&1 &
+# --debug lets weston-screenshooter take a picture of what the compositor
+# shows: how a test sees a window as a whole.
+weston --backend=headless --renderer=gl --debug --socket="$socket" --width=1280 --height=1024 --idle-time=0 > "$log" 2>&1 &
 weston=$!
 trap 'kill "$weston" 2> /dev/null || true; wait "$weston" 2> /dev/null || true; rm -f "$log"' EXIT
 

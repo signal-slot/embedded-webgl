@@ -1,0 +1,23 @@
+name: embedded_webgl
+description: "A page with WebGL 2 (three.js, MapLibre GL JS) in a Flutter application, without a browser."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.3
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  plugin:
+    platforms:
+      linux:
+        pluginClass: EmbeddedWebglPlugin

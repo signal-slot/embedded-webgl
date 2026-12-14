@@ -1,4 +1,5 @@
-// The page of the example: a three.js scene with OrbitControls.  It tells the
+// The page of the Slint and Flutter examples (bindings/): a three.js scene
+// with OrbitControls.  It tells the
 // application how many frames it has drawn and where the camera is, and
 // takes the colour of the knot from the application.
 
