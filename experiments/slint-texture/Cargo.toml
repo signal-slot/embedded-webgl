@@ -1,0 +1,16 @@
+# Experiment: can a thread of our own draw with OpenGL ES into textures that
+# a Slint scene shows, without a copy?  See README.md.
+[package]
+name = "slint-texture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }
+glow = "0.18"
+khronos-egl = { version = "6", features = ["dynamic"] }
+libloading = "0.8"
+png = "0.18"
+
+[workspace]
