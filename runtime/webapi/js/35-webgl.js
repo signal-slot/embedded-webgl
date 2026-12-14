@@ -83,7 +83,19 @@
             COMPRESSED_SIGNED_RG11_EAC: 0x9273, COMPRESSED_RGB8_ETC2: 0x9274, COMPRESSED_SRGB8_ETC2: 0x9275,
             COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9276, COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2: 0x9277,
             COMPRESSED_RGBA8_ETC2_EAC: 0x9278, COMPRESSED_SRGB8_ALPHA8_ETC2_EAC: 0x9279}),
-        WEBGL_compressed_texture_astc: (gl) => ({...astcFormats, getSupportedProfiles() { return priv.astcProfiles.call(gl); }})
+        WEBGL_compressed_texture_astc: (gl) => ({...astcFormats, getSupportedProfiles() { return priv.astcProfiles.call(gl); }}),
+        // In a vertex shader: "#extension GL_ANGLE_multi_draw : require" and gl_DrawID.
+        WEBGL_multi_draw: (gl) => ({
+            multiDrawArraysWEBGL(...args) { priv.multiDrawArrays.call(gl, ...args); },
+            multiDrawElementsWEBGL(...args) { priv.multiDrawElements.call(gl, ...args); },
+            multiDrawArraysInstancedWEBGL(...args) { priv.multiDrawArraysInstanced.call(gl, ...args); },
+            multiDrawElementsInstancedWEBGL(...args) { priv.multiDrawElementsInstanced.call(gl, ...args); }
+        }),
+        // In a shader: "#extension GL_ANGLE_clip_cull_distance : require", gl_ClipDistance and gl_CullDistance.
+        WEBGL_clip_cull_distance: () => ({MAX_CLIP_DISTANCES_WEBGL: 0x0D32, MAX_CULL_DISTANCES_WEBGL: 0x82F9,
+            MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: 0x82FA, CLIP_DISTANCE0_WEBGL: 0x3000, CLIP_DISTANCE1_WEBGL: 0x3001,
+            CLIP_DISTANCE2_WEBGL: 0x3002, CLIP_DISTANCE3_WEBGL: 0x3003, CLIP_DISTANCE4_WEBGL: 0x3004, CLIP_DISTANCE5_WEBGL: 0x3005,
+            CLIP_DISTANCE6_WEBGL: 0x3006, CLIP_DISTANCE7_WEBGL: 0x3007})
     };
     proto.getExtension = function getExtension(name) {
         const state = states.get(this);
