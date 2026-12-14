@@ -14,7 +14,7 @@ This document says how it is built, what the rules are, and what is missing.
 | C interface | `runtime/webgpu/ewgl_webgpu.h` | The few functions between the bridge and the library. |
 
 wgpu validates every call and runs it on Vulkan or on OpenGL / OpenGL ES.
-The runtime does not validate again.
+The runtime does not validate again, with one exception that "What the OpenGL backend cannot do" names.
 
 ### One call
 
@@ -128,9 +128,17 @@ The `GPU*` classes and constants (`GPUBufferUsage`, `GPUShaderStage`) are always
 ### What the OpenGL backend cannot do
 
 wgpu's OpenGL adapter is a compatibility mode adapter in the words of the standard: it has no `core-features-and-limits`.
-three.js knows this mode. What follows from it, as seen on Mesa llvmpipe:
+A Vulkan adapter is a core adapter.
+three.js knows compatibility mode. What follows from it, as seen on Mesa llvmpipe:
 
 - A texture is bound with one view dimension only. `GPUTexture.textureBindingViewDimension` says which. A 2D texture cannot be bound as a 2D array.
+- A draw or a dispatch must not bind two views of one texture that differ in `baseMipLevel`, `mipLevelCount`, `aspect` or `swizzle`.
+  OpenGL has no texture views: it keeps one range of mip levels for each texture.
+  A page that makes mip levels with a compute shader, reading level n and writing level n + 1 of the same texture, does not work in this mode.
+  The standard makes this a validation error ("Validate encoder bind groups").
+  wgpu 31 does not check it, and its OpenGL backend then silently drops what the shader writes.
+  So the JavaScript layer checks it (`checkViews` in `36-webgpu.js`): the encoder becomes invalid and `finish()` reports the error.
+  This is the one rule that the runtime validates itself.
 - On OpenGL ES the features `timestamp-query` and `indirect-first-instance` are missing. On desktop OpenGL they are there.
 - Timestamps on llvmpipe are not exact: the end of a compute pass was seen up to 3 ms before its beginning.
 
@@ -145,16 +153,30 @@ One gap is a defect of wgpu 31, not of the mode:
   This is a way to test, not a fix. The fix is in wgpu, or a context from outside as described under "Zero copy".
 - A machine that has only OpenGL ES (most embedded boards) is not affected, and neither is Vulkan.
 
+So the OpenGL backend is for pages that keep to compatibility mode. A page that needs the core features needs Vulkan.
+
+### What was run
+
+All tests run on Mesa llvmpipe, a software renderer, in two ways:
+
+- wgpu's OpenGL backend with the Mesa of the machine. This is what `ctest` uses on a machine without a Vulkan driver.
+- wgpu's Vulkan backend with lavapipe, Mesa's software Vulkan driver.
+  The machine of the first tests had no Vulkan driver, so lavapipe was built from the Mesa sources into a temporary directory and chosen with `VK_DRIVER_FILES`.
+  lavapipe must use the same LLVM as the Mesa of the machine: with two versions of LLVM in one process it crashed inside LLVM.
+
+No hardware GPU was used. The speed on one is not known.
+
 ## Not implemented
 
 - `GPUExternalTexture` and `importExternalTexture()` (there is no video element). The call throws `NotSupportedError`.
-- `copyExternalImageToTexture()` from `HTMLVideoElement` and `VideoFrame`.
+- `copyExternalImageToTexture()` from `HTMLVideoElement` and `VideoFrame`. Images, `ImageBitmap`, `ImageData` and canvases work.
 - Canvas color spaces other than `srgb`, and `toneMapping: "extended"`. The values are kept and read back, and the frame is shown as sRGB.
-- `GPUCanvasContext` on an `OffscreenCanvas`, and WebGPU in workers.
+- WebGPU in workers: `navigator.gpu` exists in a window only. A WebGPU context on an `OffscreenCanvas`.
 - `wgslLanguageFeatures` is empty.
 - `GPUAdapterInfo.subgroupMinSize` and `subgroupMaxSize` are fixed numbers, and the feature `subgroups` is not offered.
-- `drawImage()` of a canvas with a WebGPU context into a 2D canvas (the same as for a WebGL canvas). `toBlob`, `toDataURL` and texture uploads from such a canvas work.
+- `swizzle` of a texture view (the feature `texture-component-swizzle` is not offered), and immediate data (`setImmediates()`).
 - `xrCompatible` of `requestAdapter()` is ignored.
+- Features that wgpu 31 does not offer on the adapter are not offered. The page sees this in `adapter.features`.
 
 ## Tests
 

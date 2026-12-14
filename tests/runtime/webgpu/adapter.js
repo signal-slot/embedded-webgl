@@ -56,7 +56,8 @@ test('requestDevice() gives a device with the default limits', async () => {
     assert(device.queue instanceof GPUQueue, 'queue');
     assert(device.queue === device.queue, 'the same queue');
     assert(device.adapterInfo instanceof GPUAdapterInfo, 'adapterInfo');
-    assertEqual(device.features.size, 0, 'no feature was asked for');
+    // No feature was asked for.  A core adapter gives the core features to every device.
+    assertEqual(Array.from(device.features), adapter.features.has('core-features-and-limits') ? ['core-features-and-limits'] : []);
     // The defaults of the standard, or less where the adapter has less.
     assertEqual(device.limits.maxTextureDimension2D, Math.min(8192, adapter.limits.maxTextureDimension2D));
     assertEqual(device.limits.maxBindGroups, Math.min(4, adapter.limits.maxBindGroups));
