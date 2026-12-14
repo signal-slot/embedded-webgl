@@ -3,7 +3,8 @@
 // shows a frame.
 'use strict';
 
-const frame = (draw) => new Promise((resolve) => requestAnimationFrame(() => { draw(); resolve(); }));
+// A draw that throws fails the test; it must not leave the test waiting for ever.
+const frame = (draw) => new Promise((resolve, reject) => requestAnimationFrame(() => { try { draw(); resolve(); } catch (error) { reject(error); } }));
 const shown = async () => {
     await sleep(50);
     const image = __runner.frame();

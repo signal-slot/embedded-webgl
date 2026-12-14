@@ -406,7 +406,8 @@ test('a frame that draws is presented, and can be saved', async () => {
 });
 
 test('a frame that was shown leaves a cleared drawing buffer: colour, depth and stencil', async () => {
-    const frame = (draw) => new Promise((resolve) => requestAnimationFrame(() => { draw(); resolve(); }));
+    // A draw that throws fails the test; it must not leave the test waiting for ever.
+    const frame = (draw) => new Promise((resolve, reject) => requestAnimationFrame(() => { try { draw(); resolve(); } catch (error) { reject(error); } }));
     // A frame that leaves colour, a depth and a stencil value behind.
     await frame(() => {
         gl.clearColor(1, 0, 0, 1);

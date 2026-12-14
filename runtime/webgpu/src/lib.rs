@@ -32,6 +32,10 @@
 // the script takes with the result of that call.  Nothing here calls into
 // JavaScript.
 //
+// OpenGL ES.  A device of wgpu's OpenGL backend draws in a context that
+// the runtime made for the page (egl.rs).  The context is current on the
+// thread of the page inside ewgpu_call() and ewgpu_context_free() only.
+//
 // Rules of the C interface (ewgl_webgpu.h; keep the two in step):
 // - nothing unwinds into C++: a panic ends the call as an internal error;
 // - a text of a result belongs to the context and is valid until its next call.
@@ -39,6 +43,7 @@
 mod adapter;
 mod convert;
 mod desc;
+mod egl;
 mod ops;
 mod pass;
 mod pixels;
@@ -185,8 +190,22 @@ impl Object {
     }
 }
 
+/// Asks the surface of the page what a context can share its textures with
+/// (ewgl_webgpu.h, ewgpu_share_function).  False: with nothing.
+pub type ShareFunction = unsafe extern "C" fn(user: *mut std::ffi::c_void, share: *mut egl::Share) -> bool;
+
+/// The OpenGL ES context of a page, and the adapter of wgpu that draws in it.
+pub(crate) struct Gl {
+    pub context: Arc<egl::GlContext>,
+    /// None when only the context is needed (frames of a Vulkan device go
+    /// through it to the surface), or when wgpu cannot use the context.
+    pub adapter: Option<wgpu::Adapter>,
+    adapter_tried: bool,
+}
+
 /// The WebGPU objects of one page.
 pub struct Context {
+    /// First, so that the objects are dropped before the context they were made in.
     objects: HashMap<Id, Object>,
     last_id: Id,
     /// Filled by the uncaptured-error handlers of the devices, and by this layer.
@@ -195,6 +214,10 @@ pub struct Context {
     events: Arc<Mutex<Vec<String>>>,
     /// The text of the last result.
     text: String,
+    share: Option<(ShareFunction, *mut std::ffi::c_void)>,
+    /// None when no context can be made.
+    gl: Option<Gl>,
+    gl_tried: bool,
 }
 
 /// Finds an object of one kind: `get!(self, Buffer, id)` is a
@@ -216,14 +239,69 @@ macro_rules! get {
 pub(crate) use get;
 
 impl Context {
-    fn new() -> Context {
+    fn new(share: Option<(ShareFunction, *mut std::ffi::c_void)>) -> Context {
         Context {
+            share,
+            gl: None,
+            gl_tried: false,
             objects: HashMap::new(),
             last_id: 0,
             errors: Arc::new(Mutex::new(Vec::new())),
             events: Arc::new(Mutex::new(Vec::new())),
             text: String::new(),
         }
+    }
+
+    /// The OpenGL ES context of the page; the first call makes it.  In the
+    /// share group of the surface when the surface has one, else alone.
+    pub(crate) fn gl(&mut self) -> Option<&mut Gl> {
+        if !self.gl_tried {
+            self.gl_tried = true;
+            let mut share = egl::Share { display: std::ptr::null_mut(), context: std::ptr::null_mut(), config: std::ptr::null_mut() };
+            // SAFETY: the function and its argument came with ewgpu_context_new(), whose caller keeps them valid.
+            let shared = self.share.is_some_and(|(function, user)| unsafe { function(user, &mut share) }) && !share.context.is_null();
+            let mut made = Err(String::new());
+            if shared {
+                made = egl::GlContext::new(Some(share));
+                if let Err(message) = &made {
+                    eprintln!("ewgl: webgpu: no OpenGL ES context that shares with the surface ({message}); frames will be copied");
+                }
+            }
+            if made.is_err() {
+                made = egl::GlContext::new(None);
+            }
+            match made {
+                Ok(context) => self.gl = Some(Gl { context: Arc::new(context), adapter: None, adapter_tried: false }),
+                Err(message) => eprintln!("ewgl: webgpu: no OpenGL ES context: {message}"),
+            }
+        }
+        self.gl.as_mut()
+    }
+
+    /// The OpenGL ES adapter of the page; the first call makes it.
+    pub(crate) fn gl_adapter(&mut self) -> Option<wgpu::Adapter> {
+        let shared = adapter::shared().filter(|shared| shared.gl)?;
+        let gl = self.gl()?;
+        if !gl.adapter_tried {
+            gl.adapter_tried = true;
+            let _current = gl.context.enter();
+            gl.adapter = adapter::gl_adapter(shared, &gl.context);
+        }
+        gl.adapter.clone()
+    }
+
+    /// Makes the OpenGL ES context current, when wgpu may need it: an
+    /// adapter was made in it.  Until the guard is dropped.
+    fn enter_gl(&self) -> Option<egl::Current> {
+        self.gl.as_ref().filter(|gl| gl.adapter.is_some()).map(|gl| gl.context.enter())
+    }
+
+    /// Whether requestAdapter() can find an adapter.
+    fn available(&mut self) -> bool {
+        let Some(shared) = adapter::shared() else {
+            return false;
+        };
+        !shared.adapters.is_empty() || self.gl_adapter().is_some()
     }
 
     /// Stores an object and returns its number, which is never 0.
@@ -259,11 +337,16 @@ pub(crate) fn parse<'a, T: serde::Deserialize<'a>>(text: &'a str) -> Result<T, F
 
 // ---------------------------------------------------------- the C interface
 
-/// Whether WebGPU can be used: an adapter exists.  The first call looks
-/// for the adapters, which loads the graphics drivers.  Any thread.
+/// Whether WebGPU can be used by the page: an adapter exists.  The first
+/// call looks for the adapters, which loads the graphics drivers.
+///
+/// # Safety
+/// `context` is live and used by this thread only.
 #[unsafe(no_mangle)]
-pub extern "C" fn ewgpu_available() -> bool {
-    catch_unwind(|| adapter::shared().is_some()).unwrap_or(false)
+pub unsafe extern "C" fn ewgpu_context_available(context: *mut Context) -> bool {
+    // SAFETY: the caller's promise.
+    let context = unsafe { &mut *context };
+    catch_unwind(AssertUnwindSafe(|| context.available())).unwrap_or(false)
 }
 
 /// The names of the operations and of the commands of a pass, each in the
@@ -280,9 +363,14 @@ pub extern "C" fn ewgpu_names() -> *const c_char {
         .as_ptr()
 }
 
+/// A context for the WebGPU objects of one page.  `share` (null is allowed)
+/// is asked, with `user`, when the page first needs an OpenGL ES context.
+///
+/// # Safety
+/// `share` may be called, on the thread of the context, until the context is freed.
 #[unsafe(no_mangle)]
-pub extern "C" fn ewgpu_context_new() -> *mut Context {
-    Box::into_raw(Box::new(Context::new()))
+pub unsafe extern "C" fn ewgpu_context_new(share: Option<ShareFunction>, user: *mut std::ffi::c_void) -> *mut Context {
+    Box::into_raw(Box::new(Context::new(share.map(|function| (function, user)))))
 }
 
 /// Frees a context with its objects.  Null is allowed.
@@ -293,7 +381,20 @@ pub extern "C" fn ewgpu_context_new() -> *mut Context {
 pub unsafe extern "C" fn ewgpu_context_free(context: *mut Context) {
     if !context.is_null() {
         // SAFETY: the caller's promise.  A panic while wgpu drops an object must not reach C++.
-        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(context) })));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let mut context = unsafe { Box::from_raw(context) };
+            let mut gl = context.gl.take();
+            {
+                // wgpu's OpenGL objects go while their context is current.
+                let _current = gl.as_ref().filter(|gl| gl.adapter.is_some()).map(|gl| gl.context.enter());
+                drop(context);
+                if let Some(gl) = &mut gl {
+                    gl.adapter = None;
+                }
+            }
+            // The context itself goes last, when it is current no longer.
+            drop(gl);
+        }));
     }
 }
 
@@ -319,6 +420,7 @@ pub unsafe extern "C" fn ewgpu_call(
     }
 
     let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let _current = context.enter_gl();
         let text = std::str::from_utf8(text).map_err(|_| Failure::Type("The text is not UTF-8.".into()))?;
         ops::run(context, op, numbers, text, &mut buffers)
     }));

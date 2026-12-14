@@ -11,6 +11,16 @@
 
 namespace ewgl {
 
+// What another OpenGL ES context needs to share the textures of a surface:
+// the EGL display, a context of the share group, and the configuration
+// that context was made with (null: with none, EGL_KHR_no_config_context).
+// They stay valid as long as the surface lives.
+struct EglShare {
+    void *display = nullptr; // EGLDisplay
+    void *context = nullptr; // EGLContext; null: the surface has nothing to share
+    void *config = nullptr;  // EGLConfig
+};
+
 class Surface {
 public:
     virtual ~Surface() = default;
@@ -47,6 +57,12 @@ public:
     // texture of its own and draw every frame into that one.  The context and
     // its state are as they were when this returns.
     virtual unsigned drawingTexture(int /*width*/, int /*height*/, bool /*alpha*/) { return 0; }
+
+    // For a renderer of the runtime that draws in an OpenGL ES context of its
+    // own (WebGPU): what that context shares the surface's textures through.
+    // A texture of drawingTexture() is then a texture of that context too.
+    // A surface that does not use EGL has nothing to give.
+    virtual EglShare eglShare() { return {}; }
 
     // Calls `callback` once, when the display is ready for the next frame.
     virtual void requestFrame(std::function<void()> callback) = 0;

@@ -139,15 +139,32 @@ struct Module {
     ~Module() { ewgpu_context_free(context); }
 
     Value call(CallInfo &info);
+    ewgpu_context *ensureContext();
 };
+
+// The context of the page in the library; the first call makes it.
+ewgpu_context *Module::ensureContext()
+{
+    if (!context) {
+        // An OpenGL ES context of the library shares its textures with the surface, when the surface can.
+        context = ewgpu_context_new([](void *user, ewgpu_share *share) {
+            Surface *surface = static_cast<Module *>(user)->host.platform().surface;
+            if (!surface)
+                return false;
+            const EglShare from = surface->eglShare();
+            *share = {from.display, from.context, from.config};
+            return from.context != nullptr;
+        }, this);
+    }
+    return context;
+}
 
 // call(op, ...): each further argument is a number, a text (one at most:
 // the descriptor), or an ArrayBuffer or a view of one, in any order.
 // Undefined and null are skipped.
 Value Module::call(CallInfo &info)
 {
-    if (!context)
-        context = ewgpu_context_new();
+    ensureContext();
     // Enough for every operation but a long submit().
     double numberStore[8];
     ewgpu_span spanStore[4];
@@ -245,7 +262,9 @@ void installWebGPU(Host &host)
     });
 
     const Value gpu = engine.object();
-    gpu.set("available", engine.function("available", [](CallInfo &info) { return info.engine.boolean(ewgpu_available()); }));
+    gpu.set("available", engine.function("available", [module](CallInfo &info) {
+        return info.engine.boolean(ewgpu_context_available(module->ensureContext()));
+    }));
     gpu.set("names", engine.string(ewgpu_names()));
     gpu.set("call", engine.function("call", [module](CallInfo &info) { return module->call(info); }));
     gpu.set("hooks", engine.function("hooks", [module](CallInfo &info) {

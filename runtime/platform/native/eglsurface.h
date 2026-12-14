@@ -67,6 +67,7 @@ public:
     void *glFunction(const char *name) override;
     void present(unsigned texture, int width, int height) override;
     unsigned drawingTexture(int width, int height, bool alpha) override;
+    EglShare eglShare() override;
     void requestFrame(std::function<void()> callback) override;
 
     // Why createGlContext() failed last.

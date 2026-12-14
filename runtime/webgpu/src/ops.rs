@@ -162,10 +162,12 @@ impl Context {
         if !matches!(options.feature_level.as_deref(), None | Some("core" | "compatibility")) {
             return Ok(Reply::Nothing);
         }
-        let Some(index) = adapter::choose(shared, &options) else {
+        let gl = if adapter::wants_gl(shared, &options) { self.gl_adapter() } else { None };
+        let Some(chosen) = adapter::choose(shared, gl.as_ref(), &options) else {
             return Ok(Reply::Nothing);
         };
-        let chosen = shared.adapters[index].clone();
+        // The adapter of wgpu's OpenGL backend is used with its context current, from here on.
+        let _current = self.enter_gl();
         let json = serde_json::json!({
             "features": adapter::feature_names(chosen.features()),
             "limits": adapter::limits_json(&chosen.limits()),

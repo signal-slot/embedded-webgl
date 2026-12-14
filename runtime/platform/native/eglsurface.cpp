@@ -286,6 +286,21 @@ void EglSurface::destroyGlContext()
     m_drawing = -1;
 }
 
+EglShare EglSurface::eglShare()
+{
+    EglShare share;
+    m_queue->run([&] {
+        const bool had = m_sharer != nullptr;
+        if (!ensureSharer())
+            return;
+        // Made just now, it is current on the GL thread, which has no use for it yet.
+        if (!had)
+            eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        share = {m_display, m_sharer, m_config};
+    });
+    return share;
+}
+
 void EglSurface::activate()
 {
     GlQueue::makeCurrent(m_queue.get());
