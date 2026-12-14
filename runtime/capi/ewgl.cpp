@@ -2,6 +2,7 @@
 
 #include "host.h"
 #include "input.h"
+#include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
@@ -73,11 +74,14 @@ struct ewgl_view {
     // What lives on the view's thread, in the order it is made.
     struct Live {
         Live(ewgl_view &view)
-            : surface(loop, ewgl::EglScene{view.options.egl_display, view.options.egl_context}),
-              host(ewgl::Platform{loop, nullptr, &threads, &surface, nullptr}, view.hostOptions)
+            : http(loop),
+              threads([](ewgl::EventLoop &loop) -> std::unique_ptr<ewgl::HttpClient> { return std::make_unique<ewgl::CurlHttpClient>(loop); }),
+              surface(loop, ewgl::EglScene{view.options.egl_display, view.options.egl_context}),
+              host(ewgl::Platform{loop, &http, &threads, &surface, nullptr}, view.hostOptions)
         {
         }
         ewgl::NativeEventLoop loop;
+        ewgl::CurlHttpClient http; // the window's; each worker has its own
         ewgl::NativeThreadFactory threads;
         ewgl::EglSurface surface;
         ewgl::Host host;

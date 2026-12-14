@@ -115,14 +115,16 @@ target_link_libraries(ewgl-qt PUBLIC ewgl Qt6::Core Qt6::Network)
 # not use and an embedded system may not have.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
+pkg_check_modules(curl REQUIRED IMPORTED_TARGET libcurl)
 add_library(ewgl-native STATIC
+    runtime/platform/native/curlhttpclient.cpp
     runtime/platform/native/eglsurface.cpp
     runtime/platform/native/environment.cpp
     runtime/platform/native/eventloop.cpp
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl)
+target_link_libraries(ewgl-native PUBLIC ewgl PRIVATE PkgConfig::egl PkgConfig::curl)
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
@@ -302,6 +304,11 @@ if(NODE)
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/cache.js)
     add_test(NAME http.modules COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run> --wait --timeout 60000
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/modules.js)
+    # The same with the HTTP client on libcurl.  It stores no responses: no cache test.
+    foreach(name fetch modules)
+        add_test(NAME native.http.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run-native> --wait --timeout 60000
+            ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/${name}.js)
+    endforeach()
 endif()
 set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
 if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")

@@ -6,7 +6,8 @@
 //                        [--gl WIDTHxHEIGHT] [--import-map FILE] (FILE | --import NAME=MODULE)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
-// ones that are missing here are not implemented yet.  __runner has quit,
+// ones that are missing here are not implemented yet (the store of HTTP
+// responses on disk among them).  __runner has quit,
 // env, engine, args, imports, screenshot and input.
 //
 // --gl gives the scripts a surface of that size to draw on with WebGL.
@@ -21,6 +22,7 @@
 #include "host.h"
 #include "platform/allocator.h"
 #include "input.h"
+#include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
@@ -237,7 +239,9 @@ int main(int argc, char **argv)
     }
     options.kind = worker ? ewgl::HostOptions::Kind::Worker : ewgl::HostOptions::Kind::Window;
 
-    ewgl::NativeThreadFactory threads;
+    // The window's requests and, through the factory, those of each worker.
+    ewgl::CurlHttpClient http(loop);
+    ewgl::NativeThreadFactory threads([](ewgl::EventLoop &loop) -> std::unique_ptr<ewgl::HttpClient> { return std::make_unique<ewgl::CurlHttpClient>(loop); });
     // Declared before the host: the host uses the surface until it is destroyed.
     std::unique_ptr<ewgl::EglSurface> surface;
     if (!surfaceSize.empty()) {
@@ -255,7 +259,7 @@ int main(int argc, char **argv)
         options.environment.width = options.environment.screenWidth = width;
         options.environment.height = options.environment.screenHeight = height;
     }
-    ewgl::Host host(ewgl::Platform{loop, nullptr, &threads, surface.get(), nullptr}, options);
+    ewgl::Host host(ewgl::Platform{loop, &http, &threads, surface.get(), nullptr}, options);
     int uncaught = 0;
     host.onUncaught = [&](const ewgl::JsError &error) {
         ++uncaught;
