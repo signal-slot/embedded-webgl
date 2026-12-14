@@ -185,3 +185,62 @@ test('resizing the canvas with a buffer bound keeps the binding', () => {
     gl.deleteTexture(texture);
     noError();
 });
+
+// The last row of an image needs no padding, so an image may end exactly
+// where the buffer ends.  Some drivers refuse that; the runtime then uploads
+// the image in parts.  Rows of 3 bytes with the alignment of 4 are 4 bytes apart.
+test('an image whose last row ends at the end of the buffer', () => {
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
+    gl.bufferData(gl.PIXEL_UNPACK_BUFFER, data, gl.STATIC_DRAW);
+    // The red channel of `rows` rows of 3 pixels of a 2D texture, or of a layer of an array texture.
+    const redOf = (texture, rows, layer) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        if (layer === undefined) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        else gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
+        const p = new Uint8Array(3 * rows * 4);
+        gl.readPixels(0, 0, 3, rows, gl.RGBA, gl.UNSIGNED_BYTE, p);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return Array.from(p).filter((unused, i) => i % 4 === 0);
+    };
+    const zeros = (count) => new Uint8Array(count);
+
+    const flat = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, flat);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 3, 2, 0, gl.RED, gl.UNSIGNED_BYTE, 57);
+    noError('texImage2D');
+    assertEqual(redOf(flat, 2), [57, 58, 59, 61, 62, 63], 'texImage2D: two rows from offset 57');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 3, 1, 0, gl.RED, gl.UNSIGNED_BYTE, 61);
+    noError('texImage2D, one row');
+    assertEqual(redOf(flat, 1), [61, 62, 63], 'texImage2D: one row from offset 61');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 3, 3, 0, gl.RED, gl.UNSIGNED_BYTE, 0);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 1, 3, 2, gl.RED, gl.UNSIGNED_BYTE, 57);
+    noError('texSubImage2D');
+    assertEqual(redOf(flat, 3), [0, 1, 2, 57, 58, 59, 61, 62, 63], 'texSubImage2D: rows 1 and 2 from offset 57');
+    assertEqual(gl.getParameter(gl.UNPACK_ALIGNMENT), 4, 'the alignment is as the page set it');
+    // The next upload still uses the alignment of 4.
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, 2, gl.RED, gl.UNSIGNED_BYTE, 8);
+    assertEqual(redOf(flat, 2), [8, 9, 10, 12, 13, 14], 'an upload after it');
+
+    // Two layers of two rows: 3 padded rows and one that is not, 15 bytes.
+    const layers = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, layers);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 3, 2, 2, 0, gl.RED, gl.UNSIGNED_BYTE, 49);
+    noError('texImage3D');
+    assertEqual([redOf(layers, 2, 0), redOf(layers, 2, 1)], [[49, 50, 51, 53, 54, 55], [57, 58, 59, 61, 62, 63]], 'texImage3D from offset 49');
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 3, 2, 3, 0, gl.RED, gl.UNSIGNED_BYTE, zeros(18));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 3, 2, 2, gl.RED, gl.UNSIGNED_BYTE, 49);
+    noError('texSubImage3D');
+    assertEqual([redOf(layers, 2, 0), redOf(layers, 2, 1), redOf(layers, 2, 2)],
+        [[0, 0, 0, 0, 0, 0], [49, 50, 51, 53, 54, 55], [57, 58, 59, 61, 62, 63]], 'texSubImage3D: layers 1 and 2 from offset 49');
+    assert(gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING) === buffer, 'the buffer is still bound');
+
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+    gl.deleteBuffer(buffer);
+    gl.deleteTexture(flat);
+    gl.deleteTexture(layers);
+});
