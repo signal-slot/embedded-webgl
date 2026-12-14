@@ -136,7 +136,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | スケジュール | `requestIdleCallback` |
 | Worker | `SharedWorker`、Worker の中の `Worker`、`importScripts` |
 | DOM | `XMLSerializer`、`CSS`、`customElements`、`ShadowRoot`、`visualViewport` |
-| メディア | `Audio`、`VideoFrame`、`Notification` |
+| メディア | `Audio`（`<audio>` 要素。Web Audio はある）、`VideoFrame`、`Notification` |
 | 描画 | `WebGLRenderingContext`（WebGL 1）、WebGPU |
 | その他 | `alert`、`open`、`navigator.geolocation`、`navigator.clipboard` |
 
@@ -389,8 +389,10 @@ Qt Quick の `MapboxGLMap` は地図のための部品で、ページを読み�
 **実際のページ**として、three.js の WebGPU レンダラを使う 1 つの公開ページ（`index.html` に、インラインの通常のスクリプト、`<style>`、`<script type="module" crossorigin src>`、`modulepreload` がある）を、手を加えずに `--page` で読み込んだ（2026-12-14、開発機、`ewgl-run-native --gl 1280x720`）。
 ページは、読み込みの終わりに自分で `body` に付けるクラスを付けるところまで進んだ（`load` イベントから約 38 秒後。`ewgl-run --gl 1280x720` でも同じで、約 41 秒後）。
 そこまでにログに出たエラーは、WebGPU の検証エラーだけだった（OpenGL の上の WebGPU の制限。[webgpu.md](webgpu.md)）。文書の読み込みとスクリプトの実行からのエラーはなかった。
-このページはクリックのあとに Web Audio を使う。Web Audio はまだないので、クリックのあとは `AudioContext is not defined` で止まる。
-音の出ない代用品を `--page` の前のファイルとして与える実験では、クリックでキャンバスがポインターをロックし、移動量が届き、Escape でロックが解けた。
+このページはクリックのあとに Web Audio を使う。Web Audio がなかったときは、クリックのあとに `AudioContext is not defined` で止まった。
+Web Audio（[webaudio.md](webaudio.md)）を入れたあと、同じページを `--page` と `--audio null --audio-capture 30` で読み込み、クリックして W キーを 12 秒押した（2026-12-14、開発機、`ewgl-run-native --gl 1280x720`、WebGPU は Vulkan）。
+クリックのあとにエラーは出なかった。ページは `AudioContext` を 1 つ作り、その出力先に届いた信号は無音ではなかった（最大値は約 0.34）。
+実際に音を鳴らしての確認はしていない。
 
 ### 4.6 Pointer Lock
 

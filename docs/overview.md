@@ -52,6 +52,7 @@ graph TD
 | Web API 層 | `runtime/webapi/js` | DOM、イベント、fetch、Worker、Canvas 2D、モジュールなどを JavaScript で実装する。番号順に読み込まれ、ビルド時にバイナリへ埋め込まれる |
 | WebGL 2 | `runtime/webgl` | OpenGL ES 3 へ直接渡す。描画命令は専用のスレッドへ送れる（`docs/glthread.md`） |
 | WebGPU | `runtime/webgpu` | Rust の `wgpu` の上に実装する。Vulkan または OpenGL で描く（`docs/webgpu.md`） |
+| Web Audio | `runtime/webaudio` | 音のグラフと信号処理を Rust で実装する。音は ALSA または Qt Multimedia へ出す（`docs/webaudio.md`） |
 | プラットフォームのインターフェース | `runtime/platform` | イベントループ、HTTP、スレッド、描画先、2D グラフィックス。ランタイムの核はこれだけを通して外と話す |
 | アダプタ | `runtime/platform/qt`、`runtime/platform/native` | 上のインターフェースの実装。Qt 版と、Qt を使わない版（EGL、libcurl、Rust の tiny-skia）がある |
 | C API | `runtime/capi` | `libembedded-webgl.so`。Qt なしのアダプタの上に作ってあり、Slint と Flutter はこれを使う |
@@ -112,6 +113,7 @@ HTML の文書から始めると、スクリプトは HTML の仕様の順で実
 | --- | --- |
 | `docs/compatibility.md` | ブラウザとの違い、対応している Web API の一覧 |
 | `docs/webgpu.md`（英語） | WebGPU の作り、未対応のもの、OpenGL で動かすときの制約 |
+| `docs/webaudio.md`（英語） | Web Audio の作り、スレッド、音の出力先、未対応のもの、計算の精度 |
 | `docs/glthread.md` | WebGL の描画命令を別のスレッドへ送る仕組み |
 | `docs/performance.md` | 計測の方法と結果 |
 | `docs/rpi4.md` | Raspberry Pi 4 での構築と計測 |
