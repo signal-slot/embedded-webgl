@@ -58,9 +58,9 @@ const solid = (color, count) => Array.from({length: count * 4}, (unused, i) => c
 
 test('createImageBitmap: PNG, WebP and JPEG files become textures with the pixels of the file', async () => {
     for (const name of ['png', 'webp']) {
-        const bitmap = await createImageBitmap(blobOf(name));
+        // Both files are lossless, and "none" keeps the pixels as they are: exact.
+        const bitmap = await createImageBitmap(blobOf(name), {premultiplyAlpha: 'none'});
         assertEqual([bitmap.width, bitmap.height], [4, 2], name);
-        // Both files are lossless and the upload does not premultiply: exact.
         assertEqual(textureOf(bitmap, 4, 2), PIXELS, name);
     }
     const jpeg = await createImageBitmap(blobOf('jpeg'));
@@ -70,19 +70,37 @@ test('createImageBitmap: PNG, WebP and JPEG files become textures with the pixel
 
 test('createImageBitmap options reach the texture: flipY and premultiplyAlpha', async () => {
     const rows = (pixels) => [pixels.slice(0, 16), pixels.slice(16)];
-    const flipped = await createImageBitmap(blobOf('png'), {imageOrientation: 'flipY'});
+    const flipped = await createImageBitmap(blobOf('png'), {imageOrientation: 'flipY', premultiplyAlpha: 'none'});
     assertEqual(textureOf(flipped, 4, 2), [...rows(PIXELS)[1], ...rows(PIXELS)[0]], 'flipY');
-    // UNPACK_FLIP_Y_WEBGL does the same on upload.
+    // Without premultiplyAlpha a bitmap is premultiplied, as in a browser.
+    // Only one pixel of the image is translucent: (255, 0, 0, 128) becomes 255 * 128 / 255.
+    const PREMULTIPLIED = [...PIXELS.slice(0, 16), 128, 0, 0, 128, ...PIXELS.slice(20)];
     const bitmap = await createImageBitmap(blobOf('png'));
+    assertEqual(textureOf(bitmap, 4, 2), PREMULTIPLIED, 'the default premultiplies');
+    assertEqual(textureOf(await createImageBitmap(blobOf('png'), {premultiplyAlpha: 'premultiply'}), 4, 2), PREMULTIPLIED, 'premultiply');
+    const straight = await createImageBitmap(blobOf('png'), {premultiplyAlpha: 'none'});
+    assertEqual(textureOf(straight, 4, 2), PIXELS, 'none');
+    // A bitmap made from a bitmap keeps what the first one has, unless told otherwise.
+    assertEqual(textureOf(await createImageBitmap(straight), 4, 2), PIXELS, 'a copy of a "none" bitmap');
+    assertEqual(textureOf(await createImageBitmap(straight, {premultiplyAlpha: 'premultiply'}), 4, 2), PREMULTIPLIED, 'a premultiplied copy');
+    assertEqual(textureOf(await createImageBitmap(bitmap, 0, 0, 4, 2), 4, 2), PREMULTIPLIED, 'a copy of a default bitmap');
+
+    // WebGL ignores UNPACK_FLIP_Y_WEBGL and UNPACK_PREMULTIPLY_ALPHA_WEBGL for an ImageBitmap ...
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    const upload = textureOf(bitmap, 4, 2);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    assertEqual(upload, [...rows(PIXELS)[1], ...rows(PIXELS)[0]], 'UNPACK_FLIP_Y_WEBGL');
-    // The pixel (255, 0, 0, 128) premultiplied: 255 * 128 / 255.
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    const premultiplied = textureOf(bitmap, 4, 2);
+    const ignored = [textureOf(straight, 4, 2), textureOf(bitmap, 4, 2)];
+    // ... but not for an <img>, though the runtime keeps its pixels in a bitmap too.
+    const image = await loaded(URL.createObjectURL(blobOf('png')));
+    const honoured = textureOf(image, 4, 2);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    assertEqual(premultiplied.slice(16, 20), [128, 0, 0, 128], 'UNPACK_PREMULTIPLY_ALPHA_WEBGL');
+    assertEqual(ignored, [PIXELS, PREMULTIPLIED], 'the unpack parameters do not apply to an ImageBitmap');
+    assertEqual(honoured, [...rows(PREMULTIPLIED)[1], ...rows(PREMULTIPLIED)[0]], 'they apply to an <img>');
+    assertEqual(textureOf(image, 4, 2), PIXELS, 'an <img> without them');
+
+    let error;
+    try { await createImageBitmap(blobOf('png'), {premultiplyAlpha: 'yes'}); } catch (e) { error = e; }
+    assert(error instanceof TypeError, `an unknown premultiplyAlpha: ${error}`);
 });
 
 test('an <img> loads PNG, WebP and JPEG from a data URL and from an object URL, and becomes a texture', async () => {
@@ -114,7 +132,8 @@ const paint = (target) => {
     return Array.from(ctx.getImageData(0, 0, 16, 8).data);
 };
 const decoded = async (blob) => {
-    const bitmap = await createImageBitmap(blob);
+    // "none": the test compares with pixels that are not premultiplied.
+    const bitmap = await createImageBitmap(blob, {premultiplyAlpha: 'none'});
     assertEqual([bitmap.width, bitmap.height], [16, 8], `size of the decoded ${blob.type}`);
     return textureOf(bitmap, 16, 8);
 };

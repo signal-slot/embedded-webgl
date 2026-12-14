@@ -69,6 +69,34 @@ void main() {
     await tester.tap(find.byKey(const Key('blue')));
     await until(() => app.last['color'] == '#3388ff', 'the message changes the colour');
 
+    // Pointer lock: the page asks for it when it is pressed.  The view hides the
+    // cursor, the page gets the motion at the place where the lock began, and
+    // Escape gives the pointer back.
+    final List<Map<String, Object?>> lock = <Map<String, Object?>>[];
+    app.controller!.messages.listen((Object? value) {
+      if (value is Map && value.containsKey('lockTest')) lock.add(value.cast<String, Object?>());
+    });
+    await app.controller!.runScript('''
+      document.addEventListener('pointerlockchange', () => embedder.postMessage({lockTest: document.pointerLockElement ? 'locked' : 'unlocked'}));
+      addEventListener('pointerdown', (event) => event.target.requestPointerLock(), {once: true});
+      addEventListener('mousemove', (event) => {
+        if (document.pointerLockElement) embedder.postMessage({lockTest: 'moved', by: [event.movementX, event.movementY], at: [event.clientX, event.clientY]});
+      });
+    ''', name: 'lock-test.js');
+    final Offset origin = tester.getTopLeft(find.byKey(const Key('page')));
+    final TestGesture press = await tester.startGesture(center, kind: PointerDeviceKind.mouse);
+    await until(() => lock.any((m) => m['lockTest'] == 'locked'), 'the page locks the pointer');
+    await until(() => app.controller!.pointerLocked.value, 'the controller says that the pointer is locked');
+    await press.moveBy(const Offset(30, -10));
+    await until(() => lock.any((m) => m['lockTest'] == 'moved'), 'the motion reaches the page');
+    final Map<String, Object?> motion = lock.firstWhere((m) => m['lockTest'] == 'moved');
+    expect(motion['by'], <num>[30, -10]);
+    expect(motion['at'], <num>[center.dx - origin.dx, center.dy - origin.dy]);
+    await press.up();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await until(() => lock.any((m) => m['lockTest'] == 'unlocked'), 'Escape ends the lock');
+    await until(() => !app.controller!.pointerLocked.value, 'the controller says that the pointer is free');
+
     expect(app.pageErrors, isEmpty);
 
     final String? marker = Platform.environment['EWGL_TEST_MARKER'];

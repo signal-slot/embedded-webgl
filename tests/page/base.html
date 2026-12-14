@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<title>base href</title>
+<script>window.seen = {before: document.baseURI === location.href, log: []};</script>
+<base href="files/lib/">
+<!-- Only the first <base href> counts. -->
+<base href="files/">
+<script>seen.inline = import('./shapes.js').then((module) => module.name);</script>
+<script>window.log = seen.log;</script>
+<script src="../log.js?classic"></script>
+<script type="module">
+    import {name} from './shapes.js';
+    seen.module = {name, meta: import.meta.url};
+</script>
+</head>
+<body>
+<a id="link" href="user.js">a link</a>
+<img id="image" src="../dot.png">
+<script>
+    seen.fetched = location.protocol === 'file:' ? null : fetch('user.js').then((response) => response.text());
+    seen.image = new Promise((resolve) => {
+        const image = document.getElementById('image');
+        image.onload = () => resolve(`${image.naturalWidth}x${image.naturalHeight}`);
+        image.onerror = () => resolve('error');
+    });
+</script>
+</body>
+</html>

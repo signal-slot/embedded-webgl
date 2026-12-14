@@ -26,6 +26,14 @@ struct Mouse {
     unsigned buttons = 0; // held after the event: 1 left, 2 right, 4 middle, as in MouseEvent.buttons
     unsigned modifiers = 0;
     int clickCount = 1;   // of Down and Up: 2 for the second press of a double click
+    // While the pointer is locked (Host::onPointerLock) the embedder hides it
+    // and sends how far the mouse moved instead of where the pointer is:
+    // `relative` is true, x and y are not used.  Motion like this is dropped
+    // when the pointer is not locked.  An embedder that cannot get motion
+    // without a position goes on sending positions: movementX and movementY
+    // of the events are then the way from the last position.
+    bool relative = false;
+    double movementX = 0, movementY = 0;
 };
 
 struct Wheel {
@@ -72,6 +80,12 @@ void resize(Host &host, double width, double height, double devicePixelRatio);
 void setFocus(Host &host, bool focused);
 // The surface became visible or hidden (document.visibilityState).
 void setVisible(Host &host, bool visible);
+// The embedder no longer keeps the pointer for the page, for a reason of its
+// own: its user pressed the key that frees the pointer, or the system took
+// it.  The page gets `pointerlockchange`, and Host::onPointerLock(false) is
+// called.  Nothing happens when the pointer is not locked.  Losing the focus
+// (setFocus) and the Escape key (key) end the lock by themselves.
+void pointerLockLost(Host &host);
 
 } // namespace input
 

@@ -118,6 +118,7 @@ add_library(ewgl STATIC
     runtime/webapi/globalscope.cpp
     runtime/webapi/input.cpp
     runtime/webapi/overlay.cpp
+    runtime/webapi/page.cpp
     runtime/webapi/performance.cpp
     runtime/webapi/scripts.cpp
     runtime/webapi/textdecoder.cpp
@@ -343,7 +344,7 @@ foreach(test ${worker_tests})
     add_test(NAME worker.${name} COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
     add_test(NAME native.worker.${name} COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
 endforeach()
-add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat)
+add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat ${CMAKE_CURRENT_LIST_DIR}/tests/page/order.html)
 set_tests_properties(capi.view PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME capi.webgpu COMMAND ewgl-capi-webgpu-test ${v8_icu}/icudtl.dat)
 set_tests_properties(capi.webgpu PROPERTIES SKIP_RETURN_CODE 77)
@@ -354,7 +355,7 @@ if(TARGET ewgl-capi-scene-test)
     set_tests_properties(capi.scene capi.scene-webgpu PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(TARGET ewgl-capi-test-shared)
-    add_test(NAME capi.view-shared COMMAND ewgl-capi-test-shared ${v8_icu}/icudtl.dat)
+    add_test(NAME capi.view-shared COMMAND ewgl-capi-test-shared ${v8_icu}/icudtl.dat ${CMAKE_CURRENT_LIST_DIR}/tests/page/order.html)
     add_test(NAME capi.webgpu-shared COMMAND ewgl-capi-webgpu-test-shared ${v8_icu}/icudtl.dat)
     set_tests_properties(capi.view-shared capi.webgpu-shared PROPERTIES SKIP_RETURN_CODE 77)
 endif()
@@ -422,6 +423,29 @@ foreach(test ${webgpu_canvas_tests})
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgpu-${name}.png ${files})
     set_tests_properties(webgpu.canvas.${name} native.webgpu.canvas.${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
+# Pages loaded from their HTML document (--page): tests/page/<name>.html is
+# loaded, and then tests/page/<name>.js checks what the page did.  Each page is
+# loaded from its file here, and from a web server below.
+file(GLOB page_tests CONFIGURE_DEPENDS tests/page/*.html)
+set(page_names)
+foreach(page ${page_tests})
+    get_filename_component(name ${page} NAME_WE)
+    list(APPEND page_names ${name})
+    set(check ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/page/${name}.js)
+    add_test(NAME page.${name} COMMAND ewgl-run --wait --page ${page} ${check})
+    add_test(NAME native.page.${name} COMMAND ewgl-run-native --wait --page ${page} ${check})
+endforeach()
+# tests/page/missing.html has scripts that do not arrive: the runner tells of
+# each and ends with 1, after the checks of the page have passed.
+set(page_missing_expected "Failed to load the script.*4/4 passed")
+set_tests_properties(page.missing native.page.missing PROPERTIES PASS_REGULAR_EXPRESSION "${page_missing_expected}")
+# A document that cannot be read: the runner says so and ends with 1.
+add_test(NAME page.no-document COMMAND ewgl-run --wait --page ${CMAKE_CURRENT_LIST_DIR}/tests/page/no-such-page.html ${CMAKE_CURRENT_LIST_DIR}/tests/page/never.js)
+add_test(NAME native.page.no-document COMMAND ewgl-run-native --wait --page ${CMAKE_CURRENT_LIST_DIR}/tests/page/no-such-page.html
+    ${CMAKE_CURRENT_LIST_DIR}/tests/page/never.js)
+set_tests_properties(page.no-document native.page.no-document PROPERTIES
+    PASS_REGULAR_EXPRESSION "Failed to load the page file://[^\n]*no-such-page.html" FAIL_REGULAR_EXPRESSION "ran after a page that did not load")
+
 # Tests that need an HTTP server: tests/runtime/http/run.mjs starts one and then ewgl-run.
 find_program(NODE node)
 if(NODE)
@@ -436,6 +460,30 @@ if(NODE)
         add_test(NAME native.http.${name} COMMAND ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs $<TARGET_FILE:ewgl-run-native> --wait --timeout 60000
             ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/${name}.js)
     endforeach()
+    # The pages of tests/page from a web server ("{base}" is its address), and
+    # tests/page/http/<name>.js for what only a server can do: the test names its page in its first line.
+    set(run_page ${NODE} ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/http/run.mjs)
+    set(harness ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js)
+    foreach(name ${page_names})
+        set(arguments --wait --timeout 60000 --page {base}/pages/${name}.html ${harness} ${CMAKE_CURRENT_LIST_DIR}/tests/page/${name}.js)
+        add_test(NAME http.page.${name} COMMAND ${run_page} $<TARGET_FILE:ewgl-run> ${arguments})
+        add_test(NAME native.http.page.${name} COMMAND ${run_page} $<TARGET_FILE:ewgl-run-native> ${arguments})
+    endforeach()
+    set_tests_properties(http.page.missing native.http.page.missing PROPERTIES PASS_REGULAR_EXPRESSION "${page_missing_expected}")
+    file(GLOB page_http_tests CONFIGURE_DEPENDS tests/page/http/*.js)
+    foreach(test ${page_http_tests})
+        get_filename_component(name ${test} NAME_WE)
+        file(STRINGS ${test} first_line LIMIT_COUNT 1)
+        if(NOT first_line MATCHES "^// page: (.+)$")
+            message(FATAL_ERROR "${test} must begin with \"// page: ADDRESS\"")
+        endif()
+        set(arguments --wait --timeout 60000 --page {base}${CMAKE_MATCH_1} ${harness} ${test})
+        add_test(NAME http.page.${name} COMMAND ${run_page} $<TARGET_FILE:ewgl-run> ${arguments})
+        add_test(NAME native.http.page.${name} COMMAND ${run_page} $<TARGET_FILE:ewgl-run-native> ${arguments})
+    endforeach()
+    # The server answers 404 for the document: nothing is loaded.
+    set_tests_properties(http.page.status native.http.page.status PROPERTIES
+        PASS_REGULAR_EXPRESSION "Failed to load the page http://[^\n]*: HTTP status 404" FAIL_REGULAR_EXPRESSION "ran after a page that did not load")
 endif()
 set(MAPBOX_GL_JS "${CMAKE_CURRENT_LIST_DIR}/third_party/mapbox-gl-js/npm/dist")
 if(EXISTS "${MAPBOX_GL_JS}/mapbox-gl.js")

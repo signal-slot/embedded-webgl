@@ -53,7 +53,9 @@ class ExampleAppState extends State<ExampleApp> {
     created.importModule('./scene.mjs');
     created.messages.listen((Object? value) {
       final Map<String, Object?> message = (value as Map<Object?, Object?>).cast<String, Object?>();
-      final List<Object?> camera = message['camera']! as List<Object?>;
+      // The state of the scene (examples/three/scene.mjs); a page may send other messages too.
+      final Object? camera = message['camera'];
+      if (camera is! List<Object?>) return;
       setState(() {
         last = message;
         status = '${message['frames']} frames, camera ${camera.join(' ')}';

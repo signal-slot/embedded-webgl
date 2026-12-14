@@ -472,12 +472,18 @@
         try { found = sourceOf(source); } catch { return null; }
         if (!found) return null;
         const buffer = found.canvas ? n.canvasPixels(found.handle) : n.bitmapPixels(found.handle);
-        return buffer ? {width: found.width, height: found.height, data: new Uint8Array(buffer), premultiplied: found.canvas} : null;
+        if (!buffer) return null;
+        const pixels = {width: found.width, height: found.height, data: new Uint8Array(buffer), premultiplied: found.canvas};
+        // An ImageBitmap says by itself how a texture gets it (createImageBitmap's
+        // premultiplyAlpha); an <img> does not, though it holds a bitmap.
+        if (source instanceof ImageBitmap) pixels.bitmapPremultiply = !n.bitmapInfo(source).straightAlpha;
+        return pixels;
     });
 
     // createImageBitmap(image, options) and (image, sx, sy, sw, sh, options).
-    // Of the options, only imageOrientation is honoured.  A bitmap is kept
-    // without premultiplying; a texture upload premultiplies as the context asks.
+    // Of the options, imageOrientation and premultiplyAlpha are honoured.  A
+    // bitmap is always kept without premultiplying; it remembers whether a
+    // texture gets it premultiplied ("default", "premultiply") or as it is ("none").
     const createImageBitmap = function (image, ...rest) {
         return new Promise((resolve, reject) => {
             let crop = [], options = rest[0];
@@ -490,9 +496,16 @@
                 crop = [sx, sy, sw, sh];
             }
             const flipY = options?.imageOrientation === 'flipY';
+            const alpha = options?.premultiplyAlpha === undefined ? 'default' : String(options.premultiplyAlpha);
+            if (!['none', 'premultiply', 'default'].includes(alpha)) {
+                throw new TypeError(`Failed to execute 'createImageBitmap': The provided value '${alpha}' is not a valid enum value of type PremultiplyAlpha.`);
+            }
+            // "default" keeps what a source ImageBitmap has, and premultiplies anything else.
+            const straight = alpha === 'none' || (alpha === 'default' && image instanceof ImageBitmap && !!n.bitmapInfo(image)?.straightAlpha);
             const finish = (handle) => {
-                if (handle) resolve(internal.newImageBitmap(handle));
-                else reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'));
+                if (!handle) return reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'));
+                n.bitmapSetStraightAlpha(handle, straight);
+                resolve(internal.newImageBitmap(handle));
             };
             if (image instanceof Blob) {
                 n.decode(internal.blobBytes(image), (error, bitmap) => {

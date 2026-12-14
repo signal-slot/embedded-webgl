@@ -2,13 +2,17 @@
 
 #include "host.h"
 
+#include <QCursor>
 #include <QDesktopServices>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTouchEvent>
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+
+#include <cmath>
 
 namespace ewgl {
 
@@ -125,6 +129,23 @@ QtInput::QtInput(Host &host, QObject *source, QtMapOverlay *overlay) : m_host(ho
     openUrl = [](const QUrl &url) { QDesktopServices::openUrl(url); };
     m_size = QSizeF(host.options().environment.width, host.options().environment.height);
     source->installEventFilter(this);
+    host.onPointerLock = [this](bool locked) { setPointerLocked(locked); };
+}
+
+void QtInput::setPointerLocked(bool locked)
+{
+    m_locked = locked;
+    m_warping = false;
+    if (auto *window = qobject_cast<QWindow *>(m_source)) {
+        window->setCursor(locked ? Qt::BlankCursor : Qt::ArrowCursor);
+        // Wayland gives a program no way to move the pointer, and a window
+        // that is not shown has none.
+        const QString platform = QGuiApplication::platformName();
+        m_canWarp = locked && window->isExposed()
+            && (platform == QLatin1String("xcb") || platform == QLatin1String("windows") || platform == QLatin1String("cocoa"));
+    }
+    if (pointerLockChanged)
+        pointerLockChanged(locked);
 }
 
 QSizeF QtInput::size() const
@@ -147,8 +168,9 @@ bool QtInput::eventFilter(QObject *watched, QEvent *event)
         const bool press = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick;
         const bool release = event->type() == QEvent::MouseButtonRelease;
         // The overlay lies on top of the map: what is pressed there stays there.
-        const QtMapOverlay::Hit hit = m_overlay ? m_overlay->hitTest(mouse->position(), size()) : QtMapOverlay::Hit();
-        if (window && !press && !release && mouse->buttons() == Qt::NoButton)
+        // A locked pointer is over the page's element only.
+        const QtMapOverlay::Hit hit = m_overlay && !m_locked ? m_overlay->hitTest(mouse->position(), size()) : QtMapOverlay::Hit();
+        if (window && !m_locked && !press && !release && mouse->buttons() == Qt::NoButton)
             window->setCursor(hit.kind == QtMapOverlay::Hit::Kind::None ? Qt::ArrowCursor : Qt::PointingHandCursor);
         if (press && mouse->button() == Qt::LeftButton && hit.kind != QtMapOverlay::Hit::Kind::None) {
             m_pressedOn = hit;
@@ -173,6 +195,32 @@ bool QtInput::eventFilter(QObject *watched, QEvent *event)
         if (press)
             m_clickCount = event->type() == QEvent::MouseButtonDblClick ? 2 : 1;
         out.clickCount = m_clickCount;
+        const QPointF at = mouse->position();
+        if (m_locked) {
+            // The page gets how far the mouse moved since its last event.
+            const QPointF middle(std::floor(size().width() / 2), std::floor(size().height() / 2));
+            out.relative = true;
+            if (m_warping && (at - middle).manhattanLength() < 2) {
+                // The event of the move this object made itself: no motion of the mouse.
+                m_warping = false;
+                if (!press && !release) {
+                    m_lockPosition = at;
+                    return true;
+                }
+            } else if (m_haveLockPosition && !press && !release) {
+                out.movementX = at.x() - m_lockPosition.x();
+                out.movementY = at.y() - m_lockPosition.y();
+            }
+            // Back to the middle when the pointer is a quarter of the window
+            // away from it: long before an edge, and not for every event.
+            if (m_canWarp && window && !m_warping
+                && (std::abs(at.x() - middle.x()) > size().width() / 4 || std::abs(at.y() - middle.y()) > size().height() / 4)) {
+                m_warping = true;
+                QCursor::setPos(window->mapToGlobal(middle.toPoint()));
+            }
+        }
+        m_lockPosition = at;
+        m_haveLockPosition = true;
         input::mouse(m_host, out);
         return true;
     }

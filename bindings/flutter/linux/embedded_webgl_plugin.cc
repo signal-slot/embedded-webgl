@@ -125,6 +125,11 @@ void on_error(void* user, const char* message, const char* stack) {
   notify(static_cast<Page*>(user)->id, "error", {{"message", message}, {"stack", stack}});
 }
 
+void on_pointer_lock(void* user, int locked) {
+  // Dart hides the cursor of the view (lib/embedded_webgl.dart).
+  notify(static_cast<Page*>(user)->id, "pointerLock", {{"locked", locked ? "true" : "false"}});
+}
+
 // On the raster thread, with Flutter's context current and the mutex held.
 void make_view(Page* page) {
   ewgl_view_options options;
@@ -142,6 +147,7 @@ void make_view(Page* page) {
   options.on_update = on_update;
   options.on_message = on_message;
   options.on_error = on_error;
+  options.on_pointer_lock = on_pointer_lock;
   char* error = nullptr;
   page->view = ewgl_view_create(&options, &error);
   if (!page->view) {
@@ -326,6 +332,10 @@ static void embedded_webgl_plugin_handle_method_call(EmbeddedWebglPlugin* self, 
     with_view(page, [address = text(a, "address"), global = text(a, "global"), named = has_text(a, "global")](ewgl_view* view) {
       ewgl_view_import_module(view, address.c_str(), named ? global.c_str() : nullptr);
     });
+  } else if (strcmp(method, "loadPage") == 0) {
+    with_view(page, [address = text(a, "address")](ewgl_view* view) { ewgl_view_load_page(view, address.c_str()); });
+  } else if (strcmp(method, "pointerLockLost") == 0) {
+    with_view(page, [](ewgl_view* view) { ewgl_view_pointer_lock_lost(view); });
   } else if (strcmp(method, "postMessage") == 0) {
     with_view(page, [json = text(a, "json")](ewgl_view* view) { ewgl_view_post_message(view, json.c_str()); });
   } else if (strcmp(method, "mouse") == 0) {

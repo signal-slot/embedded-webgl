@@ -119,6 +119,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     view.on_message({
         let weak = app.as_weak();
         let self_test = self_test.clone();
+        // The handler must be Send, which the view is not; it runs on this thread, where the view lives.
+        thread_local!(static PAGE: RefCell<Option<embedded_webgl::slint::WebGlView>> = const { RefCell::new(None) });
+        PAGE.set(Some(view.clone()));
         move |json| {
             let Some(app) = weak.upgrade() else { return };
             let position = camera(&json).unwrap_or_default();
@@ -164,9 +167,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let blue = json.contains("\"color\":\"#3388ff\"");
                         if moved > 0.5 && keys >= 1.0 && blue {
                             eprintln!("self test: the drag moved the camera by {moved:.2}, {keys} key, the colour is blue");
-                            *step = 100;
+                            // Next, pointer lock: the page asks for it when it is pressed, and tells what it gets.
+                            let page = PAGE.with_borrow(|page| page.clone()).expect("the handler runs on the thread of the view");
+                            page.run_script(
+                                "document.addEventListener('pointerlockchange', () => embedder.postMessage({lockTest: document.pointerLockElement ? 'locked' : 'unlocked'}));
+                                 addEventListener('pointerdown', (event) => event.target.requestPointerLock(), {once: true});
+                                 addEventListener('mousemove', (event) => {
+                                     if (document.pointerLockElement) embedder.postMessage({lockTest: 'moved', by: [event.movementX, event.movementY], at: [event.clientX, event.clientY]});
+                                 });",
+                                "lock-test.js",
+                            );
+                            window.dispatch_event(WindowEvent::PointerMoved { position: at(400.0, 300.0) });
+                            window.dispatch_event(WindowEvent::PointerPressed { position: at(400.0, 300.0), button: PointerEventButton::Left });
+                            window.dispatch_event(WindowEvent::PointerReleased { position: at(400.0, 300.0), button: PointerEventButton::Left });
+                            *step = 40;
                         } else if *step == 30 {
                             finish(Err(format!("after the input: camera moved {moved:.2}, keys {keys}, blue {blue}: {json}")));
+                        } else {
+                            *step += 1;
+                        }
+                    }
+                    40..=99 => {
+                        // The frames of the scene go on; the answers of the lock test are among them.
+                        let hidden = app.global::<WebGL>().get_pointer_locked();
+                        if json.contains(r#""lockTest":"locked""#) {
+                            if !hidden {
+                                finish(Err("the page has the pointer, but the view still shows the cursor".into()));
+                            }
+                            // Slint reports positions; the page gets the way between them, where the lock began.
+                            window.dispatch_event(WindowEvent::PointerMoved { position: at(430.0, 290.0) });
+                        } else if json.contains(r#""lockTest":"moved""#) {
+                            if !json.contains(r#""by":[30,-10],"at":[400,300]"#) {
+                                finish(Err(format!("a move by (30, -10) with the pointer locked at (400, 300) arrived as {json}")));
+                            }
+                            // Escape gives the pointer back.
+                            let escape: slint::SharedString = slint::platform::Key::Escape.into();
+                            window.dispatch_event(WindowEvent::KeyPressed { text: escape.clone() });
+                            window.dispatch_event(WindowEvent::KeyReleased { text: escape });
+                        } else if json.contains(r#""lockTest":"unlocked""#) {
+                            if hidden {
+                                finish(Err("the lock ended, but the view still hides the cursor".into()));
+                            }
+                            eprintln!("self test: the page locked the pointer, got the motion, and Escape ended the lock");
+                            *step = 100;
+                        } else if *step == 99 {
+                            finish(Err("the pointer lock test got no answer from the page".into()));
                         } else {
                             *step += 1;
                         }

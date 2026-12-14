@@ -152,6 +152,10 @@ ewgfx_bitmap *ewgfx_bitmap_crop(const ewgfx_bitmap *bitmap, bool flip_y, const i
 void ewgfx_bitmap_free(ewgfx_bitmap *bitmap);
 int32_t ewgfx_bitmap_width(const ewgfx_bitmap *bitmap);
 int32_t ewgfx_bitmap_height(const ewgfx_bitmap *bitmap);
+/* Whether createImageBitmap's premultiplyAlpha was "none" (false at first).
+   Set it once, right after the bitmap is made; any thread may read it. */
+bool ewgfx_bitmap_straight_alpha(const ewgfx_bitmap *bitmap);
+void ewgfx_bitmap_set_straight_alpha(const ewgfx_bitmap *bitmap, bool straight);
 /* The pixels, not premultiplied; valid while the bitmap lives.  Read only. */
 const uint8_t *ewgfx_bitmap_pixels(const ewgfx_bitmap *bitmap, size_t *size);
 

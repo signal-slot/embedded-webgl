@@ -466,7 +466,7 @@ void NativeGraphics::install(Host &host)
         });
         return Value();
     });
-    // bitmapInfo(bitmap) -> {width, height}, or null for anything else and for a closed bitmap
+    // bitmapInfo(bitmap) -> {width, height, straightAlpha}, or null for anything else and for a closed bitmap
     def("bitmapInfo", [](CallInfo &call) {
         const auto bitmap = call.arg(0).native<ewgfx_bitmap>(bitmapType);
         if (!bitmap)
@@ -474,7 +474,14 @@ void NativeGraphics::install(Host &host)
         const Value out = call.engine.object();
         out.set("width", call.engine.number(ewgfx_bitmap_width(bitmap.get())));
         out.set("height", call.engine.number(ewgfx_bitmap_height(bitmap.get())));
+        out.set("straightAlpha", call.engine.boolean(ewgfx_bitmap_straight_alpha(bitmap.get())));
         return out;
+    });
+    // bitmapSetStraightAlpha(bitmap, straight): createImageBitmap's premultiplyAlpha, right after the bitmap is made
+    def("bitmapSetStraightAlpha", [](CallInfo &call) {
+        if (const auto bitmap = call.arg(0).native<ewgfx_bitmap>(bitmapType))
+            ewgfx_bitmap_set_straight_alpha(bitmap.get(), call.arg(1).toBoolean());
+        return Value();
     });
     // bitmapFromPixels(bytes, width, height, flipY, sx?, sy?, sw?, sh?): from RGBA that is not premultiplied
     def("bitmapFromPixels", [](CallInfo &call) {

@@ -179,15 +179,25 @@ public:
 
     std::string version() const;
 
-    // Evaluates a classic script.
-    std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name);
+    // Evaluates a classic script.  `line`: the line of `name` at which the
+    // source begins, counted from 0, for a script inside a document: stack
+    // traces then give the lines of the document.
+    std::expected<Value, JsError> evaluate(std::string_view source, std::string_view name, int line = 0);
 
     // ES modules.  The engine compiles, links and runs them; finding and
     // reading them is the work of the host (runtime/webapi/js/28-modules.js).
     //
     // Compiles `source` as the module with the address `url` and returns the
     // specifiers of its static imports, in the order of the source.
-    std::expected<std::vector<std::string>, JsError> compileModule(std::string_view source, std::string_view url);
+    // `inlineOf`: the module is written in a document
+    // (<script type="module"> without src).  Then `url` only tells it from
+    // other modules, and the document says what the module calls itself.
+    struct InlineModule {
+        std::string name;    // what stack traces call it: the address of the document
+        int line = 0;        // the line of the document at which the source begins, from 0
+        std::string metaUrl; // import.meta.url: the base address of the document
+    };
+    std::expected<std::vector<std::string>, JsError> compileModule(std::string_view source, std::string_view url, const InlineModule *inlineOf = nullptr);
     bool hasModule(std::string_view url) const;
     // Says which module the module `referrer` means by `specifier`.
     void resolveModule(std::string_view referrer, std::string_view specifier, std::string_view url);

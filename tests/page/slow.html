@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<title>Scripts that arrive late</title>
+<script>
+    // tests/page/slow.js checks this log.  From a file nothing is late; a web server answers "?delay=MS" late.
+    window.log = [];
+    document.addEventListener('DOMContentLoaded', () => log.push('DOMContentLoaded'));
+    addEventListener('load', () => log.push('load'));
+</script>
+<script async src="files/log.js?async%20slow&delay=700"></script>
+<script defer src="files/log.js?deferred%20slow&delay=400"></script>
+<script defer src="files/log.js?deferred%20fast"></script>
+<script type="module" src="files/module.js?module&delay=100"></script>
+<script async src="files/log.js?async%20fast"></script>
+<script src="files/log.js?blocking%20slow&delay=300"></script>
+<script>log.push('inline after blocking');</script>
+</head>
+<body>
+<img id="image" src="files/dot.png?delay=1000">
+<script>document.getElementById('image').addEventListener('load', () => log.push('image'));</script>
+</body>
+</html>

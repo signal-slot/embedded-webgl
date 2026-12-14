@@ -4,12 +4,16 @@ use crate::canvas::{IntBox, copy_rect, size_allowed, unpremultiply};
 use image::{ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat};
 use std::io::Cursor;
 
-/// A decoded image: RGBA rows, 8 bits, not premultiplied, top row first.  It
-/// never changes once made, so clones in other threads can share it.
+/// A decoded image: RGBA rows, 8 bits, not premultiplied, top row first.  Its
+/// pixels never change once made, so clones in other threads can share it.
 pub struct Bitmap {
     pub width: u32,
     pub height: u32,
     pub data: Vec<u8>,
+    /// createImageBitmap's premultiplyAlpha was "none": a texture gets the
+    /// pixels as they are stored.  Otherwise a texture gets them
+    /// premultiplied.  Set once, right after the bitmap is made.
+    pub straight_alpha: std::sync::atomic::AtomicBool,
 }
 
 impl Bitmap {
@@ -21,7 +25,7 @@ impl Bitmap {
             return None;
         }
         let data = copy_rect(pixels, width, height, part, flip_y, convert);
-        Some(Bitmap { width: part.width as u32, height: part.height as u32, data })
+        Some(Bitmap { width: part.width as u32, height: part.height as u32, data, straight_alpha: Default::default() })
     }
 }
 
@@ -70,7 +74,7 @@ pub fn decode(data: &[u8]) -> Result<Bitmap, String> {
     if let Some(profile) = profile {
         to_srgb(&mut rgba, &profile);
     }
-    Ok(Bitmap { width: rgba.width(), height: rgba.height(), data: rgba.into_raw() })
+    Ok(Bitmap { width: rgba.width(), height: rgba.height(), data: rgba.into_raw(), straight_alpha: Default::default() })
 }
 
 /// Converts pixels from the colour space of an ICC profile to sRGB.  A

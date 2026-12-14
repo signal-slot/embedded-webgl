@@ -30,6 +30,29 @@ WebGLView(controller: controller)
   `window`.  Page to app: `embedder.postMessage(value)` arrives in
   `controller.messages`.  Values are JSON.
 - `controller.errors` has the scripts that failed.
+- `controller.loadPage(address)` loads a page from its HTML document, as a
+  browser does: `http:`, `https:`, `file:` or `data:`, or an address
+  relative to `baseUrl`.  The document becomes the page's document,
+  `location` its address, and its scripts run by the rules of HTML.  Scripts
+  and modules given before `loadPage` run first; those given after it run
+  when the page's `load` event was dispatched.  A controller loads one page.
+  `docs/compatibility.md` 4.5 (Japanese) lists what is left out.
+
+## Pointer lock
+
+A page may lock the pointer (`element.requestPointerLock()`), as a game does
+that turns its camera with the mouse.
+
+- `WebGLView` hides the mouse cursor while the page has the pointer.
+- The page gets `movementX` and `movementY` from the positions Flutter
+  reports, at the place where the lock began.
+- Escape, the loss of the focus, and `controller.exitPointerLock()` end the
+  lock.  `controller.pointerLocked` is a `ValueListenable<bool>` of the state.
+
+What is missing: Flutter has no way to keep the pointer inside the view (a
+pointer grab or a warp), and none to get the motion of the mouse without a
+position.  So the motion stops when the hidden pointer reaches an edge of
+the view, and the pointer can leave the window.
 - Call `controller.dispose()` when the page is no longer needed.
 
 ## Build
@@ -67,7 +90,8 @@ cd example && ../../../tools/flutter.sh run -d linux
 
 `tools/test-flutter.sh` runs the integration test
 (`example/integration_test/three_test.dart`) with a real engine and a real
-window: a drag turns the camera, a key arrives, a button changes the colour.
+window: a drag turns the camera, a key arrives, a button changes the colour,
+and the page locks the pointer and gets its motion.
 It runs only inside `tools/run-headless.sh`.
 
 ## Not done yet

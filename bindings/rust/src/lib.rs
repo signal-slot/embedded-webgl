@@ -90,6 +90,12 @@ pub struct Callbacks {
     pub on_console: Option<Box<dyn Fn(LogLevel, &str) + Send + Sync>>,
     /// A script failed: the message and the stack.  Without it, they are written to stderr.
     pub on_error: Option<Box<dyn Fn(&str, &str) + Send + Sync>>,
+    /// The page locked the pointer (`Element.requestPointerLock()`), `true`,
+    /// or the lock ended.  While it is locked the application hides the
+    /// pointer and, if its toolkit can, sends the motion of the mouse with
+    /// [`View::mouse_motion`].  An application that goes on sending positions
+    /// with [`View::mouse`] works too: the page gets the motion between them.
+    pub on_pointer_lock: Option<Box<dyn Fn(bool) + Send + Sync>>,
 }
 
 /// A frame of the page: an OpenGL texture (`GL_TEXTURE_2D`, RGBA,
@@ -180,6 +186,13 @@ unsafe extern "C" fn on_error(user: *mut c_void, message: *const c_char, stack: 
     }
 }
 
+unsafe extern "C" fn on_pointer_lock(user: *mut c_void, locked: c_int) {
+    let callbacks = unsafe { &*(user as *const Callbacks) };
+    if let Some(f) = &callbacks.on_pointer_lock {
+        f(locked != 0);
+    }
+}
+
 impl View {
     /// Makes the page and starts its thread.
     pub fn new(options: &Options, callbacks: Callbacks) -> Result<View, Error> {
@@ -217,6 +230,7 @@ impl View {
             on_console: callbacks.on_console.is_some().then_some(on_console as _),
             on_error: callbacks.on_error.is_some().then_some(on_error as _),
             egl_use_current,
+            on_pointer_lock: callbacks.on_pointer_lock.is_some().then_some(on_pointer_lock as _),
         };
         let mut error: *mut c_char = std::ptr::null_mut();
         let raw = unsafe { sys::ewgl_view_create(&raw_options, &mut error) };
@@ -246,6 +260,18 @@ impl View {
     pub fn import_module_as(&self, address: &str, global: &str) {
         let (address, global) = (c_string(address), c_string(global));
         unsafe { sys::ewgl_view_import_module(self.raw, address.as_ptr(), global.as_ptr()) }
+    }
+
+    /// Loads the HTML document at `address` (`http:`, `https:`, `file:`,
+    /// `data:`, or relative to the base address) as a browser does: the
+    /// document becomes the page's document, `location` its address, and its
+    /// scripts run.  Scripts and modules given before this call run first;
+    /// those given after it run when the page's `load` event was dispatched.
+    /// A view loads one page.  A document or a script that cannot be read is
+    /// reported with `on_error`.
+    pub fn load_page(&self, address: &str) {
+        let address = c_string(address);
+        unsafe { sys::ewgl_view_load_page(self.raw, address.as_ptr()) }
     }
 
     /// Dispatches a `message` event on the page's window; `event.data` is the value of the JSON text.
@@ -292,6 +318,21 @@ impl View {
             MouseEvent::Leave => 3,
         };
         unsafe { sys::ewgl_view_mouse(self.raw, kind, x, y, button, buttons, modifiers, click_count) }
+    }
+
+    /// The mouse moved by (`delta_x`, `delta_y`) CSS pixels while the page has
+    /// the pointer locked ([`Callbacks::on_pointer_lock`]).  Ignored when it
+    /// is not locked.  Buttons are still sent with [`View::mouse`]; the page
+    /// does not see their position while the pointer is locked.
+    pub fn mouse_motion(&self, delta_x: f64, delta_y: f64, buttons: u32, modifiers: u32) {
+        unsafe { sys::ewgl_view_mouse_motion(self.raw, delta_x, delta_y, buttons, modifiers) }
+    }
+
+    /// The application no longer keeps the pointer for the page: the lock
+    /// ends.  Not needed for the Escape key ([`View::key`]) and for the loss
+    /// of the focus ([`View::set_focus`]), which end it by themselves.
+    pub fn pointer_lock_lost(&self) {
+        unsafe { sys::ewgl_view_pointer_lock_lost(self.raw) }
     }
 
     /// `delta_x`, `delta_y`: pixels; positive scrolls right and down.

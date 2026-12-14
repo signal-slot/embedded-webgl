@@ -1,5 +1,9 @@
 # アーキテクチャ
 
+> この文書は、Mapbox GL JS を Qt で動かす計画として書いた最初の設計書である。
+> 判断の根拠を残すために、当時のまま置いている。
+> いまの構成（Slint、Flutter、C API、WebGPU、Qt なしのアダプタ）は [overview.md](overview.md) にある。
+
 Phase 0 の調査にもとづく、ランタイムの構成と判断の根拠である。
 対象は Mapbox GL JS 3.35.0、Qt 6.12 である。
 Phase 0 の計測は Qt 6.11.3 で行った（[research/environment.md](research/environment.md)）。

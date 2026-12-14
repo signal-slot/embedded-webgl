@@ -22,6 +22,7 @@
 #include <QtGui/QRawFont>
 #include <QtGui/QTextLayout>
 
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
@@ -582,6 +583,10 @@ TextMetrics measure(const QFont &font, const QString &text)
 // threads can share it.
 struct Bitmap {
     QImage image; // Format_RGBA8888, not premultiplied
+    // createImageBitmap's premultiplyAlpha was "none": a texture gets the
+    // pixels as they are stored; otherwise it gets them premultiplied.
+    // Set once, right after the bitmap is made; clones in other threads read it.
+    std::atomic<bool> straightAlpha{false};
 };
 
 size_t bytesOf(const QImage &image)
@@ -1224,7 +1229,7 @@ void QtGraphics::install(Host &host)
         });
         return Value();
     });
-    // bitmapInfo(bitmap) -> {width, height}, or null for anything else and for a closed bitmap
+    // bitmapInfo(bitmap) -> {width, height, straightAlpha}, or null for anything else and for a closed bitmap
     def("bitmapInfo", [](CallInfo &call) {
         const auto bitmap = call.arg(0).native<Bitmap>(bitmapType);
         if (!bitmap)
@@ -1232,7 +1237,14 @@ void QtGraphics::install(Host &host)
         const Value out = call.engine.object();
         out.set("width", call.engine.number(bitmap->image.width()));
         out.set("height", call.engine.number(bitmap->image.height()));
+        out.set("straightAlpha", call.engine.boolean(bitmap->straightAlpha.load()));
         return out;
+    });
+    // bitmapSetStraightAlpha(bitmap, straight): createImageBitmap's premultiplyAlpha, right after the bitmap is made
+    def("bitmapSetStraightAlpha", [](CallInfo &call) {
+        if (const auto bitmap = call.arg(0).native<Bitmap>(bitmapType))
+            bitmap->straightAlpha.store(call.arg(1).toBoolean());
+        return Value();
     });
     // bitmapFromPixels(bytes, width, height, flipY, sx?, sy?, sw?, sh?): from RGBA that is not premultiplied
     def("bitmapFromPixels", [](CallInfo &call) {
