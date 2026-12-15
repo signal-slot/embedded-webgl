@@ -40,35 +40,48 @@ namespace {
 
 constexpr uint32_t windowWidth = CONFIG_THREE_GL_WINDOW_WIDTH;
 constexpr uint32_t windowHeight = CONFIG_THREE_GL_WINDOW_HEIGHT;
-constexpr size_t windowCount = CONFIG_THREE_GL_WINDOW_BUFFERS;
+constexpr size_t maximumParts = CONFIG_THREE_GL_WINDOW_BUFFERS;
 
 double now()
 {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The windows of the board layer and their EGL surfaces.
+// The window of the board layer and its EGL surfaces.  With several buffers it
+// is that many times as high, and each part of it is a surface.
 struct Screen {
     // "struct": board_window is also the name of the function.
-    struct board_window windows[windowCount] = {};
-    gles_native_window native[windowCount] = {};
+    struct board_window parts[maximumParts] = {};
+    gles_native_window native[maximumParts] = {};
+    size_t partCount = 0;
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLConfig config = nullptr;
-    EGLSurface surfaces[windowCount] = {};
+    EGLSurface surfaces[maximumParts] = {};
     bool showFailed = false;
     double showMs = 0; // spent in board_show()
 
-    // Empty when the windows and their surfaces were made, else what failed.
+    // Empty when the window and its surfaces were made, else what failed.
     std::string open()
     {
-        for (size_t i = 0; i < windowCount; ++i) {
-            if (const int result = board_window(windowWidth, windowHeight, &windows[i]))
-                return "board_window() = " + std::to_string(result);
-            native[i] = {windows[i].phys, windows[i].w, windows[i].h, windows[i].stride, windows[i].format};
-            // With several windows a swap may return while its frame is
-            // still drawn: the screen shows another one (eglplatform.h).
-            if (windowCount > 1)
-                native[i].format |= GLES_NATIVE_WINDOW_PIPELINED;
+        // board_window() gives one window in a run, and a refusal takes
+        // nothing: a board without the memory for all parts gets fewer.
+        struct board_window window = {};
+        int result = -EINVAL;
+        for (partCount = maximumParts; partCount > 0; --partCount) {
+            result = board_window(windowWidth, uint32_t(windowHeight * partCount), &window);
+            if (!result)
+                break;
+            std::printf("three-gl: no window for %zu buffer(s) (%d)\n", partCount, result);
+        }
+        if (result)
+            return "board_window() = " + std::to_string(result);
+        for (size_t i = 0; i < partCount; ++i) {
+            const size_t offset = size_t(window.stride) * windowHeight * i;
+            parts[i] = window;
+            parts[i].phys += offset;
+            parts[i].cpu = static_cast<uint8_t *>(window.cpu) + offset;
+            parts[i].h = windowHeight;
+            native[i] = {parts[i].phys, parts[i].w, parts[i].h, parts[i].stride, parts[i].format};
         }
         display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (!eglInitialize(display, nullptr, nullptr))
@@ -82,10 +95,11 @@ struct Screen {
             return eglFailure("eglChooseConfig");
         if (count != 1)
             return "no EGL configuration for RGBA8888 windows";
-        // The board layer shows the window itself (board_show after the
-        // swap): it is drawn in place, not through buffers of EGL's own.
+        // The application shows the window itself (board_show after the
+        // swap): it is drawn in place, not through buffers of EGL's own, and
+        // the swap returns with the frame complete (eglplatform.h).
         const EGLint inPlace[] = {EGL_RENDER_BUFFER, EGL_SINGLE_BUFFER, EGL_NONE};
-        for (size_t i = 0; i < windowCount; ++i) {
+        for (size_t i = 0; i < partCount; ++i) {
             surfaces[i] = eglCreateWindowSurface(display, config, &native[i], inPlace);
             if (surfaces[i] == EGL_NO_SURFACE)
                 return eglFailure("eglCreateWindowSurface");
@@ -103,15 +117,15 @@ struct Screen {
     ewgl::EglWindowSurface::Target target()
     {
         ewgl::EglWindowSurface::Target target{display, config, {}, [this](size_t index) { show(index); }};
-        target.surfaces.assign(surfaces, surfaces + windowCount);
+        target.surfaces.assign(surfaces, surfaces + partCount);
         return target;
     }
 
-    // A frame is complete in windows[index].
+    // A frame is complete in parts[index].
     void show(size_t index)
     {
         const double began = now();
-        const int result = board_show(&windows[index]);
+        const int result = board_show(&parts[index]);
         showMs += now() - began;
         if (result && !showFailed) {
             // Said once; the page goes on drawing.
@@ -131,7 +145,7 @@ int run()
         std::printf("three-gl: %s\n", problem.c_str());
         return -EIO;
     }
-    std::printf("three-gl: %zu window(s) of %ux%u\n", windowCount, unsigned(windowWidth), unsigned(windowHeight));
+    std::printf("three-gl: a window of %ux%u, %zu buffer(s)\n", unsigned(windowWidth), unsigned(windowHeight), screen.partCount);
 
     // three.js is loaded as a module by its address: the block in the image
     // answers the requests for its two files.
