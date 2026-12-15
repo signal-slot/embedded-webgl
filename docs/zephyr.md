@@ -154,7 +154,7 @@ YakoGL の `tools/board.sh am62p run`（kexec での開発用の起動）でイ�
 
 ![Verdin AM62P のパネルに出た three.js の場面](images/zephyr-am62p-three-gl.jpg)
 
-- ノットとその影付け（MeshStandardMaterial）、12 個の箱（MeshLambertMaterial）、格子が描かれ、ノットは回り続けた。
+- 光の当たったノット（MeshStandardMaterial）、12 個の箱（MeshLambertMaterial）、格子が描かれ、ノットは回り続けた。
 - 60 秒たつとアプリケーションが終わり、ボードは自分でリセットして Linux に戻った。
 - 起動して間もない写真では、箱のまわりに横長の乱れが見えた。その後の写真にはない。原因は調べていない。
 - シリアルのアダプタが止まっていて、コンソールの出力は取れなかった。毎秒のフレーム数、シェーダのコンパイル時間、malloc の使用量は分かっていない。
