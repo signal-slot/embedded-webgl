@@ -8,6 +8,9 @@ cmake_minimum_required(VERSION 3.24.0)
 # no_std sources are made as <yakogl>/examples/nostd/README.md says:
 #   -DSLINT_NOSTD_DIR=<the Slint tree> -DNOSTD_PATCH_DIR=<femtovg/ and glow/>
 set(YAKOGL_DIR "$ENV{HOME}/com/github/signal-slot/yakogl" CACHE PATH "yakogl (with driver/ and examples/)")
+# What V8 needs on some boards beyond YakoGL's board files (../snippets).
+list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+list(APPEND SNIPPET ewgl-v8)
 include("${YAKOGL_DIR}/examples/zephyr.cmake")
 project(slint_three)
 

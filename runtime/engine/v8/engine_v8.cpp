@@ -727,6 +727,13 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     static const std::shared_ptr<v8::ArrayBuffer::Allocator> allocator(v8::ArrayBuffer::Allocator::NewDefaultAllocator());
     v8::Isolate::CreateParams params;
     params.array_buffer_allocator_shared = allocator;
+    size_t codeBytes = options.codeBytes;
+#if defined(__ZEPHYR__)
+    if (!codeBytes)
+        codeBytes = size_t(8) << 20; // V8 would ask for 256 MB
+#endif
+    if (codeBytes)
+        params.constraints.set_code_range_size_in_bytes(codeBytes);
     // V8 asks for the foreground task runner while it initialises the isolate.
     d->isolate = v8::Isolate::Allocate();
     platform->add(d->isolate, std::make_shared<ForegroundRunner>(d->isolate, options.post, d->alive, [engine = engine.get()] { engine->runMicrotasks(); }));

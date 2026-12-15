@@ -14,6 +14,7 @@
 #   WEST_PYTHON             optional: the Python with Zephyr's requirements
 #   V8_ZEPHYR_BOARD         optional: the board whose flags are taken
 #                           (qemu_cortex_a53/qemu_cortex_a53/smp)
+#   V8_ZEPHYR_OUT           optional: the build directory
 #   V8_ZEPHYR_JOBS          optional: how many compilers ninja runs at once
 #
 # The flags are those of zephyr/v8-hello configured for the board: V8 must
@@ -24,7 +25,7 @@ set -eu
 board="${V8_ZEPHYR_BOARD:-qemu_cortex_a53/qemu_cortex_a53/smp}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 v8="$repo/third_party/v8-build/v8"
-out="$v8/out/zephyr-arm64"
+out="${V8_ZEPHYR_OUT:-$v8/out/zephyr-arm64}"
 [ -d "$v8/include" ] || { echo "build-v8-zephyr.sh: no V8 checkout in $v8 (run tools/build-v8.sh first)" >&2; exit 2; }
 toolchain_bin="$ZEPHYR_SDK_INSTALL_DIR/gnu/aarch64-zephyr-elf/bin"
 [ -x "$toolchain_bin/aarch64-zephyr-elf-g++" ] || { echo "build-v8-zephyr.sh: no aarch64-zephyr-elf-g++ in $toolchain_bin" >&2; exit 2; }
@@ -44,14 +45,36 @@ flags="$(python3 "$repo/zephyr/v8/zephyr-flags.py" "$flags_build" src/main.cpp)"
 # V8's sources as they are upstream do not build for Zephyr: the changes are
 # kept as patches.  zephyr/v8/patches/*.patch are for V8 itself, and
 # zephyr/v8/patches/<directory>/*.patch for the git checkout of that name
-# under V8's third_party/.  A patch that is already in the tree is skipped,
-# so the script can run again.
-apply_patches() {
+# under V8's third_party/.  Later patches change what earlier ones made, so a
+# patch cannot be tested alone: the checkout is compared with HEAD plus the
+# first n patches, and only the patches after those are applied.  The script
+# can run again, and a checkout with other changes is refused.
+apply_patches() { # <directory of patches> <checkout>
+    total=0
+    for patch in "$1"/*.patch; do [ -e "$patch" ] && total=$((total + 1)); done
+    index="$repo/build-zephyr/v8-patches.index"
+    there=$total
+    while :; do
+        rm -f "$index"
+        GIT_INDEX_FILE="$index" git -C "$2" read-tree HEAD
+        n=0
+        for patch in "$1"/*.patch; do
+            [ "$n" -lt "$there" ] || break
+            GIT_INDEX_FILE="$index" git -C "$2" apply --cached "$patch"
+            n=$((n + 1))
+        done
+        GIT_INDEX_FILE="$index" git -C "$2" update-index -q --refresh > /dev/null || true
+        GIT_INDEX_FILE="$index" git -C "$2" diff --quiet --ignore-submodules && break
+        [ "$there" -gt 0 ] || { rm -f "$index"
+            echo "build-v8-zephyr.sh: $2 has changes that are not those of $1" >&2; exit 1; }
+        there=$((there - 1))
+    done
+    rm -f "$index"
+    n=0
     for patch in "$1"/*.patch; do
         [ -e "$patch" ] || continue
-        git -C "$2" apply --reverse --check "$patch" 2> /dev/null && continue
-        git -C "$2" apply --check "$patch" || {
-            echo "build-v8-zephyr.sh: $patch does not apply to $2" >&2; exit 1; }
+        n=$((n + 1))
+        [ "$n" -gt "$there" ] || continue
         git -C "$2" apply "$patch"
         echo "build-v8-zephyr.sh: applied ${patch#"$repo/"}"
     done
@@ -95,11 +118,11 @@ zephyr_toolchain_bin = "$toolchain_bin"
 zephyr_cflags = "$escaped"
 zephyr_cxxflags = ""
 
-# No compiler of machine code at run time: Zephyr maps the image's code read
-# only and has no memory to make executable.  WebAssembly needs one.
-v8_jitless = true
-v8_enable_turbofan = false
-v8_enable_maglev = false
+# The compilers of machine code (patch 0008 makes the memory for their code
+# executable).  An application can still turn them off with --jitless.
+v8_jitless = false
+v8_enable_turbofan = true
+v8_enable_maglev = true
 v8_enable_webassembly = false
 # Pointer compression and the sandbox reserve 4 GB or more of addresses; on
 # Zephyr a reservation is real memory.
@@ -118,8 +141,8 @@ use_allocator_shim = false
 v8_enable_i18n_support = false
 v8_enable_temporal_support = false
 # zlib would only compress what the optimizing compiler writes for
-# deoptimization, and there is no optimizing compiler; and its CPU detection
-# for Arm reads Linux's auxiliary vector (asm/hwcap.h).
+# deoptimization; and its CPU detection for Arm reads Linux's auxiliary
+# vector (asm/hwcap.h).
 v8_use_zlib = false
 # v8-gn.h: the application sees the defines the library was built with.
 v8_generate_external_defines_header = true

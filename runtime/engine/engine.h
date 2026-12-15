@@ -149,6 +149,11 @@ struct EngineOptions {
     // the first engine's are used.  For measurements and tuning.
     std::string flags;
 
+    // The most memory for the machine code an engine makes of the scripts; 0
+    // leaves it to the engine.  On Zephyr all of it is taken at the start, for
+    // the page and for each worker: 0 is 8 MB there.
+    size_t codeBytes = 0;
+
     // A directory of the user's own where the engine keeps what it made of
     // the scripts it compiled, and reads it again at the next start instead
     // of compiling them.  Empty: nothing is kept, not in the process either.

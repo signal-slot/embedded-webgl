@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * The image's RAM on the Raspberry Pi 4: 176 MiB from 0x200000, where
+ * YakoGL's board overlay (driver/zephyr/lib/board/rpi4/app.overlay) gives
+ * 144 MiB.  V8 with its compilers adds about 11 MiB of code to the image.
+ * The Pi 4's firmware keeps its own memory at the top of the first GiB
+ * (YakoGL's overlay says so too), far above 0xb200000.
+ */
+&sram0 {
+	reg = <0x200000 0xb000000>;
+};

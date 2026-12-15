@@ -15,7 +15,8 @@ target_sources(app PRIVATE src/main.cpp ../v8/application.c)
 # The V8 headers must see the configuration the library was built with:
 # v8-gn.h (v8_generate_external_defines_header) holds its defines.
 target_include_directories(app PRIVATE "${V8_ZEPHYR_DIR}/include" "${V8_ZEPHYR_OUT}/gen/include")
-target_compile_definitions(app PRIVATE V8_GN_HEADER)
+set(V8_HELLO_FLAGS "--single-threaded-gc" CACHE STRING "V8's flags")
+target_compile_definitions(app PRIVATE V8_GN_HEADER "V8_HELLO_FLAGS=\"${V8_HELLO_FLAGS}\"")
 target_link_libraries(app PRIVATE "${V8_ZEPHYR_OUT}/obj/libv8_monolith.a")
 
 # Zephyr's lib/libc/common/include/threads.h is C only: _Noreturn and a

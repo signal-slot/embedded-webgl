@@ -1,0 +1,9 @@
+# What an image with V8 needs on a board, beyond YakoGL's board files.
+# zephyr/three-gl and zephyr/slint-three add it (SNIPPET in their
+# CMakeLists.txt).  A snippet's overlay comes after the ones the application
+# gives, so it can change what YakoGL's board overlay set.
+name: ewgl-v8
+boards:
+  rpi_4b/bcm2711:
+    append:
+      EXTRA_DTC_OVERLAY_FILE: rpi_4b.overlay

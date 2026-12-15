@@ -36,7 +36,8 @@ void run(v8::Isolate *isolate, const char *name, const char *source)
 int runV8()
 {
     std::printf("v8-hello: V8 %s\n", v8::V8::GetVersion());
-    v8::V8::SetFlagsFromString("--jitless --single-threaded-gc");
+    // -DV8_HELLO_FLAGS=--jitless runs the same scripts without the compilers.
+    v8::V8::SetFlagsFromString(V8_HELLO_FLAGS);
     std::unique_ptr<v8::Platform> platform = v8::platform::NewDefaultPlatform(1);
     v8::V8::InitializePlatform(platform.get());
     if (!v8::V8::Initialize()) {
@@ -48,9 +49,9 @@ int runV8()
     v8::Isolate::CreateParams params;
     params.array_buffer_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
     params.constraints.ConfigureDefaultsFromHeapSize(0, size_t(256) << 20);
-    // Jitless V8 needs no code range, and on Zephyr a reservation is real RAM
-    // (ConfigureDefaultsFromHeapSize asks for 256 MB).
-    params.constraints.set_code_range_size_in_bytes(0);
+    // The code range is real RAM on Zephyr (ConfigureDefaultsFromHeapSize asks
+    // for 256 MB).
+    params.constraints.set_code_range_size_in_bytes(size_t(8) << 20);
     v8::Isolate *isolate = v8::Isolate::New(params);
     {
         v8::Isolate::Scope isolateScope(isolate);
@@ -61,6 +62,12 @@ int runV8()
         run(isolate, "string", "'Zephyr ' + [1, 2, 3].map(x => x * 2).join(',')");
         run(isolate, "json", "JSON.stringify({a: [1, {b: 2}], c: 'x'})");
         run(isolate, "fib(25)", "(function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); })(25)");
+        run(isolate, "fib(30)", "(function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); })(30)");
+        // Code that is compiled for small integers, and then meets others: the
+        // optimized code is thrown away and made again.
+        run(isolate, "matrices", "function mul(a, b, r) { for (let i = 0; i < 4; ++i) for (let j = 0; j < 4; ++j) { let s = 0; for (let k = 0; k < 4; ++k) s += a[k * 4 + i] * b[j * 4 + k]; r[j * 4 + i] = s; } return r; }"
+                                 "let m = [1,0,0,0, 0,1,0,0, 0,0,1,0, 1,2,3,1], q = m.slice(); for (let i = 0; i < 50000; ++i) mul(m, m, q); const ints = q.join();"
+                                 "m[0] = 0.5; for (let i = 0; i < 50000; ++i) mul(m, m, q); ints + ' ' + q.join()");
         run(isolate, "typed arrays", "const f = new Float32Array(1 << 20); for (let i = 0; i < f.length; ++i) f[i] = i; f[12345]");
         run(isolate, "promise", "let r; Promise.resolve(41).then(x => r = x + 1); 'queued'");
         isolate->PerformMicrotaskCheckpoint();

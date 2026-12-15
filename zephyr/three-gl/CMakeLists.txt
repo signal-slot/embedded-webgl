@@ -12,6 +12,9 @@ cmake_minimum_required(VERSION 3.24.0)
 # workspace made from that file, give the modules with -DZEPHYR_MODULES:
 # hal_ti (or the board's HAL), fatfs, <yakogl>/driver and <yakogl>.
 set(YAKOGL_DIR "$ENV{HOME}/com/github/signal-slot/yakogl" CACHE PATH "yakogl (with driver/ and examples/)")
+# What V8 needs on some boards beyond YakoGL's board files (../snippets).
+list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+list(APPEND SNIPPET ewgl-v8)
 include("${YAKOGL_DIR}/examples/zephyr.cmake")
 project(three_gl)
 

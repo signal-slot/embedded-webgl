@@ -1,0 +1,165 @@
+Zephyr: machine code in the C library's heap
+
+V8 ran without its compilers (jitless), because the Zephyr platform file
+refused every request for executable memory.  A three.js page then spends
+three times as long in JavaScript.
+
+The code range is a block of the heap like the others.  The application makes
+the block executable (v8_zephyr_set_code_memory in
+src/base/platform/zephyr-application.h): it knows the kernel's page tables.
+OS::Free() makes it ordinary memory again.
+
+The whole range is memory from the start, so its smallest size is 4 MB here
+and not 64 MB; the embedder says how much it wants
+(ResourceConstraints::set_code_range_size_in_bytes).
+
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+index a9dbd7fa..3302fa1d 100644
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -48,7 +48,11 @@ constexpr size_t kPageSize = 4096;
+ 
+ // The blocks that OS::Allocate() handed out, by their address.  OS::Free()
+ // can only free a whole block, and checks that here.
+-using AllocationMap = std::map<void*, size_t>;
++struct Allocation {
++  size_t size;
++  bool code;  // machine code may run in it
++};
++using AllocationMap = std::map<void*, Allocation>;
+ LazyInstance<AllocationMap>::type allocations = LAZY_INSTANCE_INITIALIZER;
+ LazyMutex allocations_mutex = LAZY_MUTEX_INITIALIZER;
+ 
+@@ -94,6 +98,37 @@ void* OS::GetRandomMmapAddr() { return nullptr; }
+ // asked for.  V8 expects new and recommitted pages to hold zeros, as mmap
+ // gives them: a block is cleared when it is allocated and when it is
+ // decommitted.
++//
++// A block for code (V8's code range) becomes executable as a whole, and stays
++// writable: that is how V8 uses its code pages on Linux too, where the CPU
++// has no cheaper protection.  The application changes the mapping
++// (zephyr-application.h).
++
++namespace {
++
++bool IsForCode(OS::MemoryPermission access) {
++  return access == OS::MemoryPermission::kReadWriteExecute ||
++         access == OS::MemoryPermission::kReadExecute;
++}
++
++// Makes the block that holds `address` executable, if it is not yet.
++bool AllowCodeAt(void* address, size_t size) {
++  MutexGuard guard(allocations_mutex.Pointer());
++  auto it = allocations.Pointer()->upper_bound(address);
++  if (it == allocations.Pointer()->begin()) return false;
++  --it;
++  char* const begin = static_cast<char*>(it->first);
++  if (static_cast<char*>(address) + size > begin + it->second.size) {
++    return false;
++  }
++  if (!it->second.code) {
++    if (!v8_zephyr_set_code_memory(begin, it->second.size, true)) return false;
++    it->second.code = true;
++  }
++  return true;
++}
++
++}  // namespace
+ 
+ // static
+ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+@@ -103,17 +138,17 @@ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+   DCHECK_EQ(0, alignment % AllocatePageSize());
+   // Shared memory would need a second mapping of the same pages.
+   if (handle.has_value()) return nullptr;
+-  // Code cannot be made executable here.
+-  if (access == MemoryPermission::kReadWriteExecute ||
+-      access == MemoryPermission::kReadExecute ||
+-      access == MemoryPermission::kNoAccessWillJitLater) {
+-    return nullptr;
+-  }
+   void* result = aligned_alloc(alignment, size);
+   if (result == nullptr) return nullptr;
+   memset(result, 0, size);
+-  MutexGuard guard(allocations_mutex.Pointer());
+-  allocations.Pointer()->emplace(result, size);
++  {
++    MutexGuard guard(allocations_mutex.Pointer());
++    allocations.Pointer()->emplace(result, Allocation{size, false});
++  }
++  if (IsForCode(access) && !AllowCodeAt(result, size)) {
++    Free(result, size);
++    return nullptr;
++  }
+   return result;
+ }
+ 
+@@ -125,7 +160,11 @@ void OS::Free(void* address, size_t size) {
+     // made V8's idea of its size smaller.
+     auto it = allocations.Pointer()->find(address);
+     CHECK(it != allocations.Pointer()->end());
+-    CHECK_LE(size, it->second);
++    CHECK_LE(size, it->second.size);
++    // The heap gets ordinary memory back.
++    if (it->second.code) {
++      CHECK(v8_zephyr_set_code_memory(address, it->second.size, false));
++    }
+     allocations.Pointer()->erase(it);
+   }
+   free(address);
+@@ -139,11 +178,8 @@ void OS::Release(void* address, size_t size) {
+ 
+ // static
+ bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
+-  // There is no protection to change.  Data pages stay readable and
+-  // writable; a request for executable pages cannot be met.
+-  return access == MemoryPermission::kNoAccess ||
+-         access == MemoryPermission::kRead ||
+-         access == MemoryPermission::kReadWrite;
++  // All pages stay readable and writable.
++  return !IsForCode(access) || AllowCodeAt(address, size);
+ }
+ 
+ // static
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+index f0b07baa..652ce7ba 100644
+--- a/src/base/platform/zephyr-application.h
++++ b/src/base/platform/zephyr-application.h
+@@ -15,6 +15,7 @@
+ // check of them.  The application answers instead, from a file compiled with
+ // its own configuration.  It must define these functions.
+ 
++#include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -37,6 +38,12 @@ int v8_zephyr_cpu_count(void);
+ // 0 when it is not known.
+ int64_t v8_zephyr_memory_bytes(void);
+ 
++// Lets machine code run in a block of the C library's heap (the block stays
++// readable and writable), or makes it ordinary memory again.  The address and
++// the size are multiples of 4096.  False when that cannot be done: V8 then
++// works only with --jitless.
++bool v8_zephyr_set_code_memory(void* address, size_t size, bool executable);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/common/globals.h b/src/common/globals.h
+index 78dd9d9f..62423b45 100644
+--- a/src/common/globals.h
++++ b/src/common/globals.h
+@@ -529,7 +529,12 @@ constexpr size_t kMinExpectedOSPageSize = 4 * KB;  // OS page.
+ constexpr size_t kMaximalCodeRangeSize = 128 * MB;
+ constexpr size_t kMinExpectedOSPageSize = 4 * KB;  // OS page.
+ #endif
++#if V8_OS_ZEPHYR
++// The whole code range is real memory from the start.
++constexpr size_t kMinimumCodeRangeSize = 4 * MB;
++#else
+ constexpr size_t kMinimumCodeRangeSize = 64 * MB;
++#endif
+ #if V8_OS_WIN
+ constexpr size_t kReservedCodeRangePages = 1;
+ #else
