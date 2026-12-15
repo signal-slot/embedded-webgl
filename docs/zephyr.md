@@ -2,7 +2,7 @@
 
 ランタイムは Zephyr の上でも動く。
 V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zephyr の POSIX API から得る。
-2026-12-15 の時点で確かめたのは QEMU（Cortex-A53、2 コア）までで、実機ではまだ動かしていない。
+2026-12-15 に、Toradex Verdin AM62P の実機で three.js の場面が画面に出ることを確かめた（6 節）。
 
 移植の土台は、姉妹リポジトリ qt-mapbox-gl-js のブランチ `feat/zephyr`（コミット 21f55c7）である。
 そこでは、Mapbox GL JS が Toradex Verdin AM62P の上で Qt Quick の項目として動いている。
@@ -15,7 +15,7 @@ V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zeph
 | --- | --- | --- | --- |
 | `v8-hello` | V8 だけを動かす | 使わない | QEMU で最後まで動く |
 | `three-hello` | 無改造の three.js が、何も描かない WebGL の代用品に 201 個のメッシュを描く | 使わない | QEMU で試験が通る |
-| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | AM62P 向けにビルドできる。実機では未実行 |
+| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | Verdin AM62P の実機で画面に出た。Raspberry Pi 4 向けはビルドまで |
 | `map-hello`、`map-quick` | qt-mapbox-gl-js から引き継いだ、Mapbox GL JS のアプリケーション | `map-quick` が使う | このリポジトリではビルドしていない |
 
 **YakoGL** は、OS の GPU ドライバなしで GPU を直接動かす、自社の OpenGL ES と EGL の実装である。
@@ -145,9 +145,30 @@ PowerVR（AM62P の GPU）向けの YakoGL（コミット ddda836c）で、2026-
   メッセージは `'getShadow' : a sampler argument chosen at run time is not lowered yet` である。
   three.js の影（シャドウマップ）は、YakoGL のコンパイラがこの形を扱えるようになるまで使えない。
 
-## 6. 分かっている問題
+## 6. 実機での結果
 
-- **実機で動かしていない**：`three-gl` は AM62P 向けにビルドできるところまでである。
+### Verdin AM62P
+
+2026-12-15 に、Verdin AM62P（PowerVR BXS-4-64、1024x600 の DSI パネル）で `three-gl` を動かした。
+YakoGL の `tools/board.sh am62p run`（kexec での開発用の起動）でイメージを起動し、パネルをカメラで撮った。
+
+![Verdin AM62P のパネルに出た three.js の場面](images/zephyr-am62p-three-gl.jpg)
+
+- ノットとその影付け（MeshStandardMaterial）、12 個の箱（MeshLambertMaterial）、格子が描かれ、ノットは回り続けた。
+- 60 秒たつとアプリケーションが終わり、ボードは自分でリセットして Linux に戻った。
+- 起動して間もない写真では、箱のまわりに横長の乱れが見えた。その後の写真にはない。原因は調べていない。
+- シリアルのアダプタが止まっていて、コンソールの出力は取れなかった。毎秒のフレーム数、シェーダのコンパイル時間、malloc の使用量は分かっていない。
+
+### Raspberry Pi 4
+
+`-DBOARD=rpi_4b` でビルドでき、YakoGL の `tools/board.sh pi4 run` の検査も dry run で通る。
+ボード層が与える RAM は 144 MB で、malloc の領域は 36 MB である。
+2026-12-15 はボードがネットワークから見えず、実行できなかった。
+
+## 7. 分かっている問題
+
+
+- **実機の数値がない**：AM62P では絵が出ることまでを確かめた。コンソールの出力が取れておらず、速さとメモリは測れていない。
   開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
 - **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。`three-hello` が使うのは 29 MB なので余裕はあるが、GPU を使う `three-gl` の使用量は実機で測っていない。
