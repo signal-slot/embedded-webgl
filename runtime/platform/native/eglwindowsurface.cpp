@@ -117,10 +117,13 @@ void EglWindowSurface::present(unsigned texture, int width, int height)
 {
     if (!m_context || !texture || width <= 0 || height <= 0)
         return;
+    const auto began = std::chrono::steady_clock::now();
+    const auto spent = [&] { m_presentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); };
     const size_t index = m_next;
     const EGLSurface surface = m_target.surfaces[index];
     if (m_target.surfaces.size() > 1 && !eglMakeCurrent(m_target.display, surface, surface, m_context)) {
         m_error = eglError("making the next window surface current");
+        spent();
         return;
     }
     EGLint surfaceWidth = 0, surfaceHeight = 0;
@@ -150,12 +153,13 @@ void EglWindowSurface::present(unsigned texture, int width, int height)
     m_gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
     if (scissor)
         m_gl->Enable(GL_SCISSOR_TEST);
-    if (!swapped)
-        return;
-    m_next = (index + 1) % m_target.surfaces.size();
-    ++m_frames;
-    if (m_target.shown)
-        m_target.shown(index);
+    if (swapped) {
+        m_next = (index + 1) % m_target.surfaces.size();
+        ++m_frames;
+        if (m_target.shown)
+            m_target.shown(index);
+    }
+    spent();
 }
 
 void EglWindowSurface::requestFrame(std::function<void()> callback)

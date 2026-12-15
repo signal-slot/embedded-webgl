@@ -62,6 +62,9 @@ public:
     void setMaximumFrameRate(int framesPerSecond) { m_frameInterval = framesPerSecond > 0 ? 1000.0 / framesPerSecond : 1000.0 / 60; }
     // How many frames were shown.
     unsigned frames() const { return m_frames; }
+    // The time spent in present() so far, in ms: the copy to the window, the
+    // swap and Target::shown.  With frames(), what a frame costs to show.
+    double presentMilliseconds() const { return m_presentMs; }
 
 private:
     struct Gl; // the OpenGL ES functions the surface itself calls
@@ -73,6 +76,7 @@ private:
     unsigned m_framebuffer = 0; // reads the page's texture for the copy
     size_t m_next = 0;          // the surface the next frame goes to
     unsigned m_frames = 0;
+    double m_presentMs = 0;
     std::string m_error;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     double m_frameInterval = 1000.0 / 60; // ms

@@ -56,6 +56,7 @@ struct Screen {
     EGLConfig config = nullptr;
     EGLSurface surfaces[windowCount] = {};
     bool showFailed = false;
+    double showMs = 0; // spent in board_show()
 
     // Empty when the windows and their surfaces were made, else what failed.
     std::string open()
@@ -109,7 +110,9 @@ struct Screen {
     // A frame is complete in windows[index].
     void show(size_t index)
     {
+        const double began = now();
         const int result = board_show(&windows[index]);
+        showMs += now() - began;
         if (result && !showFailed) {
             // Said once; the page goes on drawing.
             std::printf("three-gl: board_show() = %d (the window is not on the screen)\n", result);
@@ -193,6 +196,9 @@ int run()
     loop.run();
 
     std::printf("three-gl: %u frames shown, %d uncaught errors\n", surface.frames(), uncaught);
+    if (const unsigned frames = surface.frames())
+        std::printf("three-gl: a frame took %.1f ms to show after render() (board_show() %.1f ms of it)\n",
+                    surface.presentMilliseconds() / frames, screen.showMs / frames);
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("three-gl: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (result == 0 && (surface.frames() == 0 || uncaught))

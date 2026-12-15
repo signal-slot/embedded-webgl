@@ -54,7 +54,7 @@
                     `triangles ${renderer.info.render.triangles}, GL error ${gl.getError()}`);
     }
 
-    let frames = 0, since = performance.now(), slowest = 0, last = since, first = true;
+    let frames = 0, since = performance.now(), slowest = 0, last = since, first = true, rendering = 0;
     function frame(time) {
         knot.rotation.x = time / 1700;
         knot.rotation.y = time / 1100;
@@ -69,10 +69,14 @@
             first = false;
         }
         const now = performance.now();
+        rendering += now - began;
         slowest = Math.max(slowest, now - last);
         last = now;
         if (++frames, now - since >= 1000) {
-            console.log(`${(frames * 1000 / (now - since)).toFixed(1)} frames per second, slowest ${slowest.toFixed(0)} ms`);
+            // render() is the page's own part of a frame; the rest is showing
+            // it and waiting for the next one.
+            console.log(`${(frames * 1000 / (now - since)).toFixed(1)} frames per second, slowest ${slowest.toFixed(0)} ms, render() ${(rendering / frames).toFixed(1)} ms a frame`);
+            rendering = 0;
             frames = 0;
             slowest = 0;
             since = now;
