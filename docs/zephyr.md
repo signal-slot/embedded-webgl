@@ -1,7 +1,7 @@
 # Zephyr での動作
 
 ランタイムは Zephyr の上でも動く。
-V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zephyr の POSIX API から得る。
+V8 は JIT（実行時に機械語を作るコンパイラ）付きでビルドし、スレッドやメモリは Zephyr の POSIX API から得る。
 2026-12-15 に、Toradex Verdin AM62P の実機で three.js の場面が画面に出ることを確かめた（6 節）。
 
 移植の土台は、姉妹リポジトリ qt-mapbox-gl-js のブランチ `feat/zephyr`（コミット 21f55c7）である。
@@ -63,10 +63,35 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `0005-zephyr-no-sampling.patch` | シグナルを使うプロファイラを外す |
 | `0006-zephyr-small-dispatch-table.patch` | JS ディスパッチ表の予約を 256 MB から 4 MB にする（下の「予約はメモリになる」） |
 | `0007-zephyr-application.patch` | カーネルの設定で決まる値を、V8 が自分で読まず、アプリケーションに尋ねる（下の「一つの V8 を全部のボードで使う」） |
+| `0008-zephyr-code-memory.patch` | 機械語を置くメモリを、アプリケーションに実行可能にしてもらう（下の「JIT の機械語を置くメモリ」） |
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
-V8 の主な設定は、JIT なし、WebAssembly なし、ポインタ圧縮なし、国際化（ICU）なしである。
+V8 の主な設定は、JIT あり（Sparkplug、Maglev、TurboFan）、WebAssembly なし、ポインタ圧縮なし、国際化（ICU）なしである。
+出力先は `V8_ZEPHYR_OUT` で変えられる。
+
+### JIT の機械語を置くメモリ
+
+Zephyr の arm64 は、読み書きできる普通のメモリを、カーネルの権限では実行できない（ページ表の PXN ビット）。
+V8 の JIT は、作った機械語を置く領域（コード領域）を malloc の領域から取り、実行できるようにしてもらう。
+
+パッチ 0008 は、V8 がコード用の権限を求めたとき、アプリケーションの関数 `v8_zephyr_set_code_memory()` を呼ぶ。
+`zephyr/v8/application.c` の実装は、`k_mem_update_flags()` でその範囲に専用のページ表の項目を作らせ、項目ごとに PXN を外してから TLB を消す。
+解放するときは、元の権限に戻す。
+`CONFIG_USERSPACE` のイメージでは断り、V8 は JIT なしで動く。
+
+コード領域の大きさは、エンジンの設定 `codeBytes` で決める。
+Zephyr では既定で 8 MB を malloc の領域から取る（Linux の V8 の既定は 128 MB 以上の予約で、上の「予約はメモリになる」の理由で使えない）。
+
+QEMU の `v8-hello` で、JIT なしと比べた（2026-12-16、開発機の上のエミュレーション）。
+どの試験も、両方で同じ結果になった。
+
+| 試験 | JIT なし | JIT あり |
+| --- | --- | --- |
+| `fib(30)` | 1010 ms | 390 ms |
+| 行列の計算（最適化の取り消しを含む） | 9000 ms | 530 ms |
+| 型付き配列 | 730 ms | 90 ms |
+| GC | 1640 ms | 670 ms |
 
 ### 予約はメモリになる
 
@@ -106,7 +131,7 @@ cmake -GNinja -B build-zephyr/three-hello -S zephyr/three-hello \
 ninja -C build-zephyr/three-hello run
 ```
 
-`three-hello` の出力の例（2026-12-15）:
+`three-hello` の出力の例（2026-12-15、JIT なしの V8）:
 
 ```
 three-hello: host (730 ms: engine 130, Web APIs 600), malloc 11 MB
@@ -118,6 +143,7 @@ three-hello: malloc 29 MB in use, at most 29 MB
 ```
 
 時間は、負荷の高い開発機の上のエミュレーションの値であり、実機の速さを示さない。
+JIT 付きの V8 では、2 回目以降の `render()` が 190 ms から 30 ms になり、malloc の最大は 29 MB から 50 MB になった（2026-12-16）。
 
 ## 5. 実機の画面に出す経路
 
@@ -213,7 +239,7 @@ three-gl: PASS
 ```
 
 - 60 秒のあいだ 2975 フレームを描き、GL のエラーも JavaScript の例外もなかった。YakoGL のランナーの判定は `verdict=done` である。
-- malloc の使用量は最大 25 MB で、36 MB の領域に収まった。ボード層が与える RAM は 144 MB である。
+- malloc の使用量は最大 25 MB で、36 MB の領域に収まった。このときボード層が与える RAM は 144 MB だった。
 - 最初の版は毎秒 5.4 フレームで、1 フレームに約 185 ms かかった。
   内訳を測ると、`render()`（JavaScript）は 3.7 ms、提示は 181.6 ms で、そのうち `board_show()` は 4.3 ms だった。
   残りの約 177 ms は、`glBlitFramebuffer` でのコピーとスワップの中にある。
@@ -301,13 +327,88 @@ YakoGL の GL 層のテストは 1893 件中 1891 件が通り、落ちた 2 件
 この変更は YakoGL 本体には入れていない。
 
 **AM62P の JavaScript**：CPU は 1250 MHz で動いていた（上限は 1400 MHz）。
-待ちを外しても 1 フレームに 17.4 ms かかり、毎秒 60 フレームの 16.7 ms をわずかに超える。
+上の表は JIT なしの V8 の値で、ページの JavaScript だけで 14.3 ms かかっていた。
+2026-12-16 に JIT 付きの V8 で同じイメージを動かすと、次のようになった（YakoGL は本体のまま）。
+
+| Verdin AM62P | JIT なし | JIT あり |
+| --- | --- | --- |
+| `slint-three`：毎秒のフレーム | 44 | 59.4 |
+| `slint-three`：ページの JavaScript | 14.3 ms | 2.1〜2.6 ms |
+| `three-gl`：毎秒のフレーム | 59.7 | 59.9 |
+| `three-gl`：`render()` | 12.9 ms | 1.5 ms |
+| malloc の最大 | 26 MB | 39 MB |
+
+どちらも 60 秒動いて合格し、GL のエラーはなかった。
+`three-gl` は 1 回目の実行でシリアルの記録が空になり、判定が出なかった。同じイメージの 2 回目で上の結果を得た。1 回目の原因は分かっていない。
+
+### 負荷を上げたときの速さ
+
+上の数値は、軽い場面のものである。
+実際のアプリケーションがどこまで描けるかを見るため、負荷を段階的に上げるページ `zephyr/slint-three/src/load.js` を作った。
+`slint-three` に `-DSLINT_THREE_SCENE=<リポジトリ>/zephyr/slint-three/src/load.js` を渡すと、計器盤の中のページがこれになる。
+各段階を 3.5 秒ずつ描き、1 行ずつ結果を出す。
+各段階の最初の描画（シェーダのコンパイルを含む）は、測定に入れない。
+
+| 段階 | 内容 |
+| --- | --- |
+| meshes N | 動く箱を N 個。どれも自分の MeshStandardMaterial を持つ。部品の多いアプリケーションに当たる |
+| still N | 動かない箱を N 個（行列の更新を止める） |
+| instanced N | 1 つの InstancedMesh の中の N 個の箱を、ページが毎フレーム動かす |
+| triangles N | およそ N 個の三角形からなる 1 つのメッシュ |
+
+2026-12-16 に、Verdin AM62P（ページは 704x504）で測った値を、毎秒のフレーム数で示す。
+上限は毎秒 60 フレームである。
+
+| 段階 | JIT なし | JIT あり | JIT あり、YakoGL の修正 2 つ |
+| --- | --- | --- | --- |
+| meshes 10 | 41.7 | 41.9 | 59.5 |
+| meshes 25 | 52.9 | 59.5 | 59.8 |
+| meshes 50 | 33.6 | 58.2 | 59.2 |
+| meshes 100 | 19.4 | 43.8 | 57.9 |
+| meshes 200 | 11.0 | 30.2 | 36.9 |
+| still 50 | 36.5 | 59.1 | 59.6 |
+| still 100 | 21.5 | 47.1 | 59.3 |
+| still 200 | 12.3 | 32.0 | 39.2 |
+| instanced 100 | 50.1 | 58.3 | 59.6 |
+| instanced 500 | 25.5 | 43.2 | 56.3 |
+| triangles 10000 | 30.4 | 59.5 | 59.8 |
+| triangles 50000 | 8.5 | 59.1 | 59.7 |
+| triangles 200000 | 1.6 | 3.9 | 4.1 |
+| GPU のリセット | 2 回 | 2 回 | 0 回 |
+
+「JIT あり」の列から、下の「索引の修正」が入っている。5 万個の三角形の差は、ほとんどがこの修正による。
+Raspberry Pi 4 では、まだ測っていない。
+「YakoGL の修正 2 つ」は、YakoGL の作業用の複製に入れた次の 2 つで、YakoGL 本体には入れていない。
+
+- **シェーダの後ろの余白**：GPU のリセットは、どれも最初のフレームで、シェーダのコードを置く領域の、割り当て済みの最後のページの次のページを GPU が読んで起きていた。
+  `load.js` の MeshStandardMaterial のフラグメントシェーダは 4088 バイトで、ページの終わりの 8 バイト手前で終わる。
+  USC（PowerVR のシェーダの実行部）は、プログラムの先の命令まで先読みする。
+  Mesa の PowerVR のドライバは、このためにプログラムごとに 1 命令分（32 バイト）を余分に取る（`pvr_gpu_upload_usc()`）。
+  YakoGL の複製で同じく 32 バイトを足すと、リセットはなくなった。
+  軽い場面のシェーダは短いので、この問題に当たらなかった。
+- **コンテキストの切り替えの待ちを外す**：上の「Slint の画面に埋め込む」の項のもの。
+
+JIT と YakoGL の修正の後も、次の 2 つが残る。
+
+- **描画の呼び出しの数**：meshes と still は、200 個で毎秒 40 フレームを下回る。
+  動かない still 200 でも 1 フレームの `render()` は 19.4 ms かかり、1 回の描画の呼び出しに約 0.1 ms かかっている。
+  この時間が JavaScript、WebGL の層、YakoGL のどこで使われているかは、まだ測っていない。
+- **20 万個の三角形**：65535 を超える 32 ビットの索引を YakoGL が拒否する（`GL_INVALID_OPERATION`）。
+  三角形の数そのものの重さは、5 万個まで毎秒 60 フレームだったことしか分かっていない。
+
+**索引の修正**：最初の測定では、5 万個の三角形で毎秒 8.5 フレームだった。
+Linux で調べると、時間は YakoGL の `glDrawElements` が索引を全部 CPU で読み直すところにあった。
+YakoGL は、プリミティブの再開（索引 0xFFFF などで図形を切る機能）が有効だと、描くたびに索引を読み直す。
+WebGL 2 ではこの機能が常に有効なので、ランタイムは作るときに一度有効にしていた。
+今のランタイムは、索引のバッファを調べた結果を使い、再開の印が範囲の中にあるときだけ有効にする（`runtime/webgl/webgl_v8.cpp`）。
+`load.js` には印がないので、YakoGL は索引を読み直さない。
 
 ## 7. 分かっている問題
 
 
 - **共有ボードでの起動**：開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
+- **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくする。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 176 MB にする。この大きさのイメージは、まだ実機で動かしていない。
 - **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 200 MB を占め、128 MB が malloc の領域である。実機で `three-gl` が使ったのは最大 26 MB なので、malloc の領域はさらに減らせる。
 - **終了後の異常終了**：`three-hello` で、`main()` が 0 を返した数秒後に、V8 のワーカースレッドが `abort()` を呼ぶことがあった。およそ 170 回の実行で 1 回だけ起き、原因はまだ分かっていない。
   メッセージは何も出なかった。V8 の検査の失敗ならメッセージが出るので、当時はメッセージを出せなかった abseil の致命的エラーか、C++ の例外による終了が疑わしい。
