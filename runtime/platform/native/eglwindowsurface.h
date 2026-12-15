@@ -8,8 +8,9 @@
 //  - The page's OpenGL ES calls go straight to the driver, on the thread of
 //    the page.  There is no GL thread (webgl/glqueue.h).
 //  - The page draws each frame into a texture of the runtime.  present()
-//    copies it to a window surface of the application, scaled to the
-//    surface's size, and swaps that surface.
+//    draws it into a window surface of the application, scaled to the
+//    surface's size, and swaps that surface.  It does so in a context of
+//    its own that shares the page's textures.
 //  - With several window surfaces the frames go to them in turn: a display
 //    that scans a window's memory shows one while the next is drawn
 //    (Target::shown).
@@ -62,7 +63,7 @@ public:
     void setMaximumFrameRate(int framesPerSecond) { m_frameInterval = framesPerSecond > 0 ? 1000.0 / framesPerSecond : 1000.0 / 60; }
     // How many frames were shown.
     unsigned frames() const { return m_frames; }
-    // The time spent in present() so far, in ms: the copy to the window, the
+    // The time spent in present() so far, in ms: drawing into the window, the
     // swap and Target::shown.  With frames(), what a frame costs to show.
     double presentMilliseconds() const { return m_presentMs; }
 
@@ -72,8 +73,11 @@ private:
     EventLoop &m_loop;
     const Target m_target;
     std::unique_ptr<Gl> m_gl;
-    void *m_context = nullptr; // EGLContext; the page's
-    unsigned m_framebuffer = 0; // reads the page's texture for the copy
+    bool createShowContext(const int *attributes);
+
+    void *m_context = nullptr;     // EGLContext; the page's
+    void *m_showContext = nullptr; // EGLContext; draws the page's texture into the windows
+    unsigned m_sampler = 0;     // how the page's texture is read
     size_t m_next = 0;          // the surface the next frame goes to
     unsigned m_frames = 0;
     double m_presentMs = 0;

@@ -13,16 +13,31 @@ namespace ewgl {
 // The OpenGL ES functions the surface calls itself: the runtime does not
 // link against an OpenGL library (webgl/gl.h).
 struct EglWindowSurface::Gl {
-#define EWGL_SURFACE_GL(X)                                                     \
-    X(void, GetIntegerv, (GLenum, GLint *))                                    \
-    X(GLboolean, IsEnabled, (GLenum))                                          \
-    X(void, Enable, (GLenum))                                                  \
-    X(void, Disable, (GLenum))                                                 \
-    X(void, GenFramebuffers, (GLsizei, GLuint *))                              \
-    X(void, DeleteFramebuffers, (GLsizei, const GLuint *))                     \
-    X(void, BindFramebuffer, (GLenum, GLuint))                                 \
-    X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))     \
-    X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
+#define EWGL_SURFACE_GL(X) \
+    X(GLuint, CreateShader, (GLenum)) \
+    X(void, ShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
+    X(void, CompileShader, (GLuint)) \
+    X(void, DeleteShader, (GLuint)) \
+    X(GLuint, CreateProgram, ()) \
+    X(void, AttachShader, (GLuint, GLuint)) \
+    X(void, BindAttribLocation, (GLuint, GLuint, const GLchar *)) \
+    X(void, LinkProgram, (GLuint)) \
+    X(void, GetProgramiv, (GLuint, GLenum, GLint *)) \
+    X(void, UseProgram, (GLuint)) \
+    X(void, GenBuffers, (GLsizei, GLuint *)) \
+    X(void, BindBuffer, (GLenum, GLuint)) \
+    X(void, BufferData, (GLenum, GLsizeiptr, const void *, GLenum)) \
+    X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
+    X(void, EnableVertexAttribArray, (GLuint)) \
+    X(void, GenSamplers, (GLsizei, GLuint *)) \
+    X(void, BindSampler, (GLuint, GLuint)) \
+    X(void, SamplerParameteri, (GLuint, GLenum, GLint)) \
+    X(void, BindTexture, (GLenum, GLuint)) \
+    X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, Disable, (GLenum)) \
+    X(void, Clear, (GLbitfield)) \
+    X(void, DrawArrays, (GLenum, GLint, GLsizei)) \
+    X(void, Flush, ())
 #define X(result, name, args) result (*name) args = nullptr;
     EWGL_SURFACE_GL(X)
 #undef X
@@ -48,6 +63,29 @@ std::string eglError(const char *what)
     snprintf(code, sizeof code, "0x%04x", unsigned(eglGetError()));
     return std::string(what) + " failed (EGL error " + code + ")";
 }
+
+// One triangle that covers the window, with the page's texture on it.  The
+// texture and the window both have their origin at the bottom left.
+const char *const vertexShader = R"(#version 300 es
+in vec2 corner;
+out vec2 at;
+void main()
+{
+    at = corner * 0.5 + 0.5;
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+)";
+const char *const fragmentShader = R"(#version 300 es
+precision mediump float;
+uniform sampler2D page;
+in highp vec2 at;
+out vec4 color;
+void main()
+{
+    color = texture(page, at);
+}
+)";
+const GLfloat corners[] = {-1, -1, 3, -1, -1, 3};
 
 } // namespace
 
@@ -88,9 +126,68 @@ bool EglWindowSurface::createGlContext()
         eglDestroyContext(m_target.display, context);
         return false;
     }
-    m_gl->GenFramebuffers(1, &m_framebuffer);
     m_context = context;
+    if (!createShowContext(version)) {
+        const std::string error = m_error;
+        destroyGlContext();
+        m_error = error;
+        return false;
+    }
     m_error.clear();
+    return true;
+}
+
+// The context that draws the page's texture into the windows.  It shares the
+// page's textures and has a state of its own, so that showing a frame neither
+// depends on the page's state nor changes it.
+bool EglWindowSurface::createShowContext(const int *attributes)
+{
+    const EGLSurface surface = m_target.surfaces[m_next];
+    m_showContext = eglCreateContext(m_target.display, m_target.config, m_context, attributes);
+    if (m_showContext == EGL_NO_CONTEXT) {
+        m_error = eglError("making the context that shows the frames");
+        return false;
+    }
+    if (!eglMakeCurrent(m_target.display, surface, surface, m_showContext)) {
+        m_error = eglError("making the context that shows the frames current");
+        return false;
+    }
+    const GLuint program = m_gl->CreateProgram();
+    for (const auto &[type, source] : {std::pair{GLenum(GL_VERTEX_SHADER), vertexShader}, std::pair{GLenum(GL_FRAGMENT_SHADER), fragmentShader}}) {
+        const GLuint shader = m_gl->CreateShader(type);
+        m_gl->ShaderSource(shader, 1, &source, nullptr);
+        m_gl->CompileShader(shader);
+        m_gl->AttachShader(program, shader);
+        m_gl->DeleteShader(shader); // goes with the program
+    }
+    m_gl->BindAttribLocation(program, 0, "corner");
+    m_gl->LinkProgram(program);
+    GLint linked = GL_FALSE;
+    m_gl->GetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        m_error = "the program that shows the frames does not link";
+        return false;
+    }
+    // This state stays as it is: nothing else draws with the context.  Its
+    // objects go with it.
+    m_gl->UseProgram(program);
+    GLuint buffer = 0;
+    m_gl->GenBuffers(1, &buffer);
+    m_gl->BindBuffer(GL_ARRAY_BUFFER, buffer);
+    m_gl->BufferData(GL_ARRAY_BUFFER, sizeof corners, corners, GL_STATIC_DRAW);
+    m_gl->VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    m_gl->EnableVertexAttribArray(0);
+    // The sampler decides over the texture's own parameters: the texture is
+    // the runtime's and has no mipmaps.
+    m_gl->GenSamplers(1, &m_sampler);
+    m_gl->SamplerParameteri(m_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    m_gl->SamplerParameteri(m_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    m_gl->BindSampler(0, m_sampler);
+    m_gl->Disable(GL_DITHER);
+    if (!eglMakeCurrent(m_target.display, surface, surface, m_context)) {
+        m_error = eglError("making the page's context current again");
+        return false;
+    }
     return true;
 }
 
@@ -98,11 +195,13 @@ void EglWindowSurface::destroyGlContext()
 {
     if (!m_context)
         return;
-    // The framebuffer goes with the context.
+    // Their objects go with the contexts.
     eglMakeCurrent(m_target.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (m_showContext)
+        eglDestroyContext(m_target.display, m_showContext);
     eglDestroyContext(m_target.display, m_context);
-    m_context = nullptr;
-    m_framebuffer = 0;
+    m_context = m_showContext = nullptr;
+    m_sampler = 0;
 }
 
 void *EglWindowSurface::glFunction(const char *name)
@@ -121,38 +220,36 @@ void EglWindowSurface::present(unsigned texture, int width, int height)
     const auto spent = [&] { m_presentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); };
     const size_t index = m_next;
     const EGLSurface surface = m_target.surfaces[index];
-    if (m_target.surfaces.size() > 1 && !eglMakeCurrent(m_target.display, surface, surface, m_context)) {
-        m_error = eglError("making the next window surface current");
+    // The texture is drawn, not copied with glBlitFramebuffer: a driver may
+    // do that on the CPU (YakoGL does), pixel by pixel.  What the page drew
+    // has to be on its way to the GPU before the other context reads it.
+    m_gl->Flush();
+    if (!eglMakeCurrent(m_target.display, surface, surface, m_showContext)) {
+        m_error = eglError("making a window surface current");
         spent();
         return;
     }
     EGLint surfaceWidth = 0, surfaceHeight = 0;
     eglQuerySurface(m_target.display, surface, EGL_WIDTH, &surfaceWidth);
     eglQuerySurface(m_target.display, surface, EGL_HEIGHT, &surfaceHeight);
-
-    // The copy depends on the two framebuffer bindings and on the scissor
-    // test, and on nothing else of the context's state.
-    GLint read = 0, draw = 0;
-    m_gl->GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-    m_gl->GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
-    const bool scissor = m_gl->IsEnabled(GL_SCISSOR_TEST);
-    if (scissor)
-        m_gl->Disable(GL_SCISSOR_TEST);
-    m_gl->BindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffer);
-    m_gl->FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    m_gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    // The texture and the window both have their origin at the bottom left.
-    const bool sameSize = width == surfaceWidth && height == surfaceHeight;
-    m_gl->BlitFramebuffer(0, 0, width, height, 0, 0, surfaceWidth, surfaceHeight, GL_COLOR_BUFFER_BIT, sameSize ? GL_NEAREST : GL_LINEAR);
+    const GLint filter = width == surfaceWidth && height == surfaceHeight ? GL_NEAREST : GL_LINEAR;
+    m_gl->SamplerParameteri(m_sampler, GL_TEXTURE_MIN_FILTER, filter);
+    m_gl->SamplerParameteri(m_sampler, GL_TEXTURE_MAG_FILTER, filter);
+    m_gl->Viewport(0, 0, surfaceWidth, surfaceHeight);
+    // Nothing of the window's last frame is needed: a GPU that draws in tiles
+    // need not load it.
+    m_gl->Clear(GL_COLOR_BUFFER_BIT);
+    // Bound anew for each frame: that is when a context sees what another one
+    // changed in a shared texture.
+    m_gl->BindTexture(GL_TEXTURE_2D, texture);
+    m_gl->DrawArrays(GL_TRIANGLES, 0, 3);
     // The texture is the runtime's: nothing of the surface keeps it.
-    m_gl->FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    m_gl->BindTexture(GL_TEXTURE_2D, 0);
     const bool swapped = eglSwapBuffers(m_target.display, surface);
     if (!swapped)
         m_error = eglError("swapping a window surface");
-    m_gl->BindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read));
-    m_gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
-    if (scissor)
-        m_gl->Enable(GL_SCISSOR_TEST);
+    if (!eglMakeCurrent(m_target.display, surface, surface, m_context))
+        m_error = eglError("making the page's context current again");
     if (swapped) {
         m_next = (index + 1) % m_target.surfaces.size();
         ++m_frames;
