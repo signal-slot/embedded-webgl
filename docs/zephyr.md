@@ -15,7 +15,8 @@ V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zeph
 | --- | --- | --- | --- |
 | `v8-hello` | V8 だけを動かす | 使わない | QEMU で最後まで動く |
 | `three-hello` | 無改造の three.js が、何も描かない WebGL の代用品に 201 個のメッシュを描く | 使わない | QEMU で試験が通る |
-| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | Verdin AM62P と Raspberry Pi 4 の実機で、毎秒 60 フレームで動いた |
+| `slint-three` | Slint の画面の一部に three.js のページを埋め込む。製品の使い方に当たる形 | 使う | Verdin AM62P と Raspberry Pi 4 の実機で動いた |
+| `three-gl` | three.js の場面だけを画面いっぱいに出す。Qt は使わない | 使う | Verdin AM62P と Raspberry Pi 4 の実機で、毎秒 60 フレームで動いた |
 | `map-hello`、`map-quick` | qt-mapbox-gl-js から引き継いだ、Mapbox GL JS のアプリケーション | `map-quick` が使う | このリポジトリではビルドしていない |
 
 **YakoGL** は、OS の GPU ドライバなしで GPU を直接動かす、自社の OpenGL ES と EGL の実装である。
@@ -28,7 +29,8 @@ V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zeph
 | ツールチェーン | Zephyr SDK 1.0.1 の aarch64 用 GCC 14.3 を、C11 スレッド付きで作り直したもの。SDK のままの libstdc++ には `std::thread` がない |
 | Python | Zephyr の要求するパッケージが入ったもの。`WEST_PYTHON` で指定する |
 | V8 のチェックアウト | `tools/build-v8.sh` が作る `third_party/v8-build/v8` |
-| YakoGL | `three-gl` だけが使う。`driver/` にボードの定義がある |
+| YakoGL | `slint-three` と `three-gl` が使う。`driver/` にボードの定義がある |
+| no_std 版の Slint | `slint-three` だけが使う。YakoGL の `examples/nostd/README.md` の手順で、公開版にパッチを当てて作る |
 
 環境変数は次のとおり。
 
@@ -255,6 +257,51 @@ three-gl: PASS
 AM62P のパネルをカメラで 3 回撮り、絵に乱れがないことを見た。
 Raspberry Pi 4 の画面は見ていない。
 表示の切り替えは画面の更新を待たないので、更新の途中の窓に次のフレームを描き始めることがありうる。
+
+### Slint の画面に埋め込む
+
+`slint-three` は、小さな計器盤の画面を Slint で描き、その中の `WebGLView` に three.js のページを出す。
+`WebGLView` は Linux 版と同じ部品（`bindings/rust/slint/webgl.slint`）である。
+ページの場面は `three-gl` と同じものを使う。
+
+```sh
+cmake -GNinja -B build-zephyr/slint-three -S zephyr/slint-three -DBOARD=verdin_am62p/am62p54/a53 \
+    -DZEPHYR_MODULES="$YK_MODULES" -DPython3_EXECUTABLE=$WEST_PYTHON \
+    -DSLINT_NOSTD_DIR=<no_std 版の Slint> -DNOSTD_PATCH_DIR=<no_std 版の femtovg と glow があるディレクトリ>
+ninja -C build-zephyr/slint-three
+```
+
+Slint とページは、1 本のスレッドで交互に描く。
+YakoGL が OpenGL ES の呼び出しを 1 スレッドに限るので、Linux 版のように専用のスレッドを使えないためである。
+ページは自分のコンテキストでテクスチャに描き、Slint がそのテクスチャを部品の絵として描く（`runtime/platform/native/eglscenesurface.h`）。
+
+![Verdin AM62P のパネルに出た Slint の画面と、その中の three.js](images/zephyr-am62p-slint-three.jpg)
+
+2026-12-16 に 2 枚のボードで 60 秒ずつ動かし、どれも合格した。
+AM62P では、カメラで Slint の計器と three.js の場面が並んで出ているのを見た。
+Raspberry Pi 4 の画面は見ていない。
+
+| | Verdin AM62P | Raspberry Pi 4 |
+| --- | --- | --- |
+| 画面の大きさ | 1024x600 | 1280x720 |
+| ページの大きさ | 704x504 | 960x624 |
+| 毎秒のフレーム | 44 | 59.8（上限） |
+| ページの JavaScript | 14.3 ms | 4.3 ms |
+| Slint | 2.5 ms | 2.3 ms |
+| コンテキストの切り替えで GPU を待つ時間 | 5.9 ms | 4.7 ms |
+
+**Raspberry Pi 4 のテクスチャの変換**：V3D は、自分の並び（タイル）のテクスチャしか読めない。
+初めはこの並べ替えを毎フレーム CPU がしていて、Slint の時間が 9.0 ms、画面が毎秒 55 フレームだった。
+`CONFIG_YAKOGL_V3D_TFU=y` で GPU の専用回路に任せている。
+
+**コンテキストの切り替えの待ち**：ページは画面の一部なので、窓に直接描く方法は使えず、1 フレームに 2 回コンテキストが替わる。
+YakoGL は、そのたびに GPU の完了を待つ。
+YakoGL の複製でこの待ちを外すと、待ちは 0.0 ms になり、AM62P は毎秒 57 フレームになった。
+YakoGL の GL 層のテストは 1893 件中 1891 件が通り、落ちた 2 件は待つこと自体を確かめるものだった。
+この変更は YakoGL 本体には入れていない。
+
+**AM62P の JavaScript**：CPU は 1250 MHz で動いていた（上限は 1400 MHz）。
+待ちを外しても 1 フレームに 17.4 ms かかり、毎秒 60 フレームの 16.7 ms をわずかに超える。
 
 ## 7. 分かっている問題
 
