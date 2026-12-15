@@ -193,8 +193,11 @@ struct Buffer : Object {
     struct RangeHash {
         size_t operator()(const Range &r) const { return r.offset * 31 + size_t(r.count) * 7 + r.type; }
     };
-    // -1 when the range has no index (only restart markers).
-    std::unordered_map<Range, int64_t, RangeHash> maxIndex;
+    struct Indices {
+        int64_t largest = -1; // not counting restart markers; -1 when there is no other index
+        bool restarts = false; // there is a restart marker among them
+    };
+    std::unordered_map<Range, Indices, RangeHash> indices;
 };
 
 struct Texture : Object {
@@ -371,6 +374,21 @@ struct Context : NativeObject {
     void destroyNative(uint32_t kind, GLuint name, GLsync sync);
     void inspect(Program *program);
     bool validateDraw(const char *function, int64_t maxVertex, int64_t instances);
+    // Primitive restart is always on in WebGL 2.  It is turned on in OpenGL ES
+    // only for the draws whose indices have a marker: with it on, a driver may
+    // have to read all the indices again in each draw to look for markers
+    // (YakoGL does), and we know already that there is none.
+    bool primitiveRestart = false;
+    void setPrimitiveRestart(bool on)
+    {
+        if (on == primitiveRestart)
+            return;
+        primitiveRestart = on;
+        if (on)
+            gl.Enable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        else
+            gl.Disable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    }
     bool hasExtension(const char *name) const { return std::find(extensions.begin(), extensions.end(), name) != extensions.end(); }
 };
 
@@ -1484,7 +1502,7 @@ METHOD(deleteBuffer)
     if (c->vertexArray->elements.get() == buffer) c->vertexArray->elements.reset();
     c->gl.DeleteBuffers(1, &buffer->name);
     buffer->shadow = {};
-    buffer->maxIndex.clear();
+    buffer->indices.clear();
 }
 
 METHOD(bufferData)
@@ -1531,7 +1549,7 @@ METHOD(bufferData)
         // any refusal.
         c->fail(GL_INVALID_ENUM, "bufferData", "unknown usage; the buffer is treated as empty");
         buffer->size = 0;
-        buffer->maxIndex.clear();
+        buffer->indices.clear();
         buffer->shadow.clear();
         buffer->copied = buffer->use == Buffer::Use::Elements;
         return;
@@ -1552,7 +1570,7 @@ METHOD(bufferData)
     }
     buffer->size = size;
     buffer->usage = usage;
-    buffer->maxIndex.clear();
+    buffer->indices.clear();
     buffer->copied = buffer->use == Buffer::Use::Elements
         || (c->gl.queueFailed && !buffer->packed && size && size <= replacedBufferBytes
             && (usage == GL_DYNAMIC_DRAW || usage == GL_STREAM_DRAW));
@@ -1602,7 +1620,7 @@ METHOD(bufferSubData)
     else
         c->gl.BufferSubData(target, GLintptr(destination), GLsizeiptr(size), bytes.data + offset);
     if (buffer->use == Buffer::Use::Elements)
-        buffer->maxIndex.clear();
+        buffer->indices.clear();
 }
 
 METHOD(getBufferParameter)
@@ -3274,40 +3292,39 @@ METHOD(deleteSync)
 
 // ---------------------------------------------------------------- drawing
 
-// How many ranges of an index buffer have their largest index kept.  A
+// How many ranges of an index buffer have what is in them kept.  A
 // multi-draw draws from many ranges of one buffer, frame after frame.
-constexpr size_t maxIndexRanges = 1024;
+constexpr size_t indexRanges = 1024;
 
-// The largest index in a range of an index buffer, not counting the
-// primitive restart marker; -1 when there is none.
-int64_t largestIndex(Buffer *buffer, size_t offset, GLsizei count, GLenum type)
+// What is in a range of an index buffer.
+Buffer::Indices inspectIndices(Buffer *buffer, size_t offset, GLsizei count, GLenum type)
 {
     const Buffer::Range range{offset, count, type};
-    const auto found = buffer->maxIndex.find(range);
-    if (found != buffer->maxIndex.end())
+    const auto found = buffer->indices.find(range);
+    if (found != buffer->indices.end())
         return found->second;
-    int64_t largest = -1;
+    Buffer::Indices result;
     const uint8_t *data = buffer->shadow.data() + offset;
-    if (type == GL_UNSIGNED_SHORT) {
+    const auto inspect = [&]<typename T>(T marker) {
         for (GLsizei i = 0; i < count; ++i) {
-            uint16_t index;
-            memcpy(&index, data + size_t(i) * 2, 2);
-            if (index != 0xFFFF && index > largest) largest = index;
+            T index;
+            memcpy(&index, data + size_t(i) * sizeof(T), sizeof(T));
+            if (index == marker)
+                result.restarts = true;
+            else
+                result.largest = std::max(result.largest, int64_t(index));
         }
-    } else if (type == GL_UNSIGNED_INT) {
-        for (GLsizei i = 0; i < count; ++i) {
-            uint32_t index;
-            memcpy(&index, data + size_t(i) * 4, 4);
-            if (index != 0xFFFFFFFFu && index > largest) largest = index;
-        }
-    } else {
-        for (GLsizei i = 0; i < count; ++i)
-            if (data[i] != 0xFF && data[i] > largest) largest = data[i];
-    }
-    if (buffer->maxIndex.size() >= maxIndexRanges)
-        buffer->maxIndex.clear();
-    buffer->maxIndex.emplace(range, largest);
-    return largest;
+    };
+    if (type == GL_UNSIGNED_SHORT)
+        inspect(uint16_t(0xFFFF));
+    else if (type == GL_UNSIGNED_INT)
+        inspect(uint32_t(0xFFFFFFFFu));
+    else
+        inspect(uint8_t(0xFF));
+    if (buffer->indices.size() >= indexRanges)
+        buffer->indices.clear();
+    buffer->indices.emplace(range, result);
+    return result;
 }
 
 // What OpenGL ES leaves undefined and WebGL turns into an error: a draw that
@@ -3399,10 +3416,12 @@ void drawElementsCommon(const Info &a, bool instanced)
         return c->fail(GL_INVALID_OPERATION, function, "no index buffer is bound");
     if (offset % indexBytes || offset > elements->size || size_t(count) > (elements->size - offset) / indexBytes)
         return c->fail(GL_INVALID_OPERATION, function, "the indices lie outside the index buffer");
-    if (!c->validateDraw(function, count ? largestIndex(elements, offset, count, type) : -1, instances))
+    const Buffer::Indices indices = count ? inspectIndices(elements, offset, count, type) : Buffer::Indices{};
+    if (!c->validateDraw(function, indices.largest, instances))
         return;
     if (count == 0 || instances == 0)
         return;
+    c->setPrimitiveRestart(indices.restarts);
     const void *pointer = reinterpret_cast<const void *>(uintptr_t(offset));
     if (instanced)
         c->gl.DrawElementsInstanced(mode, count, type, pointer, instances);
@@ -3506,18 +3525,23 @@ void multiDrawElementsCommon(const Info &a, bool instanced)
     if (!elements)
         return c->fail(GL_INVALID_OPERATION, function, "no index buffer is bound");
     int64_t maxVertex = -1, maxInstances = instanced ? 0 : 1;
+    bool restarts = false;
     for (GLsizei i = 0; i < draws; ++i) {
         const GLint count = counts.data[i], offset = offsets.data[i], instanceCount = instanced ? instances.data[i] : 1;
         if (count < 0 || offset < 0 || instanceCount < 0)
             return c->fail(GL_INVALID_VALUE, function, "negative count, offset or instance count");
         if (size_t(offset) % indexBytes || size_t(offset) > elements->size || size_t(count) > (elements->size - size_t(offset)) / indexBytes)
             return c->fail(GL_INVALID_OPERATION, function, "the indices lie outside the index buffer");
-        if (count)
-            maxVertex = std::max(maxVertex, largestIndex(elements, size_t(offset), count, type));
+        if (count) {
+            const Buffer::Indices indices = inspectIndices(elements, size_t(offset), count, type);
+            maxVertex = std::max(maxVertex, indices.largest);
+            restarts |= indices.restarts;
+        }
         maxInstances = std::max<int64_t>(maxInstances, instanceCount);
     }
     if (!c->validateDraw(function, maxVertex, maxInstances))
         return;
+    c->setPrimitiveRestart(restarts);
     const GLint drawId = c->program->drawId;
     bool drawn = false;
     for (GLsizei i = 0; i < draws; ++i) {
@@ -3890,7 +3914,6 @@ void createContext(const Info &a)
     // The state WebGL starts with, where it differs from OpenGL ES.
     gl.Viewport(0, 0, c->width, c->height);
     gl.Scissor(0, 0, c->width, c->height);
-    gl.Enable(GL_PRIMITIVE_RESTART_FIXED_INDEX); // always on in WebGL 2
     if (m->host.onLog) {
         const auto text = [&](GLenum name) {
             const char *value = reinterpret_cast<const char *>(gl.GetString(name));

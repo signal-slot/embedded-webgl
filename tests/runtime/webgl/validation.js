@@ -110,6 +110,19 @@ test('drawElements checks the index buffer and the indices in it', () => {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0xFFFF, 2, 1, 3]), gl.STATIC_DRAW);
     gl.drawElements(gl.TRIANGLE_STRIP, 7, gl.UNSIGNED_SHORT, 0);
     assertEqual(gl.getError(), gl.NO_ERROR, 'primitive restart');
+    // It works in each draw that has a marker, whatever was drawn before: the
+    // marker keeps the two halves of this strip of lines apart.
+    for (const [type, List, marker] of [[gl.UNSIGNED_SHORT, Uint16Array, 0xFFFF], [gl.UNSIGNED_INT, Uint32Array, 0xFFFFFFFF],
+                                        [gl.UNSIGNED_BYTE, Uint8Array, 0xFF]]) {
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new List([0, 1, 2, 1, 3]), gl.STATIC_DRAW);
+        gl.drawElements(gl.TRIANGLES, 3, type, 0);
+        black();
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new List([0, 1, marker, 2, 1, 3]), gl.STATIC_DRAW);
+        gl.drawElements(gl.TRIANGLE_STRIP, 3, type, 0);
+        assertEqual(pixel(), [0, 0, 0, 255], 'two vertices and a marker are no triangle');
+        gl.drawElements(gl.TRIANGLE_STRIP, 6, type, 0);
+        assertEqual(gl.getError(), gl.NO_ERROR, 'a marker after a draw without one');
+    }
     // An index buffer cannot be reused for vertices.
     gl.bindBuffer(gl.ARRAY_BUFFER, indices);
     expectError(gl.INVALID_OPERATION, 'index buffer as a vertex buffer');
