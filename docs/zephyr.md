@@ -201,28 +201,29 @@ YakoGL の `tools/board.sh pi4 run` でイメージを起動し、シリアル�
 three-gl: host (74 ms: engine 6, Web APIs 68)
 three-gl: three.module.js imported (147 ms)
 three-gl: three.js r187, WebGL 2.0 (OpenGL ES 3.0 YakoGL), Broadcom V3D 4.2 (YakoGL), 1024x600
-three-gl: first render() 355 ms
+three-gl: first render() 356 ms
 three-gl: programs 3, draw calls 14, triangles 3984, GL error 0
-three-gl: 5.4 frames per second, slowest 189 ms
-three-gl: 321 frames shown, 0 uncaught errors
+three-gl: 50.2 frames per second, slowest 26 ms, render() 3.7 ms a frame
+three-gl: 2975 frames shown, 0 uncaught errors
+three-gl: a frame took 16.0 ms to show after render() (board_show() 4.3 ms of it)
 three-gl: malloc 20 MB in use, at most 25 MB
 three-gl: PASS
 ```
 
-- 60 秒のあいだ 321 フレームを描き、GL のエラーも JavaScript の例外もなかった。YakoGL のランナーの判定は `verdict=done` である。
+- 60 秒のあいだ 2975 フレームを描き、GL のエラーも JavaScript の例外もなかった。YakoGL のランナーの判定は `verdict=done` である。
 - malloc の使用量は最大 25 MB で、36 MB の領域に収まった。ボード層が与える RAM は 144 MB である。
-- 毎秒 5.4 フレームで、1 フレームに約 185 ms かかった。
+- 最初の版は毎秒 5.4 フレームで、1 フレームに約 185 ms かかった。
   内訳を測ると、`render()`（JavaScript）は 3.7 ms、提示は 181.6 ms で、そのうち `board_show()` は 4.3 ms だった。
   残りの約 177 ms は、`glBlitFramebuffer` でのコピーとスワップの中にある。
   YakoGL の `glBlitFramebuffer` は、CPU が 1 画素ずつ変換する実装である（YakoGL の `src/gl/blit.rs`）。
 - この結果を受けて、`EglWindowSurface` はコピーをやめ、ページのテクスチャを GPU で描くようにした。
   描画には、ページとテクスチャを共有する専用のコンテキストを使う。
-  直した版は AM62P で動いた。Raspberry Pi 4 ではまだ動かしていない。
+  上の出力はこの版のもので、毎秒 50 フレーム前後になった。
+  提示は 181.6 ms から 16.0 ms に減った。
 
 ## 7. 分かっている問題
 
 
-- **Raspberry Pi 4 の速さ**：毎秒 5.4 フレームだった原因への対処（6 節）の効果を、実機で測っていない。
 - **共有ボードでの起動**：開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
 - **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。実機で `three-gl` が使ったのは最大 26 MB なので、malloc の領域は大きく減らせる。
