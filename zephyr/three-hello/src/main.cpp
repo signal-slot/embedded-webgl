@@ -33,12 +33,19 @@ double now()
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// What malloc holds now, in MB: V8's pages come from it too.
+size_t mallocMb()
+{
+    sys_memory_stats stats{};
+    return malloc_runtime_stats_get(&stats) == 0 ? stats.allocated_bytes >> 20 : 0;
+}
+
 } // namespace
 
 int main()
 {
     using namespace ewgl;
-    std::printf("three-hello: start\n");
+    std::printf("three-hello: start, malloc %zu MB\n", mallocMb());
 
     // three.js is loaded as a module by its address: the block in the image
     // answers the requests for its two files.
@@ -64,7 +71,8 @@ int main()
     Host host(Platform{loop, &http, &threads}, options);
     host.onConsole = [](LogLevel, const std::string &text) { std::printf("three-hello: %s\n", text.c_str()); };
     host.onUncaught = [](const JsError &error) { std::printf("three-hello: uncaught: %s\n%s\n", error.message.c_str(), error.stack.c_str()); };
-    std::printf("three-hello: host (%.0f ms: engine %.0f, Web APIs %.0f)\n", now() - start, host.engineStartMs, host.webApiStartMs);
+    std::printf("three-hello: host (%.0f ms: engine %.0f, Web APIs %.0f), malloc %zu MB\n", now() - start, host.engineStartMs, host.webApiStartMs,
+                mallocMb());
 
     int exitCode = -1;
     Engine &engine = host.engine();
@@ -100,7 +108,7 @@ int main()
             loop.quit();
             return;
         }
-        std::printf("three-hello: three.module.js imported (%.0f ms)\n", now() - start);
+        std::printf("three-hello: three.module.js imported (%.0f ms), malloc %zu MB\n", now() - start, mallocMb());
         engine.global().set("THREE", *module);
         if (!evaluate("harness.js", ewgl_harness, ewgl_harness_size) || !evaluate("three/null-gl.js", ewgl_test, ewgl_test_size)) {
             exitCode = 1;

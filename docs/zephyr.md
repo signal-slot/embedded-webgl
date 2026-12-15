@@ -58,10 +58,25 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `0003-zephyr-platform.patch` | Zephyr 用のプラットフォーム層。ページは `aligned_alloc` で取り、スレッドは pthread を使う |
 | `0004-zephyr-libc-gaps.patch` | picolibc と Zephyr に欠けている関数の代わり。picolibc の `malloc_usable_size` は値が合わず、ヒープを壊した |
 | `0005-zephyr-no-sampling.patch` | シグナルを使うプロファイラを外す |
+| `0006-zephyr-small-dispatch-table.patch` | JS ディスパッチ表の予約を 256 MB から 4 MB にする（下の「予約はメモリになる」） |
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
 V8 の主な設定は、JIT なし、WebAssembly なし、ポインタ圧縮なし、国際化（ICU）なしである。
+
+### 予約はメモリになる
+
+Linux の V8 は、広いアドレス空間を予約しておき、使うページだけに実メモリを割り当てる。
+Zephyr への移植では、ページを malloc の領域から取るので、予約した大きさがそのまま実メモリになる。
+
+この違いが効いたのが、**JS ディスパッチ表**（関数ごとに、呼び出すコードの場所を持つ表）である。
+V8 は isolate（JavaScript の実行環境）ごとに 256 MB を予約し、64 kB ずつ使っていく。
+Zephyr では、何も実行しないうちに 256 MB が消えていた。
+実際に使う量は、three.js の場面で 192 kB、Mapbox GL JS の地図で 256 kB だった（Linux で測った値）。
+
+パッチ 0006 は、Zephyr 向けのビルドで表を 4 MB（262144 項目）にする。
+`three-hello` の malloc の使用量は、281 MB から 29 MB に減った。
+表が一杯になると、V8 はメモリ不足のメッセージを出してプロセスを終える。
 
 ## 4. QEMU での実行
 
@@ -74,12 +89,12 @@ ninja -C build-zephyr/three-hello run
 `three-hello` の出力の例（2026-12-15）:
 
 ```
-three-hello: host (1390 ms: engine 390, Web APIs 1000)
-three-hello: three.module.js imported (1330 ms)
-three-hello: three.js r187: first render() 2250 ms, then median 300.0 ms
+three-hello: host (730 ms: engine 130, Web APIs 600), malloc 11 MB
+three-hello: three.module.js imported (730 ms), malloc 21 MB
+three-hello: three.js r187: first render() 1450 ms, then median 190.0 ms, slowest 210.0 ms
 three-hello: ok - three.js renders a lit scene of 201 meshes on the WebGL stand-in
 three-hello: 1/1 passed
-three-hello: malloc 281 MB in use, at most 282 MB
+three-hello: malloc 29 MB in use, at most 29 MB
 ```
 
 時間は、負荷の高い開発機の上のエミュレーションの値であり、実機の速さを示さない。
@@ -133,7 +148,7 @@ PowerVR（AM62P の GPU）向けの YakoGL（コミット ddda836c）で、2026-
 ## 6. 分かっている問題
 
 - **実機で動かしていない**：`three-gl` は AM62P 向けにビルドできるところまでである。
-- **メモリ**：`three-hello` の malloc の使用量は 281 MB だった。AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。内訳は調べていない。
+- **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。`three-hello` が使うのは 29 MB なので余裕はあるが、GPU を使う `three-gl` の使用量は実機で測っていない。
 - **終了後の異常終了**：`three-hello` で、`main()` が 0 を返した数秒後に、V8 のワーカースレッドが `abort()` を呼ぶことがあった。およそ 170 回の実行で 1 回だけ起き、原因はまだ分かっていない。
   メッセージは何も出なかった。V8 の検査の失敗ならメッセージが出るので、当時はメッセージを出せなかった abseil の致命的エラーか、C++ の例外による終了が疑わしい。
   呼び出し元を知るための診断（`zephyr/fatal-trace.c`）を入れてある。

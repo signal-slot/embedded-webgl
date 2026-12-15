@@ -1,0 +1,55 @@
+Zephyr: the JS dispatch table reserves 4 MB, not 256 MB
+
+V8 reserves 256 MB of address space for the JS dispatch table of each
+isolate and commits 64 kB segments of it as functions come.  Zephyr has no
+address space to reserve without memory (OS::CanReserveAddressSpace() is
+false, pages come from aligned_alloc), so the whole reservation was taken
+from the heap: an isolate cost 256 MB before it ran anything, and a board
+with less heap than that could not start one.
+
+With v8_zephyr the table is 4 MB (262144 entries) and the handle shift 14.
+A three.js scene was seen to use 192 kB of the table and a Mapbox GL JS map
+256 kB.  A full table ends the process with V8's out of memory message.
+
+The define goes to every toolchain: mksnapshot runs on the build machine
+and writes the handle shift into the builtins.
+
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1614,6 +1614,11 @@
+   if (v8_lower_limits_mode) {
+     defines += [ "V8_LOWER_LIMITS_MODE" ]
+   }
++  if (v8_zephyr) {
++    # For every toolchain: mksnapshot puts the handle shift that goes with
++    # this size into the builtins.
++    defines += [ "V8_SMALL_JS_DISPATCH_TABLE" ]
++  }
+   if (v8_target_is_simulator) {
+     defines += [ "USE_SIMULATOR" ]
+   }
+diff --git a/src/common/globals.h b/src/common/globals.h
+--- a/src/common/globals.h
++++ b/src/common/globals.h
+@@ -617,6 +617,11 @@
+ // iOS has limited virtual address space (64GB); reduce table size to fit more
+ // isolates.
+ constexpr size_t kJSDispatchTableReservationSize = 128 * MB;
++#elif defined(V8_SMALL_JS_DISPATCH_TABLE)
++// Zephyr cannot reserve address space without memory: the whole reservation
++// is taken from the heap, for each isolate.  4 MB hold 262144 entries; a
++// Mapbox GL JS map was seen to use 16384 and a three.js scene 12288.
++constexpr size_t kJSDispatchTableReservationSize = 4 * MB;
+ #else
+ constexpr size_t kJSDispatchTableReservationSize =
+     (V8_LOWER_LIMITS_MODE_BOOL ? 16 : 256) * MB;
+@@ -629,6 +634,8 @@
+ 
+ #if defined(V8_TARGET_OS_IOS)
+ constexpr uint32_t kJSDispatchHandleShift = 9;
++#elif defined(V8_SMALL_JS_DISPATCH_TABLE)
++constexpr uint32_t kJSDispatchHandleShift = 14;
+ #else
+ constexpr uint32_t kJSDispatchHandleShift = V8_LOWER_LIMITS_MODE_BOOL ? 12 : 8;
+ #endif  // defined(V8_TARGET_OS_IOS)
