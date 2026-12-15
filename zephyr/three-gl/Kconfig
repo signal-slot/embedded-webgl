@@ -1,0 +1,30 @@
+mainmenu "three.js on a board's screen through YakoGL"
+
+config THREE_GL_WINDOW_WIDTH
+	int "Window width in pixels"
+	default 1024
+	range 320 4096
+	help
+	  The window the page is shown in.  The default is the panel of the
+	  Verdin AM62P; a board with another panel sets its size in its conf.
+	  The page itself is as large as the window (window.innerWidth).
+
+config THREE_GL_WINDOW_HEIGHT
+	int "Window height in pixels"
+	default 600
+	range 200 4096
+
+config THREE_GL_WINDOW_BUFFERS
+	int "Windows the frames go to in turn"
+	default 1
+	range 1 3
+	help
+	  One where the board layer copies or pans the window (the AM62P, the
+	  Pi 4).  Two or three where the screen flips to a window by address
+	  and scans it in place: the frame being copied is then never the one
+	  on the screen.
+
+config THREE_GL_RUN_FOREVER
+	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
+
+source "Kconfig.zephyr"

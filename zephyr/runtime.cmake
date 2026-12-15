@@ -73,3 +73,9 @@ function(ewgl_zephyr_runtime)
   # Abseil's LowLevelAlloc puts code in a section of its own.
   zephyr_linker_sources(TEXT_SECTIONS "${REPO}/zephyr/map-hello/malloc_hook.ld")
 endfunction()
+
+# On a fatal error, also prints the addresses of code on the faulting
+# thread's stack (fatal-trace.c): what called abort().
+function(ewgl_zephyr_fatal_trace)
+  target_sources(app PRIVATE "${REPO}/zephyr/fatal-trace.c")
+endfunction()

@@ -1,0 +1,140 @@
+# Zephyr での動作
+
+ランタイムは Zephyr の上でも動く。
+V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zephyr の POSIX API から得る。
+2026-12-15 の時点で確かめたのは QEMU（Cortex-A53、2 コア）までで、実機ではまだ動かしていない。
+
+移植の土台は、姉妹リポジトリ qt-mapbox-gl-js のブランチ `feat/zephyr`（コミット 21f55c7）である。
+そこでは、Mapbox GL JS が Toradex Verdin AM62P の上で Qt Quick の項目として動いている。
+
+## 1. アプリケーション
+
+`zephyr/` の下に、段階ごとのアプリケーションがある。
+
+| ディレクトリ | 内容 | GPU | 確かめた範囲 |
+| --- | --- | --- | --- |
+| `v8-hello` | V8 だけを動かす | 使わない | QEMU で最後まで動く |
+| `three-hello` | 無改造の three.js が、何も描かない WebGL の代用品に 201 個のメッシュを描く | 使わない | QEMU で試験が通る |
+| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | AM62P 向けにビルドできる。実機では未実行 |
+| `map-hello`、`map-quick` | qt-mapbox-gl-js から引き継いだ、Mapbox GL JS のアプリケーション | `map-quick` が使う | このリポジトリではビルドしていない |
+
+**YakoGL** は、OS の GPU ドライバなしで GPU を直接動かす、自社の OpenGL ES と EGL の実装である。
+
+## 2. ビルドに要るもの
+
+| もの | 内容 |
+| --- | --- |
+| Zephyr | YakoGL の `west.yml` が指定するコミット（af17c0c8、4.4.99）。QEMU だけなら v4.4.1 でも動いた |
+| ツールチェーン | Zephyr SDK 1.0.1 の aarch64 用 GCC 14.3 を、C11 スレッド付きで作り直したもの。SDK のままの libstdc++ には `std::thread` がない |
+| Python | Zephyr の要求するパッケージが入ったもの。`WEST_PYTHON` で指定する |
+| V8 のチェックアウト | `tools/build-v8.sh` が作る `third_party/v8-build/v8` |
+| YakoGL | `three-gl` だけが使う。`driver/` にボードの定義がある |
+
+環境変数は次のとおり。
+
+```sh
+export ZEPHYR_BASE=<Zephyr のソース>
+export ZEPHYR_SDK_INSTALL_DIR=<スレッド付きツールチェーンの SDK>
+export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
+export WEST_PYTHON=<Python>
+```
+
+## 3. V8 のビルド
+
+```sh
+tools/build-v8-zephyr.sh
+```
+
+このスクリプトは、`zephyr/v8-hello` を構成して Zephyr のコンパイルフラグを読み取り、同じフラグで V8 を静的ライブラリ `out/zephyr-arm64/obj/libv8_monolith.a` にする。
+V8 と、それをリンクするアプリケーションは、同じマクロ、同じ C ライブラリ、同じ ABI を見なければならない。
+そのため、Zephyr のツリーを替えたら V8 も作り直す。
+
+V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置いてあり、スクリプトが当てる。
+当たっているパッチは飛ばすので、何度実行してもよい。
+
+| パッチ | 内容 |
+| --- | --- |
+| `0001-gcc-has-warning.patch`、`0002-gcc-arm64-simd.patch` | V8 を GCC でコンパイルするための修正 |
+| `0003-zephyr-platform.patch` | Zephyr 用のプラットフォーム層。ページは `aligned_alloc` で取り、スレッドは pthread を使う |
+| `0004-zephyr-libc-gaps.patch` | picolibc と Zephyr に欠けている関数の代わり。picolibc の `malloc_usable_size` は値が合わず、ヒープを壊した |
+| `0005-zephyr-no-sampling.patch` | シグナルを使うプロファイラを外す |
+| `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
+| `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
+
+V8 の主な設定は、JIT なし、WebAssembly なし、ポインタ圧縮なし、国際化（ICU）なしである。
+
+## 4. QEMU での実行
+
+```sh
+cmake -GNinja -B build-zephyr/three-hello -S zephyr/three-hello \
+    -DBOARD=qemu_cortex_a53/qemu_cortex_a53/smp -DPython3_EXECUTABLE=$WEST_PYTHON
+ninja -C build-zephyr/three-hello run
+```
+
+`three-hello` の出力の例（2026-12-15）:
+
+```
+three-hello: host (1390 ms: engine 390, Web APIs 1000)
+three-hello: three.module.js imported (1330 ms)
+three-hello: three.js r187: first render() 2250 ms, then median 300.0 ms
+three-hello: ok - three.js renders a lit scene of 201 meshes on the WebGL stand-in
+three-hello: 1/1 passed
+three-hello: malloc 281 MB in use, at most 282 MB
+```
+
+時間は、負荷の高い開発機の上のエミュレーションの値であり、実機の速さを示さない。
+
+## 5. 実機の画面に出す経路
+
+`three-gl` は、ページの絵を EGL のウィンドウへ直接出す。
+ランタイムの側の部品は `EglWindowSurface`（`runtime/platform/native/eglwindowsurface.h`）である。
+ページの OpenGL ES 呼び出しはページのスレッドからドライバへ直接届き、GL 用のスレッドはない。
+YakoGL が、プロセスのすべての GL 呼び出しを 1 つのスレッドで受ける作りだからである。
+
+ウィンドウ、画面への表示、ウォッチドッグは、YakoGL のボード層（`yakogl_board.h`）に任せる。
+ボードは `-DBOARD` だけで選ぶ。
+
+```sh
+cmake -GNinja -B build-zephyr/three-gl -S zephyr/three-gl -DBOARD=verdin_am62p/am62p54/a53 \
+    -DPython3_EXECUTABLE=$WEST_PYTHON "-DZEPHYR_MODULES=<hal_ti>;<fatfs>;<yakogl>/driver;<yakogl>"
+ninja -C build-zephyr/three-gl
+```
+
+YakoGL の `west.yml` から作った west のワークスペースの中では、`-DZEPHYR_MODULES` は要らない。
+
+### Linux での確認
+
+同じ `EglWindowSurface` は Linux でも試験している。
+`ewgl-run-native --gl-window 幅x高さ` が、2 枚の pbuffer をウィンドウの代わりにして、この経路でページを動かす。
+WebGL の試験と three.js の場面がこの経路でも通り（`native.window.*`）、three.js の場面は従来の経路と同じ画素になった。
+
+### YakoGL をホストで動かす確認
+
+YakoGL は、GL の本体とシェーダコンパイラをホスト用にもビルドできる（`YAKOGL_OSAL=linux`）。
+GPU のメモリは malloc で取り、何も描かないが、呼び出しの検査とシェーダのコンパイルは実機と同じコードが行う。
+これを `ewgl-run-native` にリンクしたものが `ewgl-run-yakogl` である。
+
+```sh
+cmake -S <yakogl> -B <dir> -DYAKOGL_OSAL=linux -DYAKOGL_GPU=powervr -DYAKOGL_SHADERC=online \
+    -DYAKOGL_REPORT_ES2=OFF -DYAKOGL_CARGO_PROFILE=release
+cmake --build <dir> --target yakogl_archive
+cmake -B build -DEWGL_YAKOGL_HOST_LIB=<dir>/libyakogl.a && ninja -C build ewgl-run-yakogl
+build/ewgl-run-yakogl --audio null --wait --timeout 20000 --gl-window 1024x600 \
+    --import THREE=third_party/three/npm/build/three.module.js zephyr/three-gl/src/scene.js
+```
+
+PowerVR（AM62P の GPU）向けの YakoGL（コミット ddda836c）で、2026-12-15 に次の結果を得た。
+
+- `zephyr/three-gl/src/scene.js`：3 つのプログラム（MeshStandardMaterial、MeshLambertMaterial、LineBasicMaterial）がすべてリンクでき、GL エラーは 0 だった。
+- `tests/three/scene.js`（影を使う）：フラグメントシェーダのコンパイルが拒否された。
+  メッセージは `'getShadow' : a sampler argument chosen at run time is not lowered yet` である。
+  three.js の影（シャドウマップ）は、YakoGL のコンパイラがこの形を扱えるようになるまで使えない。
+
+## 6. 分かっている問題
+
+- **実機で動かしていない**：`three-gl` は AM62P 向けにビルドできるところまでである。
+- **メモリ**：`three-hello` の malloc の使用量は 281 MB だった。AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。内訳は調べていない。
+- **終了後の異常終了**：`three-hello` で、`main()` が 0 を返した数秒後に、V8 のワーカースレッドが `abort()` を呼ぶことがあった。およそ 170 回の実行で 1 回だけ起き、原因はまだ分かっていない。
+  メッセージは何も出なかった。V8 の検査の失敗ならメッセージが出るので、当時はメッセージを出せなかった abseil の致命的エラーか、C++ の例外による終了が疑わしい。
+  呼び出し元を知るための診断（`zephyr/fatal-trace.c`）を入れてある。
+- **影**：5 節のとおり、YakoGL のコンパイラが three.js の影のシェーダを拒否する。

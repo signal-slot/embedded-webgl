@@ -1,0 +1,40 @@
+abseil: a FATAL raw log message is printed on Zephyr
+
+Apply in V8's third_party/abseil-cpp (its own git checkout).
+
+- raw_logging.cc: on Zephyr the message goes to the console through stdio.
+  abseil knew no way to write there (no POSIX write() on a descriptor of
+  its own, no signals), so ABSL_RAW_LOG(FATAL, ...) dropped its message and
+  only called abort(): a failed pthread call in a Mutex or CondVar could not
+  be told from any other abort.
+
+diff --git a/absl/base/internal/raw_logging.cc b/absl/base/internal/raw_logging.cc
+index 8537f3e..f62c148 100644
+--- a/absl/base/internal/raw_logging.cc
++++ b/absl/base/internal/raw_logging.cc
+@@ -73,6 +73,15 @@
+ #undef ABSL_HAVE_RAW_IO
+ #endif
+ 
++// Zephyr has no signals and no STDERR_FILENO: the message goes to the
++// console through stdio.  Without this a FATAL message was dropped, and
++// only abort() was seen.
++#ifdef __ZEPHYR__
++#include <cstdio>
++#define ABSL_HAVE_ZEPHYR_STDIO 1
++#define ABSL_LOW_LEVEL_WRITE_SUPPORTED 1
++#endif
++
+ namespace absl {
+ ABSL_NAMESPACE_BEGIN
+ namespace raw_log_internal {
+@@ -235,6 +244,9 @@ void AsyncSignalSafeWriteError(const char* s, size_t len) {
+   syscall(SYS_write, STDERR_FILENO, s, len);
+ #elif defined(ABSL_HAVE_POSIX_WRITE)
+   write(STDERR_FILENO, s, len);
++#elif defined(ABSL_HAVE_ZEPHYR_STDIO)
++  std::fwrite(s, 1, len, stderr);
++  std::fflush(stderr);
+ #elif defined(ABSL_HAVE_RAW_IO)
+   _write(/* stderr */ 2, s, static_cast<unsigned>(len));
+ #else

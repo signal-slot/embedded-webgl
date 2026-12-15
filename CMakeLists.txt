@@ -301,6 +301,23 @@ target_compile_options(ewgl-run-native PRIVATE -Wall -Wextra)
 target_compile_definitions(ewgl-run-native PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
 target_link_libraries(ewgl-run-native PRIVATE ewgl-native v8 PkgConfig::egl)
 
+# ewgl-run-native on YakoGL built for this machine (its Linux OSAL: the real
+# GL core and shader compiler, GPU memory from malloc, nothing is rendered).
+# What a board's GPU driver refuses of a page (a call, a shader) shows here
+# before a board is needed.  The pictures are empty: only tests that do not
+# read pixels pass.  YakoGL takes all calls on one thread: use --gl-window.
+#   -DEWGL_YAKOGL_HOST_LIB=<libyakogl.a of YAKOGL_OSAL=linux, YAKOGL_REPORT_ES2=OFF>
+set(EWGL_YAKOGL_HOST_LIB "" CACHE FILEPATH "libyakogl.a built with YAKOGL_OSAL=linux")
+if(EWGL_YAKOGL_HOST_LIB)
+    add_executable(ewgl-run-yakogl examples/run-native/main.cpp)
+    target_compile_options(ewgl-run-yakogl PRIVATE -Wall -Wextra)
+    target_compile_definitions(ewgl-run-yakogl PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
+    # The whole archive first: its egl* functions are then the program's own,
+    # before the system's libEGL that ewgl-native names.
+    target_link_libraries(ewgl-run-yakogl PRIVATE -Wl,--whole-archive ${EWGL_YAKOGL_HOST_LIB} -Wl,--no-whole-archive
+        ewgl-native v8 m pthread dl)
+endif()
+
 # The C interface, used from a C program.
 # WebGPU through the C interface.
 add_executable(ewgl-capi-webgpu-test tests/capi/webgpu.c)

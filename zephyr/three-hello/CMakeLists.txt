@@ -16,6 +16,7 @@ ewgl_zephyr_runtime(
     platform/native/eventloop.cpp
     platform/native/threadfactory.cpp
   PRELUDE src/main.cpp)
+ewgl_zephyr_fatal_trace()
 
 set(THREE_JS_DIR "${REPO}/third_party/three/npm/build" CACHE PATH "The directory of three.module.js")
 
