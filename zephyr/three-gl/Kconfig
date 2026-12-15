@@ -19,6 +19,8 @@ config THREE_GL_WINDOW_BUFFERS
 	default 1
 	range 1 3
 	help
+	  With three the GPU draws one frame while the page makes the next.
+
 	  The board's window is this many times as high, and the frames are
 	  drawn into its parts in turn.  More than one where the screen scans
 	  the window's memory (board_show() copies nothing): the frame being

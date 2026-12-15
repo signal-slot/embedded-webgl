@@ -58,6 +58,19 @@ public:
     // its state are as they were when this returns.
     virtual unsigned drawingTexture(int /*width*/, int /*height*/, bool /*alpha*/) { return 0; }
 
+    // Whether the runtime may draw its frames straight into the context's
+    // framebuffer 0, for a drawing buffer of this size and kind: it is then
+    // exactly `width` x `height` pixels, has alpha if and only if `alpha`,
+    // and has 24 bits of depth and 8 of stencil.  The runtime then shows a
+    // frame with presentWindow() and not with present().  Asked at each
+    // change of size.
+    virtual bool drawsIntoWindow(int /*width*/, int /*height*/, bool /*alpha*/) { return false; }
+
+    // Shows what was drawn into framebuffer 0, whose content is undefined
+    // when this returns.  The context and its state, the bindings of the
+    // framebuffers as well, are as they were.
+    virtual void presentWindow() {}
+
     // For a renderer of the runtime that draws in an OpenGL ES context of its
     // own (WebGPU): what that context shares the surface's textures through.
     // A texture of drawingTexture() is then a texture of that context too.

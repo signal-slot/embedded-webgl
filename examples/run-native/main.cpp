@@ -3,7 +3,7 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--gl-window WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
+//                        [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
 //                        [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
@@ -14,7 +14,8 @@
 // --gl gives the scripts a surface of that size to draw on with WebGL.
 // --gl-window does the same with the surface of a board without a window
 // system (EglWindowSurface): the frames are copied to two windows in turn,
-// here two pbuffers.
+// here two pbuffers.  With --gl-window the page draws into them itself, with
+// --gl-window-texture into a texture that is drawn into them.
 // Nothing is shown, and no window system is needed where the OpenGL ES
 // driver can do without one.  The process exits with 77 when no OpenGL ES 3
 // context can be made.  __runner.screenshot(path) saves the newest frame as
@@ -259,7 +260,9 @@ struct PbufferWindows {
     }
 
     // Empty when the windows were made, else what failed.
-    std::string open(int w, int h)
+    // With `depth` the page can draw into the windows itself; without, it
+    // draws into a texture that is then drawn into them.
+    std::string open(int w, int h, bool depth)
     {
         // A display that needs no window system when the driver has one.
         const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
@@ -272,7 +275,8 @@ struct PbufferWindows {
         if (!eglBindAPI(EGL_OPENGL_ES_API))
             return "eglBindAPI(EGL_OPENGL_ES_API) failed";
         const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8,
-                                 EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+                                 EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+                                 EGL_DEPTH_SIZE, depth ? 24 : 0, EGL_STENCIL_SIZE, depth ? 8 : 0, EGL_NONE};
         EGLint count = 0;
         if (!eglChooseConfig(display, wanted, &config, 1, &count) || count != 1)
             return "no EGL configuration for OpenGL ES 3 with pbuffers";
@@ -357,7 +361,7 @@ int main(int argc, char **argv)
     std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize, audioMode;
     double audioCaptureSeconds = 0;
     int timeout = 10000;
-    bool wait = false, worker = false, windows = false;
+    bool wait = false, worker = false, windows = false, windowDepth = true;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool more = i + 1 < argc;
@@ -370,6 +374,7 @@ int main(int argc, char **argv)
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
         else if (arg == "--gl-window" && more) { surfaceSize = argv[++i]; windows = true; }
+        else if (arg == "--gl-window-texture" && more) { surfaceSize = argv[++i]; windows = true; windowDepth = false; }
         else if (arg == "--audio" && more) audioMode = argv[++i];
         else if (arg == "--audio-capture" && more) audioCaptureSeconds = atof(argv[++i]);
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
@@ -385,7 +390,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--gl-window WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
+                        "                       [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
                         "                       [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
@@ -436,7 +441,7 @@ int main(int argc, char **argv)
         }
         std::string problem;
         if (windows) {
-            problem = pbuffers.open(width, height);
+            problem = pbuffers.open(width, height, windowDepth);
             auto made = std::make_unique<ewgl::EglWindowSurface>(loop, pbuffers.target());
             if (problem.empty() && !made->createGlContext())
                 problem = made->error();

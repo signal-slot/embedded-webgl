@@ -286,7 +286,13 @@ struct Context : NativeObject {
 
     // The drawing buffer.  `color` is the surface's texture for this frame
     // (Surface::drawingTexture()), or `ownColor` when the surface has none.
+    // With `window` it is framebuffer 0 of the context instead, and these are
+    // not used (Surface::drawsIntoWindow()).
     GLuint fbo = 0, color = 0, ownColor = 0, depthStencil = 0;
+    bool window = false;
+    GLuint drawingFramebuffer() const { return window ? 0 : fbo; }
+    // What OpenGL ES calls the colour of the drawing buffer.
+    GLenum drawingColor() const { return window ? GL_BACK : GL_COLOR_ATTACHMENT0; }
     int width = 0, height = 0;
     bool alpha = true, dirty = false, presentPosted = false;
 
@@ -354,6 +360,8 @@ struct Context : NativeObject {
     }
     bool createDrawingBuffer(int w, int h);
     void clearDrawingBuffer();
+    void bindDrawingBuffer();
+    void bindPageFramebuffers();
     void touchDrawingBuffer(bool draw, bool read);
     void markDirty();
     void present();
@@ -503,10 +511,19 @@ bool Context::createDrawingBuffer(int w, int h)
 {
     w = std::clamp(w, 1, std::min(maxTextureSize, maxRenderbufferSize));
     h = std::clamp(h, 1, std::min(maxTextureSize, maxRenderbufferSize));
-    if (w == width && h == height && fbo)
+    if (w == width && h == height && (fbo || window))
         return true;
     width = w;
     height = h;
+    window = m.surface.drawsIntoWindow(w, h, alpha);
+    if (window) {
+        color = 0;
+        bindDrawingBuffer();
+        clearDrawingBuffer();
+        clearPending = false;
+        bindPageFramebuffers();
+        return true;
+    }
     if (!fbo) {
         gl.GenFramebuffers(1, &fbo);
         gl.GenRenderbuffers(1, &depthStencil);
@@ -537,6 +554,7 @@ bool Context::createDrawingBuffer(int w, int h)
     gl.BindFramebuffer(GL_FRAMEBUFFER, fbo);
     gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
     gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthStencil);
+    bindDrawingBuffer();
     const bool complete = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (complete)
         clearDrawingBuffer();
@@ -545,9 +563,24 @@ bool Context::createDrawingBuffer(int w, int h)
     Texture *texture = units[size_t(activeUnit)].textures[0].get();
     gl.BindTexture(GL_TEXTURE_2D, texture ? texture->name : 0);
     gl.BindRenderbuffer(GL_RENDERBUFFER, renderbuffer ? renderbuffer->name : 0);
-    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer ? drawFramebuffer->name : fbo);
-    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer ? readFramebuffer->name : fbo);
+    bindPageFramebuffers();
     return complete;
+}
+
+// Binds the drawing buffer, which may have become another framebuffer, and
+// tells it the page's drawBuffers() and readBuffer().
+void Context::bindDrawingBuffer()
+{
+    gl.BindFramebuffer(GL_FRAMEBUFFER, drawingFramebuffer());
+    const GLenum draw = drawBack ? drawingColor() : GLenum(GL_NONE);
+    gl.DrawBuffers(1, &draw);
+    gl.ReadBuffer(readBack ? drawingColor() : GLenum(GL_NONE));
+}
+
+void Context::bindPageFramebuffers()
+{
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer ? drawFramebuffer->name : drawingFramebuffer());
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer ? readFramebuffer->name : drawingFramebuffer());
 }
 
 // Clears the drawing buffer, which is bound, to transparent black, whatever
@@ -585,7 +618,7 @@ void Context::touchDrawingBuffer(bool draw, bool read)
         return;
     clearPending = false;
     if (drawFramebuffer)
-        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawingFramebuffer());
     clearDrawingBuffer();
     if (drawFramebuffer)
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer->name);
@@ -604,12 +637,18 @@ void Context::present()
     // The depth and the stencil of this frame are not needed any more: a GPU
     // that draws in tiles need not write them to memory.
     static const GLenum depthStencil[] = {GL_DEPTH_STENCIL_ATTACHMENT};
+    static const GLenum windowDepthStencil[] = {GL_DEPTH, GL_STENCIL};
     if (drawFramebuffer)
-        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-    gl.InvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, depthStencil);
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawingFramebuffer());
+    if (window)
+        gl.InvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 2, windowDepthStencil);
+    else
+        gl.InvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, depthStencil);
     if (drawFramebuffer)
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer->name);
     clearPending = true;
+    if (window)
+        return m.surface.presentWindow();
     m.surface.present(color, width, height);
     // The next frame goes into another texture while the scene shows this one.
     // The page cannot tell: without preserveDrawingBuffer the drawing buffer
@@ -715,6 +754,7 @@ void Context::lose()
     }
     garbage.clear();
     fbo = color = ownColor = depthStencil = 0;
+    window = false;
     m.surface.destroyGlContext();
 }
 
@@ -2928,7 +2968,7 @@ METHOD(bindFramebuffer)
     if (target != GL_READ_FRAMEBUFFER) c->drawFramebuffer.reset(framebuffer);
     if (target != GL_DRAW_FRAMEBUFFER) c->readFramebuffer.reset(framebuffer);
     // WebGL's framebuffer `null` is the canvas' drawing buffer.
-    c->gl.BindFramebuffer(target, framebuffer ? framebuffer->name : c->fbo);
+    c->gl.BindFramebuffer(target, framebuffer ? framebuffer->name : c->drawingFramebuffer());
 }
 
 METHOD(bindRenderbuffer)
@@ -2953,11 +2993,11 @@ METHOD(deleteFramebuffer)
     // OpenGL would fall back to its framebuffer 0, which is not the drawing buffer.
     if (c->drawFramebuffer.get() == framebuffer) {
         c->drawFramebuffer.reset();
-        c->gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, c->fbo);
+        c->gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, c->drawingFramebuffer());
     }
     if (c->readFramebuffer.get() == framebuffer) {
         c->readFramebuffer.reset();
-        c->gl.BindFramebuffer(GL_READ_FRAMEBUFFER, c->fbo);
+        c->gl.BindFramebuffer(GL_READ_FRAMEBUFFER, c->drawingFramebuffer());
     }
     c->gl.DeleteFramebuffers(1, &framebuffer->name);
     framebuffer->attachments.clear();
@@ -3081,12 +3121,13 @@ METHOD(drawBuffers)
         }
         framebuffer->drawBuffers = buffers;
     } else {
-        // The drawing buffer is called BACK in WebGL and is colour attachment 0 here.
+        // The drawing buffer is called BACK in WebGL; here it may be the
+        // colour attachment 0 of a framebuffer object.
         if (buffers.size() != 1 || (buffers[0] != GL_BACK && buffers[0] != GL_NONE))
             return c->fail(GL_INVALID_OPERATION, "drawBuffers", "the drawing buffer takes [BACK] or [NONE]");
         c->drawBack = buffers[0] == GL_BACK;
         if (c->drawBack)
-            buffers[0] = GL_COLOR_ATTACHMENT0;
+            buffers[0] = c->drawingColor();
     }
     c->gl.DrawBuffers(GLsizei(buffers.size()), buffers.data());
 }
@@ -3099,7 +3140,7 @@ METHOD(invalidateFramebuffer)
     if (!enumList(a, 1, attachments))
         return;
     const bool drawingBuffer = target == GL_READ_FRAMEBUFFER ? !c->readFramebuffer : !c->drawFramebuffer;
-    if (drawingBuffer) {
+    if (drawingBuffer && !c->window) {
         for (GLenum &attachment : attachments)
             attachment = attachment == GL_COLOR ? GL_COLOR_ATTACHMENT0 : attachment == GL_DEPTH ? GL_DEPTH_ATTACHMENT
                 : attachment == GL_STENCIL ? GL_STENCIL_ATTACHMENT : attachment;
@@ -3117,8 +3158,8 @@ METHOD(blitFramebuffer)
 }
 
 // readBuffer(BACK, NONE or COLOR_ATTACHMENTi): where readPixels and the copies
-// read from.  The drawing buffer is a framebuffer object here, and BACK is
-// its colour attachment 0.
+// read from.  The drawing buffer may be a framebuffer object here, and BACK is
+// then its colour attachment 0.
 METHOD(readBuffer)
 {
     SELF;
@@ -3134,7 +3175,7 @@ METHOD(readBuffer)
     if (attachment)
         return c->fail(GL_INVALID_OPERATION, "readBuffer", "the drawing buffer takes BACK or NONE");
     c->readBack = source == GL_BACK;
-    c->gl.ReadBuffer(c->readBack ? GLenum(GL_COLOR_ATTACHMENT0) : GLenum(GL_NONE));
+    c->gl.ReadBuffer(c->readBack ? c->drawingColor() : GLenum(GL_NONE));
 }
 
 // readPixels(x, y, width, height, format, type, view[, dstOffset])

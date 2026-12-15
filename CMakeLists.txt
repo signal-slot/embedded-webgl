@@ -438,6 +438,10 @@ foreach(test ${webgl_tests})
     add_test(NAME native.window.webgl.${name} COMMAND ewgl-run-native --wait --gl-window 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(native.window.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    # There the page draws into the windows itself; when it cannot, into a texture that is drawn into them.
+    add_test(NAME native.window-texture.webgl.${name} COMMAND ewgl-run-native --wait --gl-window-texture 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-texture-webgl-${name}.png
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+    set_tests_properties(native.window-texture.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 # Tests of WebGPU (runtime/webgpu) on the graphics driver of the machine.
 # They need no display.  The canvas tests are below, with a surface.
@@ -614,6 +618,8 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
     add_test(NAME native.window.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl-window 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-three-scene.png ${three}/scene.js)
+    add_test(NAME native.window-texture.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl-window-texture 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-texture-three-scene.png ${three}/scene.js)
     add_test(NAME native.three.extensions COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-extensions.png ${three}/extensions.js)
     add_test(NAME native.three.addons COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json

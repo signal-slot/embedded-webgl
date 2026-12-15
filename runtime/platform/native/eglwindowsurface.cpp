@@ -37,7 +37,8 @@ struct EglWindowSurface::Gl {
     X(void, Disable, (GLenum)) \
     X(void, Clear, (GLbitfield)) \
     X(void, DrawArrays, (GLenum, GLint, GLsizei)) \
-    X(void, Flush, ())
+    X(void, Flush, ()) \
+    X(void, Finish, ())
 #define X(result, name, args) result (*name) args = nullptr;
     EWGL_SURFACE_GL(X)
 #undef X
@@ -56,6 +57,8 @@ struct EglWindowSurface::Gl {
 };
 
 namespace {
+
+const EGLint contextVersion[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
 
 std::string eglError(const char *what)
 {
@@ -107,8 +110,7 @@ bool EglWindowSurface::createGlContext()
         m_error = "the surface was given no display or no window surface";
         return false;
     }
-    const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
-    const EGLContext context = eglCreateContext(m_target.display, m_target.config, EGL_NO_CONTEXT, version);
+    const EGLContext context = eglCreateContext(m_target.display, m_target.config, EGL_NO_CONTEXT, contextVersion);
     if (context == EGL_NO_CONTEXT) {
         m_error = eglError("making the page's OpenGL ES 3 context");
         return false;
@@ -127,23 +129,20 @@ bool EglWindowSurface::createGlContext()
         return false;
     }
     m_context = context;
-    if (!createShowContext(version)) {
-        const std::string error = m_error;
-        destroyGlContext();
-        m_error = error;
-        return false;
-    }
     m_error.clear();
     return true;
 }
 
 // The context that draws the page's texture into the windows.  It shares the
 // page's textures and has a state of its own, so that showing a frame neither
-// depends on the page's state nor changes it.
-bool EglWindowSurface::createShowContext(const int *attributes)
+// depends on the page's state nor changes it.  Made for the first frame that
+// needs it: a page that draws into the windows itself never does.
+bool EglWindowSurface::createShowContext()
 {
     const EGLSurface surface = m_target.surfaces[m_next];
-    m_showContext = eglCreateContext(m_target.display, m_target.config, m_context, attributes);
+    if (m_showContext) // an attempt that failed
+        eglDestroyContext(m_target.display, m_showContext);
+    m_showContext = eglCreateContext(m_target.display, m_target.config, m_context, contextVersion);
     if (m_showContext == EGL_NO_CONTEXT) {
         m_error = eglError("making the context that shows the frames");
         return false;
@@ -166,6 +165,7 @@ bool EglWindowSurface::createShowContext(const int *attributes)
     m_gl->GetProgramiv(program, GL_LINK_STATUS, &linked);
     if (!linked) {
         m_error = "the program that shows the frames does not link";
+        eglMakeCurrent(m_target.display, surface, surface, m_context);
         return false;
     }
     // This state stays as it is: nothing else draws with the context.  Its
@@ -184,10 +184,6 @@ bool EglWindowSurface::createShowContext(const int *attributes)
     m_gl->SamplerParameteri(m_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     m_gl->BindSampler(0, m_sampler);
     m_gl->Disable(GL_DITHER);
-    if (!eglMakeCurrent(m_target.display, surface, surface, m_context)) {
-        m_error = eglError("making the page's context current again");
-        return false;
-    }
     return true;
 }
 
@@ -202,6 +198,8 @@ void EglWindowSurface::destroyGlContext()
     eglDestroyContext(m_target.display, m_context);
     m_context = m_showContext = nullptr;
     m_sampler = 0;
+    m_direct = false;
+    m_waiting = none;
 }
 
 void *EglWindowSurface::glFunction(const char *name)
@@ -224,8 +222,9 @@ void EglWindowSurface::present(unsigned texture, int width, int height)
     // do that on the CPU (YakoGL does), pixel by pixel.  What the page drew
     // has to be on its way to the GPU before the other context reads it.
     m_gl->Flush();
-    if (!eglMakeCurrent(m_target.display, surface, surface, m_showContext)) {
-        m_error = eglError("making a window surface current");
+    if (m_sampler ? !eglMakeCurrent(m_target.display, surface, surface, m_showContext) : !createShowContext()) {
+        if (m_sampler)
+            m_error = eglError("making a window surface current");
         spent();
         return;
     }
@@ -245,18 +244,91 @@ void EglWindowSurface::present(unsigned texture, int width, int height)
     m_gl->DrawArrays(GL_TRIANGLES, 0, 3);
     // The texture is the runtime's: nothing of the surface keeps it.
     m_gl->BindTexture(GL_TEXTURE_2D, 0);
-    const bool swapped = eglSwapBuffers(m_target.display, surface);
-    if (!swapped)
-        m_error = eglError("swapping a window surface");
-    if (!eglMakeCurrent(m_target.display, surface, surface, m_context))
+    swap();
+    const EGLSurface next = m_target.surfaces[m_next];
+    if (!eglMakeCurrent(m_target.display, next, next, m_context))
         m_error = eglError("making the page's context current again");
-    if (swapped) {
-        m_next = (index + 1) % m_target.surfaces.size();
-        ++m_frames;
-        if (m_target.shown)
-            m_target.shown(index);
-    }
     spent();
+}
+
+bool EglWindowSurface::drawsIntoWindow(int width, int height, bool alpha)
+{
+    m_direct = false;
+    if (!m_context)
+        return false;
+    const auto has = [this](EGLint attribute) {
+        EGLint bits = 0;
+        eglGetConfigAttrib(m_target.display, m_target.config, attribute, &bits);
+        return bits;
+    };
+    if (has(EGL_DEPTH_SIZE) != 24 || has(EGL_STENCIL_SIZE) != 8 || has(EGL_ALPHA_SIZE) != (alpha ? 8 : 0))
+        return false;
+    for (const EGLSurface surface : m_target.surfaces) {
+        EGLint surfaceWidth = 0, surfaceHeight = 0;
+        eglQuerySurface(m_target.display, surface, EGL_WIDTH, &surfaceWidth);
+        eglQuerySurface(m_target.display, surface, EGL_HEIGHT, &surfaceHeight);
+        if (surfaceWidth != width || surfaceHeight != height)
+            return false;
+    }
+    m_direct = true;
+    return true;
+}
+
+void EglWindowSurface::presentWindow()
+{
+    if (!m_context)
+        return;
+    const auto began = std::chrono::steady_clock::now();
+    const size_t index = m_next;
+    if (swap() && m_next != index) {
+        // The same context on another surface: the driver has nothing to
+        // wait for, as it would have with another context.
+        const EGLSurface next = m_target.surfaces[m_next];
+        if (!eglMakeCurrent(m_target.display, next, next, m_context))
+            m_error = eglError("making the next window surface current");
+    }
+    m_presentMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+}
+
+// Swaps the surface that is current, the one of m_next, and goes on to the
+// next.  False when the frame was lost.
+bool EglWindowSurface::swap()
+{
+    const size_t index = m_next;
+    if (!eglSwapBuffers(m_target.display, m_target.surfaces[index])) {
+        m_error = eglError("swapping a window surface");
+        return false;
+    }
+    m_next = (index + 1) % m_target.surfaces.size();
+    ++m_frames;
+    if (!m_target.pipelined) {
+        show(index);
+        return true;
+    }
+    // The swap waited for the frame before this one: that one is complete.
+    if (m_waiting != none)
+        show(m_waiting);
+    m_waiting = index;
+    showNewestLater();
+    return true;
+}
+
+void EglWindowSurface::show(size_t index)
+{
+    if (m_target.shown)
+        m_target.shown(index);
+}
+
+// The page may draw no other frame, and nothing would show this one.
+void EglWindowSurface::showNewestLater()
+{
+    m_loop.postFromAnyThread([this, alive = m_alive, frame = m_frames] {
+        if (!*alive || frame != m_frames || m_waiting == none)
+            return;
+        m_gl->Finish();
+        show(m_waiting);
+        m_waiting = none;
+    }, 4 * m_frameInterval);
 }
 
 void EglWindowSurface::requestFrame(std::function<void()> callback)
