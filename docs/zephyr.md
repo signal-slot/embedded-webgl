@@ -15,7 +15,7 @@ V8 は JIT なし（jitless）でビルドし、スレッドやメモリは Zeph
 | --- | --- | --- | --- |
 | `v8-hello` | V8 だけを動かす | 使わない | QEMU で最後まで動く |
 | `three-hello` | 無改造の three.js が、何も描かない WebGL の代用品に 201 個のメッシュを描く | 使わない | QEMU で試験が通る |
-| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | Verdin AM62P の実機で画面に出た。Raspberry Pi 4 向けはビルドまで |
+| `three-gl` | three.js の場面を、YakoGL でボードの画面に出す。Qt は使わない | 使う | Verdin AM62P の実機で画面に出た。Raspberry Pi 4 の実機で 60 秒動いて合格した |
 | `map-hello`、`map-quick` | qt-mapbox-gl-js から引き継いだ、Mapbox GL JS のアプリケーション | `map-quick` が使う | このリポジトリではビルドしていない |
 
 **YakoGL** は、OS の GPU ドライバなしで GPU を直接動かす、自社の OpenGL ES と EGL の実装である。
@@ -46,8 +46,9 @@ tools/build-v8-zephyr.sh
 ```
 
 このスクリプトは、`zephyr/v8-hello` を構成して Zephyr のコンパイルフラグを読み取り、同じフラグで V8 を静的ライブラリ `out/zephyr-arm64/obj/libv8_monolith.a` にする。
-V8 と、それをリンクするアプリケーションは、同じマクロ、同じ C ライブラリ、同じ ABI を見なければならない。
+V8 と、それをリンクするアプリケーションは、同じ C ライブラリ、同じ ABI を見なければならない。
 そのため、Zephyr のツリーを替えたら V8 も作り直す。
+ボードを替えただけなら作り直さない（下の「一つの V8 を全部のボードで使う」）。
 
 V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置いてあり、スクリプトが当てる。
 当たっているパッチは飛ばすので、何度実行してもよい。
@@ -59,6 +60,7 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `0004-zephyr-libc-gaps.patch` | picolibc と Zephyr に欠けている関数の代わり。picolibc の `malloc_usable_size` は値が合わず、ヒープを壊した |
 | `0005-zephyr-no-sampling.patch` | シグナルを使うプロファイラを外す |
 | `0006-zephyr-small-dispatch-table.patch` | JS ディスパッチ表の予約を 256 MB から 4 MB にする（下の「予約はメモリになる」） |
+| `0007-zephyr-application.patch` | カーネルの設定で決まる値を、V8 が自分で読まず、アプリケーションに尋ねる（下の「一つの V8 を全部のボードで使う」） |
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
@@ -77,6 +79,22 @@ Zephyr では、何も実行しないうちに 256 MB が消えていた。
 パッチ 0006 は、Zephyr 向けのビルドで表を 4 MB（262144 項目）にする。
 `three-hello` の malloc の使用量は、281 MB から 29 MB に減った。
 表が一杯になると、V8 はメモリ不足のメッセージを出してプロセスを終える。
+
+### 一つの V8 を全部のボードで使う
+
+V8 のライブラリは QEMU 向けのフラグで一度だけビルドし、AM62P と Raspberry Pi 4 のイメージにもそのままリンクする。
+このとき、V8 のオブジェクトが Zephyr のカーネルの設定を見ていると、別のボードの設定で動くことになる。
+
+Raspberry Pi 4 で最初に起きた失敗がこれだった。
+V8 はスレッドのスタックの範囲を `struct k_thread` から読む。
+この構造体の中のスタック情報の位置は、SMP ありの設定では 312 バイト目、SMP なしでは 304 バイト目である。
+SMP ありでビルドした V8 は、SMP なしの Raspberry Pi 4 のイメージで 8 バイトずれた場所を読み、スタックの大きさをスタックの先頭と取り違えた。
+最初の GC が `Check failed: segment.start >= segment.top` で止まった。
+
+パッチ 0007 は、V8 から `<zephyr/kernel.h>` を外す。
+スタックの範囲、スレッドの名前、CPU の数、ヒープの大きさは、アプリケーションが定義する 4 つの関数で答える。
+その定義が `zephyr/v8/application.c` で、イメージ自身の設定でコンパイルされる。
+`zephyr/runtime.cmake` を使うアプリケーションには自動で入る。
 
 ## 4. QEMU での実行
 
@@ -161,14 +179,31 @@ YakoGL の `tools/board.sh am62p run`（kexec での開発用の起動）でイ�
 
 ### Raspberry Pi 4
 
-`-DBOARD=rpi_4b` でビルドでき、YakoGL の `tools/board.sh pi4 run` の検査も dry run で通る。
-ボード層が与える RAM は 144 MB で、malloc の領域は 36 MB である。
-2026-12-15 はボードがネットワークから見えず、実行できなかった。
+2026-12-15 に、Raspberry Pi 4（Broadcom V3D 4.2）で `three-gl` を動かした。
+YakoGL の `tools/board.sh pi4 run` でイメージを起動し、シリアルのコンソールを記録した。
+このボードにはカメラがないので、画面は見ていない。
+
+```
+three-gl: host (74 ms: engine 6, Web APIs 68)
+three-gl: three.module.js imported (147 ms)
+three-gl: three.js r187, WebGL 2.0 (OpenGL ES 3.0 YakoGL), Broadcom V3D 4.2 (YakoGL), 1024x600
+three-gl: first render() 355 ms
+three-gl: programs 3, draw calls 14, triangles 3984, GL error 0
+three-gl: 5.4 frames per second, slowest 189 ms
+three-gl: 321 frames shown, 0 uncaught errors
+three-gl: malloc 20 MB in use, at most 25 MB
+three-gl: PASS
+```
+
+- 60 秒のあいだ 321 フレームを描き、GL のエラーも JavaScript の例外もなかった。YakoGL のランナーの判定は `verdict=done` である。
+- malloc の使用量は最大 25 MB で、36 MB の領域に収まった。ボード層が与える RAM は 144 MB である。
+- 毎秒 5.4 フレームで、1 フレームに約 185 ms かかっている。原因は調べていない（7 節）。
 
 ## 7. 分かっている問題
 
 
-- **実機の数値がない**：AM62P では絵が出ることまでを確かめた。コンソールの出力が取れておらず、速さとメモリは測れていない。
+- **Raspberry Pi 4 で遅い**：14 回の描画、3984 個の三角形の場面が毎秒 5.4 フレームである。JavaScript の実行と GPU の描画のどちらに時間がかかっているかは分けていない。このイメージは CPU を 1 つだけ使う。
+- **AM62P の数値がない**：AM62P では絵が出ることまでを確かめた。コンソールの出力が取れておらず、速さとメモリは測れていない。
   開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
 - **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 305 MB を占め、228 MB が malloc の領域である。`three-hello` が使うのは 29 MB なので余裕はあるが、GPU を使う `three-gl` の使用量は実機で測っていない。

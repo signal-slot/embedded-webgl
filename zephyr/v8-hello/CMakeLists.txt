@@ -10,7 +10,8 @@ project(v8_hello)
 set(V8_ZEPHYR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/v8-build/v8" CACHE PATH "V8 checkout")
 set(V8_ZEPHYR_OUT "${V8_ZEPHYR_DIR}/out/zephyr-arm64" CACHE PATH "V8 build directory for Zephyr")
 
-target_sources(app PRIVATE src/main.cpp)
+# ../v8/application.c: what V8 asks of the application it is linked into.
+target_sources(app PRIVATE src/main.cpp ../v8/application.c)
 # The V8 headers must see the configuration the library was built with:
 # v8-gn.h (v8_generate_external_defines_header) holds its defines.
 target_include_directories(app PRIVATE "${V8_ZEPHYR_DIR}/include" "${V8_ZEPHYR_OUT}/gen/include")

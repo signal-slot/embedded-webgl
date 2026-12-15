@@ -1,0 +1,172 @@
+Zephyr: the application answers what its kernel configuration decides
+
+V8 is built once, with the flags of one board, and its library is linked
+into images for other boards.  V8's objects read struct k_thread for the
+bounds of a thread's stack, and its layout follows the kernel
+configuration: stack_info is at byte 312 with CONFIG_SMP and at byte 304
+without.  In an image without SMP (the Raspberry Pi 4's), V8 built with
+SMP took the stack's size for its start, and the first garbage collection
+stopped at "Check failed: segment.start >= segment.top".
+
+V8 no longer includes <zephyr/kernel.h>.  The stack bounds, the thread
+name, the number of CPUs and the size of the heap come from four functions
+the application defines (src/base/platform/zephyr-application.h), in a file
+compiled with the image's own configuration.
+
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+index a1d62ec..a9dbd7f 100644
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -22,7 +22,6 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+-#include <zephyr/kernel.h>
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -36,9 +35,7 @@
+ #include "src/base/platform/time.h"
+ #include "src/base/timezone-cache.h"
+ 
+-#if !defined(CONFIG_THREAD_STACK_INFO)
+-#error "V8 needs CONFIG_THREAD_STACK_INFO to find the stack of a thread."
+-#endif
++#include "src/base/platform/zephyr-application.h"
+ 
+ namespace v8 {
+ namespace base {
+@@ -446,9 +443,7 @@ Thread::~Thread() { delete data_; }
+ 
+ static void* ThreadEntry(void* arg) {
+   Thread* thread = reinterpret_cast<Thread*>(arg);
+-#if defined(CONFIG_THREAD_NAME)
+-  k_thread_name_set(k_current_get(), thread->name());
+-#endif
++  v8_zephyr_name_current_thread(thread->name());
+   thread->NotifyStartedAndDispatch();
+   return nullptr;
+ }
+@@ -501,18 +496,23 @@ void Thread::SetThreadLocal(LocalStorageKey key, void* value) {
+ }
+ 
+ // ----------------------------------------------------------------------------
+-// The stack: Zephyr records each thread's stack (CONFIG_THREAD_STACK_INFO).
++// The stack: Zephyr records each thread's stack in its k_thread, whose layout
++// the application's configuration decides (zephyr-application.h).
+ 
+ // static
+ Stack::StackSlot Stack::ObtainCurrentThreadStackStart() {
+-  const k_thread* thread = k_current_get();
+-  return reinterpret_cast<void*>(thread->stack_info.start +
+-                                 thread->stack_info.size);
++  uintptr_t low = 0;
++  uintptr_t high = 0;
++  v8_zephyr_current_stack(&low, &high);
++  return reinterpret_cast<void*>(high);
+ }
+ 
+ // static
+ Stack::StackSlot Stack::ObtainCurrentThreadStackReservedLimit() {
+-  return reinterpret_cast<void*>(k_current_get()->stack_info.start);
++  uintptr_t low = 0;
++  uintptr_t high = 0;
++  v8_zephyr_current_stack(&low, &high);
++  return reinterpret_cast<void*>(low);
+ }
+ 
+ // static
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+new file mode 100644
+index 0000000..f0b07ba
+--- /dev/null
++++ b/src/base/platform/zephyr-application.h
+@@ -0,0 +1,44 @@
++// Copyright 2026 the V8 project authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef V8_BASE_PLATFORM_ZEPHYR_APPLICATION_H_
++#define V8_BASE_PLATFORM_ZEPHYR_APPLICATION_H_
++
++// What V8 has to ask the Zephyr application it is linked into.
++//
++// V8 is built once, with the flags of one board, and linked into images for
++// other boards.  Whatever the kernel configuration decides (the layout of
++// struct k_thread, the number of CPUs, the size of the heap) is another
++// board's inside V8's objects: read there, a thread's stack bounds came out
++// wrong on a board without SMP, and the first garbage collection failed its
++// check of them.  The application answers instead, from a file compiled with
++// its own configuration.  It must define these functions.
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// The bounds of the calling thread's stack: *low its lowest address, *high
++// the address just past its highest.
++void v8_zephyr_current_stack(uintptr_t* low, uintptr_t* high);
++
++// Gives the calling thread a name for the kernel's thread list, where the
++// kernel keeps names.
++void v8_zephyr_name_current_thread(const char* name);
++
++// How many CPUs run threads.
++int v8_zephyr_cpu_count(void);
++
++// The memory V8 can count on, in bytes: the size of the C library's heap.
++// 0 when it is not known.
++int64_t v8_zephyr_memory_bytes(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif  // V8_BASE_PLATFORM_ZEPHYR_APPLICATION_H_
+diff --git a/src/base/sys-info.cc b/src/base/sys-info.cc
+index 1362e51..1b8a66f 100644
+--- a/src/base/sys-info.cc
++++ b/src/base/sys-info.cc
+@@ -15,7 +15,7 @@
+ #endif
+ 
+ #if V8_OS_ZEPHYR
+-#include <zephyr/kernel.h>
++#include "src/base/platform/zephyr-application.h"
+ #endif
+ 
+ #if V8_OS_BSD
+@@ -51,9 +51,9 @@ int SysInfo::NumberOfProcessors() {
+   // This is from zoslib:
+   return __get_num_online_cpus();
+ #elif V8_OS_ZEPHYR
+-  // Zephyr's sysconf() does not know _SC_NPROCESSORS_ONLN: the kernel is
+-  // asked.
+-  return static_cast<int>(arch_num_cpus());
++  // Zephyr's sysconf() does not know _SC_NPROCESSORS_ONLN, and the number is
++  // in the application's configuration (zephyr-application.h).
++  return v8_zephyr_cpu_count();
+ #elif V8_OS_POSIX
+   long result = sysconf(_SC_NPROCESSORS_ONLN);  // NOLINT(runtime/int)
+   if (result == -1) {
+@@ -113,14 +113,9 @@ int64_t SysInfo::AmountOfPhysicalMemory() {
+   return static_cast<uint64_t>(pages) * page_size;
+ #elif V8_OS_ZEPHYR
+   // V8's pages come from the C library's heap (platform-zephyr.cc), so that
+-  // is the memory V8 can count on.  A heap that takes all free RAM has no
+-  // size at build time: 0 means "not known".
+-#if defined(CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE) && \
+-    CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE > 0
+-  return CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE;
+-#else
+-  return 0;
+-#endif
++  // is the memory V8 can count on.  Its size is in the application's
++  // configuration (zephyr-application.h); 0 means "not known".
++  return v8_zephyr_memory_bytes();
+ #elif V8_OS_POSIX
+   long pages = sysconf(_SC_PHYS_PAGES);    // NOLINT(runtime/int)
+   long page_size = sysconf(_SC_PAGESIZE);  // NOLINT(runtime/int)

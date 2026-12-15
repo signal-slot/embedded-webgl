@@ -15,6 +15,10 @@ set(MAPBOX_GL_JS_DIR "${REPO}/third_party/mapbox-gl-js/npm/dist" CACHE PATH "The
 function(ewgl_zephyr_runtime)
   cmake_parse_arguments(MZR "" "" "SOURCES;PRELUDE" ${ARGN})
 
+  # What V8 asks of the application: compiled with this image's kernel
+  # configuration, which V8's own objects do not have.
+  target_sources(app PRIVATE "${REPO}/zephyr/v8/application.c")
+
   # The Web API scripts, as in ../CMakeLists.txt.
   file(GLOB webapi_scripts CONFIGURE_DEPENDS "${REPO}/runtime/webapi/js/*.js")
   list(SORT webapi_scripts)
