@@ -1,0 +1,27 @@
+mainmenu "A three.js page inside a Slint window, on a board's screen through YakoGL"
+
+config SLINT_THREE_WINDOW_WIDTH
+	int "Window width in pixels"
+	default 1024
+	range 640 4096
+	help
+	  The Slint window, which fills the screen.  The page is as large as the
+	  WebGLView in it (ui/app.slint).
+
+config SLINT_THREE_WINDOW_HEIGHT
+	int "Window height in pixels"
+	default 600
+	range 400 4096
+
+config SLINT_THREE_WINDOW_BUFFERS
+	int "Buffers the window is drawn into in turn"
+	default 1
+	range 1 3
+	help
+	  With three, eglSwapBuffers() returns while the GPU still draws the
+	  window.  See THREE_GL_WINDOW_BUFFERS of ../three-gl.
+
+config SLINT_THREE_RUN_FOREVER
+	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
+
+source "Kconfig.zephyr"

@@ -3,7 +3,7 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
+//                        [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--gl-scene WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
 //                        [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
@@ -16,6 +16,8 @@
 // system (EglWindowSurface): the frames are copied to two windows in turn,
 // here two pbuffers.  With --gl-window the page draws into them itself, with
 // --gl-window-texture into a texture that is drawn into them.
+// --gl-scene makes the page a part of a scene on the same thread
+// (EglSceneSurface).
 // Nothing is shown, and no window system is needed where the OpenGL ES
 // driver can do without one.  The process exits with 77 when no OpenGL ES 3
 // context can be made.  __runner.screenshot(path) saves the newest frame as
@@ -35,6 +37,7 @@
 #include "platform/native/alsaaudio.h"
 #include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
+#include "platform/native/eglscenesurface.h"
 #include "platform/native/eglwindowsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
@@ -249,6 +252,7 @@ struct PbufferWindows {
     EGLConfig config = nullptr;
     EGLSurface surfaces[2] = {EGL_NO_SURFACE, EGL_NO_SURFACE};
     int width = 0, height = 0;
+    GLuint framebuffer = 0; // of readScene()
     ewgl::EglSurface::Image shown;
 
     ~PbufferWindows()
@@ -296,9 +300,29 @@ struct PbufferWindows {
         return {display, config, {surfaces[0], surfaces[1]}, [this](size_t) { read(); }};
     }
 
+    // The scene of --gl-scene shows `texture` alone, at its own size: it is
+    // read from a framebuffer object of the scene's context, which is current.
+    void readScene(const ewgl::EglSceneSurface::Frame &frame)
+    {
+        if (!frame.texture)
+            return;
+        const auto genFramebuffers = reinterpret_cast<void (*)(GLsizei, GLuint *)>(eglGetProcAddress("glGenFramebuffers"));
+        const auto bindFramebuffer = reinterpret_cast<void (*)(GLenum, GLuint)>(eglGetProcAddress("glBindFramebuffer"));
+        const auto framebufferTexture = reinterpret_cast<void (*)(GLenum, GLenum, GLenum, GLuint, GLint)>(eglGetProcAddress("glFramebufferTexture2D"));
+        if (!framebuffer)
+            genFramebuffers(1, &framebuffer);
+        bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        framebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, frame.texture, 0);
+        width = frame.width;
+        height = frame.height;
+        read(framebuffer);
+        framebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        bindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
     // Called with the page's context current on the pbuffer that has the
     // frame.  The context's state is as it was when this returns.
-    void read()
+    void read(GLuint from = 0)
     {
         struct Gl {
             void (*GetIntegerv)(GLenum, GLint *);
@@ -323,7 +347,7 @@ struct PbufferWindows {
             gl.GetIntegerv(packState[i], &packValues[i]);
             gl.PixelStorei(packState[i], 0);
         }
-        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
         gl.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         // Rows of whole RGBA pixels: GL_PACK_ALIGNMENT changes nothing.
         const size_t stride = size_t(width) * 4;
@@ -349,6 +373,24 @@ struct PbufferWindows {
     }
 };
 
+// The context of the scene of --gl-scene.
+struct SceneContext {
+    const PbufferWindows &windows;
+    EGLContext context = EGL_NO_CONTEXT;
+
+    std::string open()
+    {
+        const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
+        context = eglCreateContext(windows.display, windows.config, EGL_NO_CONTEXT, version);
+        return context ? std::string() : "eglCreateContext failed";
+    }
+    ~SceneContext()
+    {
+        if (context)
+            eglDestroyContext(windows.display, context);
+    }
+};
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -361,7 +403,7 @@ int main(int argc, char **argv)
     std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize, audioMode;
     double audioCaptureSeconds = 0;
     int timeout = 10000;
-    bool wait = false, worker = false, windows = false, windowDepth = true;
+    bool wait = false, worker = false, windows = false, windowDepth = true, scene = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool more = i + 1 < argc;
@@ -375,6 +417,7 @@ int main(int argc, char **argv)
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
         else if (arg == "--gl-window" && more) { surfaceSize = argv[++i]; windows = true; }
         else if (arg == "--gl-window-texture" && more) { surfaceSize = argv[++i]; windows = true; windowDepth = false; }
+        else if (arg == "--gl-scene" && more) { surfaceSize = argv[++i]; scene = true; }
         else if (arg == "--audio" && more) audioMode = argv[++i];
         else if (arg == "--audio-capture" && more) audioCaptureSeconds = atof(argv[++i]);
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
@@ -390,7 +433,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
+                        "                       [--gl WIDTHxHEIGHT] [--gl-window[-texture] WIDTHxHEIGHT] [--gl-scene WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
                         "                       [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
@@ -433,6 +476,7 @@ int main(int argc, char **argv)
     std::unique_ptr<ewgl::Surface> surface;
     std::function<ewgl::EglSurface::Image()> grab;
     PbufferWindows pbuffers;
+    SceneContext sceneContext{pbuffers};
     if (!surfaceSize.empty()) {
         int width = 0, height = 0;
         if (sscanf(surfaceSize.c_str(), "%dx%d", &width, &height) != 2 || width <= 0 || height <= 0) {
@@ -446,6 +490,33 @@ int main(int argc, char **argv)
             if (problem.empty() && !made->createGlContext())
                 problem = made->error();
             grab = [&pbuffers] { return pbuffers.shown; };
+            surface = std::move(made);
+        } else if (scene) {
+            problem = pbuffers.open(width, height, windowDepth);
+            if (problem.empty())
+                problem = sceneContext.open();
+            auto made = std::make_unique<ewgl::EglSceneSurface>(ewgl::EglSceneSurface::Scene{pbuffers.display, pbuffers.config, sceneContext.context});
+            if (problem.empty() && !made->createGlContext())
+                problem = made->error();
+            // A scene of 60 frames per second that is drawn when the page asks.
+            auto wanted = std::make_shared<bool>(false);
+            made->onUpdate = [wanted] { *wanted = true; };
+            const auto drawScene = [made = made.get(), &pbuffers] {
+                pbuffers.readScene(made->enterScene(pbuffers.surfaces[0]));
+                made->leaveScene();
+            };
+            loop.postRepeating(1000.0 / 60, [made = made.get(), wanted, drawScene] {
+                if (!std::exchange(*wanted, false))
+                    return;
+                made->runPageFrame();
+                drawScene();
+            });
+            // From within the page's work: its context is current again afterwards.
+            grab = [made = made.get(), &pbuffers, drawScene] {
+                drawScene();
+                made->activate();
+                return pbuffers.shown;
+            };
             surface = std::move(made);
         } else {
             auto made = std::make_unique<ewgl::EglSurface>(loop);

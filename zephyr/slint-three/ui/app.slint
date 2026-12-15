@@ -1,0 +1,82 @@
+// A small instrument panel with a three.js page as one part of it.  Slint
+// draws the bar, the gauge, the meters and the label on top of the page.
+
+import { WebGLView, WebGL } from "@embedded-webgl/webgl.slint";
+export { WebGL }
+
+component Meter inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <float> part; // 0 to 1
+    in property <color> tint;
+    height: 62px;
+    Text { x: 0; y: 0; text: root.label; color: #8fa3b8; font-size: 16px; font-family: "Noto Sans"; }
+    Text { x: parent.width - self.width; y: 0; text: root.value; color: #e8eef4; font-size: 16px; font-family: "Noto Sans"; }
+    Rectangle { y: 32px; height: 10px; width: 100%; border-radius: 5px; background: #24313f; }
+    Rectangle { x: 0; y: 32px; height: 10px; width: parent.width * clamp(root.part, 0, 1); border-radius: 5px; background: root.tint; }
+}
+
+export component App inherits Window {
+    // What src/main.cpp measured over the last second.
+    in property <float> frames-per-second;
+    in property <float> page-ms;
+    in property <float> ui-ms;
+    // Turns for ever: the Slint part of the window moves too.
+    property <float> phase: mod(animation-tick() / 1ms, 4000) / 4000;
+    property <float> level: 0.5 + 0.5 * sin(root.phase * 360deg);
+
+    background: #0c131b;
+
+    Rectangle {
+        x: 0; y: 0; width: 100%; height: 56px;
+        background: #152130;
+        Text { x: 20px; y: (parent.height - self.height) / 2; text: "Slint on Zephyr"; color: #ffffff; font-size: 24px; font-family: "Noto Sans"; }
+        Text { x: parent.width - self.width - 20px; y: (parent.height - self.height) / 2; text: round(root.frames-per-second) + " fps"; color: #7fd4a0; font-size: 24px; font-family: "Noto Sans"; }
+    }
+
+    // The panel on the left.
+    Rectangle {
+        x: 20px; y: 76px; width: 260px; height: parent.height - 96px;
+        border-radius: 12px;
+        background: #152130;
+
+        Path {
+            x: 40px; y: 24px; width: 180px; height: 180px;
+            viewbox-width: 180; viewbox-height: 180;
+            stroke: #24313f; stroke-width: 14px;
+            MoveTo { x: 33.4; y: 146.6; }
+            ArcTo { x: 146.6; y: 146.6; radius-x: 80; radius-y: 80; large-arc: true; sweep: true; }
+        }
+        Path {
+            property <angle> end: 135deg + 269deg * root.level + 1deg;
+            x: 40px; y: 24px; width: 180px; height: 180px;
+            viewbox-width: 180; viewbox-height: 180;
+            stroke: #ff8030; stroke-width: 14px;
+            MoveTo { x: 33.4; y: 146.6; }
+            ArcTo {
+                x: 90 + 80 * cos(end); y: 90 + 80 * sin(end);
+                radius-x: 80; radius-y: 80; large-arc: root.level > 0.665; sweep: true;
+            }
+        }
+        Text { x: 40px; y: 90px; width: 180px; horizontal-alignment: center; text: round(root.level * 100); color: #ffffff; font-size: 40px; font-family: "Noto Sans"; }
+
+        Meter { x: 20px; y: 224px; width: parent.width - 40px; label: "Page (JavaScript)"; value: round(root.page-ms * 10) / 10 + " ms"; part: root.page-ms / 16.7; tint: #4aa3ff; }
+        Meter { x: 20px; y: 290px; width: parent.width - 40px; label: "Slint"; value: round(root.ui-ms * 10) / 10 + " ms"; part: root.ui-ms / 16.7; tint: #7fd4a0; }
+    }
+
+    // The page.
+    view := WebGLView {
+        x: 300px; y: 76px;
+        width: parent.width - 320px; height: parent.height - 96px;
+    }
+    Rectangle {
+        x: view.x; y: view.y; width: view.width; height: view.height;
+        border-width: 2px; border-color: #3a5068;
+    }
+    // Over the page, and through it the page is seen.
+    Rectangle {
+        x: view.x + 16px; y: view.y + 16px; width: 190px; height: 36px;
+        border-radius: 18px; background: #0c131bb0;
+        Text { x: 18px; y: (parent.height - self.height) / 2; text: "three.js / WebGL 2"; color: #ffffff; font-size: 16px; font-family: "Noto Sans"; }
+    }
+}

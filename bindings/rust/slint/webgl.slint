@@ -26,6 +26,11 @@ export global WebGL {
     callback wheel(x: float, y: float, delta-x: float, delta-y: float, modifiers: int);
     callback key(down: bool, text: string, repeat: bool, modifiers: int);
     callback resized(width: float, height: float);
+    // The size that resized() told last, in logical pixels.  The view has its
+    // first size before the Rust side can connect resized(); in a window that
+    // never changes its size there is no other call.
+    in-out property <float> width;
+    in-out property <float> height;
     callback focused(focused: bool);
 }
 
@@ -38,7 +43,9 @@ export component WebGLView inherits Rectangle {
         (m.shift ? 1 : 0) + (m.control ? 2 : 0) + (m.alt ? 4 : 0) + (m.meta ? 8 : 0)
     }
     function size-changed() {
-        WebGL.resized(self.width / 1px, self.height / 1px);
+        WebGL.width = self.width / 1px;
+        WebGL.height = self.height / 1px;
+        WebGL.resized(WebGL.width, WebGL.height);
     }
     init => { self.size-changed(); }
     changed width => { self.size-changed(); }

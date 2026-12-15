@@ -424,6 +424,10 @@ macro_rules! slint_view {
             global.on_key(move |down, text, repeat, modifiers| page.key(down, text.as_str(), repeat, modifiers));
             let page = view.clone();
             global.on_resized(move |width, height| page.resized(width, height));
+            // The view may have its size already, and never get another.
+            if global.get_width() > 0.0 && global.get_height() > 0.0 {
+                view.resized(global.get_width(), global.get_height());
+            }
             let page = view.clone();
             global.on_focused(move |focused| page.focused(focused));
             let weak = app.as_weak();
