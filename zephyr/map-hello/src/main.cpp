@@ -21,10 +21,10 @@ extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 #define EMBEDDED(name) \
     extern "C" const char name[]; \
     extern "C" const uint64_t name##_size;
-EMBEDDED(mbrt_harness)
-EMBEDDED(mbrt_null_gl)
-EMBEDDED(mbrt_bundle)
-EMBEDDED(mbrt_test)
+EMBEDDED(ewgl_harness)
+EMBEDDED(ewgl_null_gl)
+EMBEDDED(ewgl_bundle)
+EMBEDDED(ewgl_test)
 
 namespace {
 
@@ -72,10 +72,10 @@ int main(int argc, char **argv)
         const char *text;
         uint64_t size;
     } scripts[] = {
-        {"harness.js", mbrt_harness, mbrt_harness_size},
-        {"null-gl.js", mbrt_null_gl, mbrt_null_gl_size},
-        {"mapbox-gl.js", mbrt_bundle, mbrt_bundle_size},
-        {"test.js", mbrt_test, mbrt_test_size},
+        {"harness.js", ewgl_harness, ewgl_harness_size},
+        {"null-gl.js", ewgl_null_gl, ewgl_null_gl_size},
+        {"mapbox-gl.js", ewgl_bundle, ewgl_bundle_size},
+        {"test.js", ewgl_test, ewgl_test_size},
     };
     for (const auto &script : scripts) {
         start = now();

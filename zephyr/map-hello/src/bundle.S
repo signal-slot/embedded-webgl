@@ -14,7 +14,7 @@ name##_end: \
 name##_size: \
 	.quad name##_end - name
 
-EMBED(mbrt_harness, HARNESS_JS)
-EMBED(mbrt_null_gl, NULL_GL_JS)
-EMBED(mbrt_bundle, MAPBOX_GL_JS)
-EMBED(mbrt_test, TEST_JS)
+EMBED(ewgl_harness, HARNESS_JS)
+EMBED(ewgl_null_gl, NULL_GL_JS)
+EMBED(ewgl_bundle, MAPBOX_GL_JS)
+EMBED(ewgl_test, TEST_JS)

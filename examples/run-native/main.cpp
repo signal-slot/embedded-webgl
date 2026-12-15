@@ -3,7 +3,7 @@
 // (runtime/platform/native), and runs its event loop.
 //
 // Usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...
-//                        [--gl WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
+//                        [--gl WIDTHxHEIGHT] [--gl-window WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]
 //                        [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...
 //
 // The options mean what they mean to ewgl-run (examples/run/main.cpp); the
@@ -12,6 +12,9 @@
 // env, engine, args, imports, screenshot, frame, input and pointerLock.
 //
 // --gl gives the scripts a surface of that size to draw on with WebGL.
+// --gl-window does the same with the surface of a board without a window
+// system (EglWindowSurface): the frames are copied to two windows in turn,
+// here two pbuffers.
 // Nothing is shown, and no window system is needed where the OpenGL ES
 // driver can do without one.  The process exits with 77 when no OpenGL ES 3
 // context can be made.  __runner.screenshot(path) saves the newest frame as
@@ -31,11 +34,17 @@
 #include "platform/native/alsaaudio.h"
 #include "platform/native/curlhttpclient.h"
 #include "platform/native/eglsurface.h"
+#include "platform/native/eglwindowsurface.h"
 #include "platform/native/environment.h"
 #include "platform/native/eventloop.h"
 #include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -232,6 +241,110 @@ struct Step {
     std::string text;
 };
 
+// The windows of --gl-window: two pbuffers, and the frame that was shown
+// last, read back from the pbuffer it was copied to.
+struct PbufferWindows {
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLConfig config = nullptr;
+    EGLSurface surfaces[2] = {EGL_NO_SURFACE, EGL_NO_SURFACE};
+    int width = 0, height = 0;
+    ewgl::EglSurface::Image shown;
+
+    ~PbufferWindows()
+    {
+        for (const EGLSurface surface : surfaces) {
+            if (surface != EGL_NO_SURFACE)
+                eglDestroySurface(display, surface);
+        }
+    }
+
+    // Empty when the windows were made, else what failed.
+    std::string open(int w, int h)
+    {
+        // A display that needs no window system when the driver has one.
+        const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+        if (client && strstr(client, "EGL_MESA_platform_surfaceless"))
+            display = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
+        if (display == EGL_NO_DISPLAY)
+            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr))
+            return "eglInitialize failed";
+        if (!eglBindAPI(EGL_OPENGL_ES_API))
+            return "eglBindAPI(EGL_OPENGL_ES_API) failed";
+        const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8,
+                                 EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+        EGLint count = 0;
+        if (!eglChooseConfig(display, wanted, &config, 1, &count) || count != 1)
+            return "no EGL configuration for OpenGL ES 3 with pbuffers";
+        const EGLint size[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
+        for (EGLSurface &surface : surfaces) {
+            surface = eglCreatePbufferSurface(display, config, size);
+            if (surface == EGL_NO_SURFACE)
+                return "eglCreatePbufferSurface failed";
+        }
+        width = w;
+        height = h;
+        return {};
+    }
+
+    ewgl::EglWindowSurface::Target target()
+    {
+        return {display, config, {surfaces[0], surfaces[1]}, [this](size_t) { read(); }};
+    }
+
+    // Called with the page's context current on the pbuffer that has the
+    // frame.  The context's state is as it was when this returns.
+    void read()
+    {
+        struct Gl {
+            void (*GetIntegerv)(GLenum, GLint *);
+            void (*BindFramebuffer)(GLenum, GLuint);
+            void (*BindBuffer)(GLenum, GLuint);
+            void (*PixelStorei)(GLenum, GLint);
+            void (*ReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
+        };
+        static const Gl gl = {
+            reinterpret_cast<decltype(Gl::GetIntegerv)>(eglGetProcAddress("glGetIntegerv")),
+            reinterpret_cast<decltype(Gl::BindFramebuffer)>(eglGetProcAddress("glBindFramebuffer")),
+            reinterpret_cast<decltype(Gl::BindBuffer)>(eglGetProcAddress("glBindBuffer")),
+            reinterpret_cast<decltype(Gl::PixelStorei)>(eglGetProcAddress("glPixelStorei")),
+            reinterpret_cast<decltype(Gl::ReadPixels)>(eglGetProcAddress("glReadPixels")),
+        };
+        // What the page may have set and glReadPixels depends on.
+        const GLenum packState[] = {GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
+        GLint framebuffer = 0, packBuffer = 0, packValues[3] = {};
+        gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer);
+        gl.GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+        for (size_t i = 0; i < 3; ++i) {
+            gl.GetIntegerv(packState[i], &packValues[i]);
+            gl.PixelStorei(packState[i], 0);
+        }
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        gl.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        // Rows of whole RGBA pixels: GL_PACK_ALIGNMENT changes nothing.
+        const size_t stride = size_t(width) * 4;
+        std::vector<uint8_t> rows(stride * size_t(height));
+        gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+        gl.BindBuffer(GL_PIXEL_PACK_BUFFER, GLuint(packBuffer));
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(framebuffer));
+        for (size_t i = 0; i < 3; ++i)
+            gl.PixelStorei(packState[i], packValues[i]);
+
+        // As EglSurface::grab() gives a frame: top row first, and no colour
+        // brighter than its alpha allows.
+        shown.width = width;
+        shown.height = height;
+        shown.pixels.resize(rows.size());
+        for (int y = 0; y < height; ++y)
+            memcpy(&shown.pixels[size_t(y) * stride], &rows[size_t(height - 1 - y) * stride], stride);
+        for (size_t i = 0; i < shown.pixels.size(); i += 4) {
+            const uint8_t a = shown.pixels[i + 3];
+            for (size_t c = 0; a != 255 && c < 3; ++c)
+                shown.pixels[i + c] = std::min(shown.pixels[i + c], a);
+        }
+    }
+};
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -244,7 +357,7 @@ int main(int argc, char **argv)
     std::string icu = EWGL_DEFAULT_ICU_DATA, pageUrl, importMapFile, surfaceSize, audioMode;
     double audioCaptureSeconds = 0;
     int timeout = 10000;
-    bool wait = false, worker = false;
+    bool wait = false, worker = false, windows = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool more = i + 1 < argc;
@@ -256,6 +369,7 @@ int main(int argc, char **argv)
         else if (arg == "--arg" && more) scriptArgs.push_back(argv[++i]);
         else if (arg == "--import-map" && more) importMapFile = argv[++i];
         else if (arg == "--gl" && more) surfaceSize = argv[++i];
+        else if (arg == "--gl-window" && more) { surfaceSize = argv[++i]; windows = true; }
         else if (arg == "--audio" && more) audioMode = argv[++i];
         else if (arg == "--audio-capture" && more) audioCaptureSeconds = atof(argv[++i]);
         else if (arg == "--import" && more) steps.push_back({Step::Kind::Import, argv[++i]});
@@ -271,7 +385,7 @@ int main(int argc, char **argv)
         steps.push_back({Step::Kind::Expression, expression});
     if (steps.empty()) {
         fprintf(stderr, "usage: ewgl-run-native [--icu FILE] [--timeout MS] [--wait] [--worker] [--url PAGE_URL] [--arg VALUE]...\n"
-                        "                       [--gl WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
+                        "                       [--gl WIDTHxHEIGHT] [--gl-window WIDTHxHEIGHT] [--audio null] [--audio-capture SECONDS]\n"
                         "                       [--import-map FILE] (FILE | --import NAME=MODULE | --page ADDRESS)... [-e EXPRESSION]...\n");
         return 2;
     }
@@ -310,16 +424,33 @@ int main(int argc, char **argv)
     // Canvas 2D and images, for the window and its workers.
     ewgl::NativeGraphics graphics;
     // Declared before the host: the host uses the surface until it is destroyed.
-    std::unique_ptr<ewgl::EglSurface> surface;
+    // The surface and how its newest frame is read.
+    std::unique_ptr<ewgl::Surface> surface;
+    std::function<ewgl::EglSurface::Image()> grab;
+    PbufferWindows pbuffers;
     if (!surfaceSize.empty()) {
         int width = 0, height = 0;
         if (sscanf(surfaceSize.c_str(), "%dx%d", &width, &height) != 2 || width <= 0 || height <= 0) {
             fprintf(stderr, "ewgl-run-native: the size must be WIDTHxHEIGHT\n");
             return 2;
         }
-        surface = std::make_unique<ewgl::EglSurface>(loop);
-        if (!surface->createGlContext()) {
-            fprintf(stderr, "ewgl-run-native: no OpenGL ES 3 context: %s\n", surface->error().c_str());
+        std::string problem;
+        if (windows) {
+            problem = pbuffers.open(width, height);
+            auto made = std::make_unique<ewgl::EglWindowSurface>(loop, pbuffers.target());
+            if (problem.empty() && !made->createGlContext())
+                problem = made->error();
+            grab = [&pbuffers] { return pbuffers.shown; };
+            surface = std::move(made);
+        } else {
+            auto made = std::make_unique<ewgl::EglSurface>(loop);
+            if (!made->createGlContext())
+                problem = made->error();
+            grab = [made = made.get()] { return made->grab(); };
+            surface = std::move(made);
+        }
+        if (!problem.empty()) {
+            fprintf(stderr, "ewgl-run-native: no OpenGL ES 3 context: %s\n", problem.c_str());
             return 77;
         }
         surface->destroyGlContext();
@@ -349,14 +480,14 @@ int main(int argc, char **argv)
     }));
     // __runner.screenshot(path): the newest frame, as a PNG file.  False when there is none.
     runner.set("screenshot", engine.function("screenshot", [&](ewgl::CallInfo &call) {
-        return call.engine.boolean(surface && writePng(call.arg(0).toString(), surface->grab()));
+        return call.engine.boolean(surface && writePng(call.arg(0).toString(), grab()));
     }));
     // __runner.frame(): the newest frame as {width, height, data}, or null when there is none.
     // `data` is an ArrayBuffer of RGBA pixels, premultiplied, top row first.
     runner.set("frame", engine.function("frame", [&](ewgl::CallInfo &call) {
         if (!surface)
             return call.engine.null();
-        auto image = std::make_shared<ewgl::EglSurface::Image>(surface->grab());
+        auto image = std::make_shared<ewgl::EglSurface::Image>(grab());
         if (image->pixels.empty())
             return call.engine.null();
         const ewgl::Value frame = call.engine.object();

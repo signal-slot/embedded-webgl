@@ -214,6 +214,7 @@ pkg_check_modules(curl REQUIRED IMPORTED_TARGET libcurl)
 add_library(ewgl-native STATIC
     runtime/platform/native/curlhttpclient.cpp
     runtime/platform/native/eglsurface.cpp
+    runtime/platform/native/eglwindowsurface.cpp
     runtime/platform/native/environment.cpp
     runtime/platform/native/eventloop.cpp
     runtime/platform/native/nativegraphics.cpp
@@ -298,7 +299,7 @@ endif()
 add_executable(ewgl-run-native examples/run-native/main.cpp)
 target_compile_options(ewgl-run-native PRIVATE -Wall -Wextra)
 target_compile_definitions(ewgl-run-native PRIVATE EWGL_DEFAULT_ICU_DATA="${v8_icu}/icudtl.dat")
-target_link_libraries(ewgl-run-native PRIVATE ewgl-native v8)
+target_link_libraries(ewgl-run-native PRIVATE ewgl-native v8 PkgConfig::egl)
 
 # The C interface, used from a C program.
 # WebGPU through the C interface.
@@ -416,6 +417,10 @@ foreach(test ${webgl_tests})
     add_test(NAME native.webgl.${name} COMMAND ewgl-run-native --wait --gl 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-webgl-${name}.png
         ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
     set_tests_properties(native.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    # And on the surface of a board without a window system (EglWindowSurface), on pbuffers.
+    add_test(NAME native.window.webgl.${name} COMMAND ewgl-run-native --wait --gl-window 300x150 --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-webgl-${name}.png
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/canvas/data/images.js ${test})
+    set_tests_properties(native.window.webgl.${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 # Tests of WebGPU (runtime/webgpu) on the graphics driver of the machine.
 # They need no display.  The canvas tests are below, with a surface.
@@ -590,6 +595,8 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
     # Without Qt.
     add_test(NAME native.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-scene.png ${three}/scene.js)
+    add_test(NAME native.window.three.scene COMMAND ewgl-run-native --wait --timeout 60000 --gl-window 800x600 --import THREE=${THREE_JS}/build/three.module.js
+        --arg ${CMAKE_CURRENT_BINARY_DIR}/native-window-three-scene.png ${three}/scene.js)
     add_test(NAME native.three.extensions COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import THREE=${THREE_JS}/build/three.module.js
         --arg ${CMAKE_CURRENT_BINARY_DIR}/native-three-extensions.png ${three}/extensions.js)
     add_test(NAME native.three.addons COMMAND ewgl-run-native --wait --timeout 60000 --gl 800x600 --import-map ${three}/map.json
@@ -617,7 +624,7 @@ if(EXISTS "${THREE_JS}/build/three.module.js")
         endforeach()
     endforeach()
     set_tests_properties(three.scene three.addons three.extensions three.canvas-texture
-        native.three.scene native.three.addons native.three.extensions native.three.canvas-texture
+        native.three.scene native.window.three.scene native.three.addons native.three.extensions native.three.canvas-texture
         PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
