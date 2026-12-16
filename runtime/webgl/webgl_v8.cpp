@@ -72,11 +72,12 @@ constexpr char drawIdUniform[] = "webgl_DrawID";
 
 enum Kind : uint32_t {
     KindContext = 0x57470000, KindBuffer, KindTexture, KindProgram, KindShader, KindFramebuffer, KindRenderbuffer,
-    KindVertexArray, KindUniformLocation, KindSync
+    KindVertexArray, KindUniformLocation, KindSync, KindSampler
 };
-constexpr int objectKinds = 9;
+constexpr int objectKinds = 10;
 const char *const kindNames[objectKinds] = {"WebGLBuffer", "WebGLTexture", "WebGLProgram", "WebGLShader", "WebGLFramebuffer",
-                                             "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync"};
+                                             "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync",
+                                             "WebGLSampler"};
 
 struct Context;
 
@@ -85,7 +86,8 @@ struct Context;
 // functions of the extension are refused, as WebGL asks.
 enum Extension : uint32_t {
     ExtS3tc = 1 << 0, ExtS3tcSrgb = 1 << 1, ExtRgtc = 1 << 2, ExtBptc = 1 << 3, ExtEtc = 1 << 4, ExtAstc = 1 << 5,
-    ExtMultiDraw = 1 << 6, ExtClipCullDistance = 1 << 7, ExtClipControl = 1 << 8, ExtNorm16 = 1 << 9
+    ExtMultiDraw = 1 << 6, ExtClipCullDistance = 1 << 7, ExtClipControl = 1 << 8, ExtNorm16 = 1 << 9,
+    ExtAnisotropic = 1 << 10
 };
 
 // A compressed texture format: blocks of `blockWidth` x `blockHeight` pixels,
@@ -263,6 +265,10 @@ struct Sync : Object {
     GLsync sync = nullptr;
 };
 
+struct Sampler : Object {
+    static constexpr Kind kindId = KindSampler;
+};
+
 struct Module {
     Host &host;
     Surface &surface;
@@ -327,6 +333,7 @@ struct Context : NativeObject {
     VertexArray *vertexArray = &defaultVertexArray;
     struct Unit {
         Ref<Texture> textures[4];
+        Ref<Sampler> sampler;
     };
     std::vector<Unit> units;
     int activeUnit = 0;
@@ -411,6 +418,7 @@ void deleteObject(Object *object)
     case KindVertexArray: delete static_cast<VertexArray *>(object); break;
     case KindUniformLocation: delete static_cast<UniformLocation *>(object); break;
     case KindSync: delete static_cast<Sync *>(object); break;
+    case KindSampler: delete static_cast<Sampler *>(object); break;
     }
 }
 
@@ -476,9 +484,11 @@ Context::~Context()
         binding.buffer.drop();
     dropReferences(&defaultVertexArray);
     boundVertexArray.drop();
-    for (Unit &unit : units)
+    for (Unit &unit : units) {
         for (Ref<Texture> &texture : unit.textures)
             texture.drop();
+        unit.sampler.drop();
+    }
     drawFramebuffer.drop(); readFramebuffer.drop(); renderbuffer.drop(); program.drop();
     for (Object *object : objects)
         dropReferences(object);
@@ -715,6 +725,7 @@ void Context::destroyNative(uint32_t kind, GLuint name, GLsync sync)
     case KindRenderbuffer: gl.DeleteRenderbuffers(1, &name); break;
     case KindVertexArray: gl.DeleteVertexArrays(1, &name); break;
     case KindSync: gl.DeleteSync(sync); break;
+    case KindSampler: gl.DeleteSamplers(1, &name); break;
     default: break;
     }
 }
@@ -769,9 +780,11 @@ void Context::lose()
     for (Attribute &attribute : defaultVertexArray.attributes)
         attribute.buffer.reset();
     defaultVertexArray.elements.reset();
-    for (Unit &unit : units)
+    for (Unit &unit : units) {
         for (Ref<Texture> &texture : unit.textures)
             texture.reset();
+        unit.sampler.reset();
+    }
     drawFramebuffer.reset(); readFramebuffer.reset(); renderbuffer.reset(); program.reset();
     for (Object *object : objects) {
         object->deleted = true;
@@ -1055,8 +1068,6 @@ DIRECT(viewport, Viewport(I(a, 0), I(a, 1), I(a, 2), I(a, 3)))
 DIRECT(flush, Flush())
 DIRECT(finish, Finish())
 DIRECT(generateMipmap, GenerateMipmap(U(a, 0)))
-DIRECT(texParameteri, TexParameteri(U(a, 0), U(a, 1), I(a, 2)))
-DIRECT(texParameterf, TexParameterf(U(a, 0), U(a, 1), F(a, 2)))
 
 // An internal format of an extension is known to WebGL only when the
 // extension is enabled.  The driver would take it without.
@@ -2704,6 +2715,7 @@ METHOD(isShader) { isObject<Shader>(a, &Gl::IsShader); }
 METHOD(isTexture) { isObject<Texture>(a, &Gl::IsTexture); }
 METHOD(isVertexArray) { isObject<VertexArray>(a, &Gl::IsVertexArray); }
 METHOD(isSync) { isObject<Sync>(a, nullptr); }
+METHOD(isSampler) { isObject<Sampler>(a, &Gl::IsSampler); }
 
 // --------------------------------------------------------------- uniforms
 
@@ -4091,13 +4103,142 @@ METHOD(getTexParameter)
         c->gl.GetTexParameterfv(target, name, &number);
         return a.GetReturnValue().Set(double(number));
     case 0x84FE: // TEXTURE_MAX_ANISOTROPY_EXT
-        if (!c->hasExtension("EXT_texture_filter_anisotropic"))
+        if (!(c->enabled & ExtAnisotropic))
             break;
         c->gl.GetTexParameterfv(target, name, &number);
         return a.GetReturnValue().Set(double(number));
     default: break;
     }
     c->fail(GL_INVALID_ENUM, "getTexParameter", "unknown parameter");
+}
+
+// The parameters that texParameter* and samplerParameter* take in WebGL 2.
+// OpenGL ES takes more (the swizzles, DEPTH_STENCIL_TEXTURE_MODE in 3.1),
+// and the anisotropy only with its extension enabled; WebGL refuses those.
+bool samplingParameter(Context *c, GLenum name, bool sampler, const char *function)
+{
+    switch (name) {
+    case GL_TEXTURE_MAG_FILTER: case GL_TEXTURE_MIN_FILTER: case GL_TEXTURE_WRAP_S: case GL_TEXTURE_WRAP_T:
+    case GL_TEXTURE_WRAP_R: case GL_TEXTURE_MIN_LOD: case GL_TEXTURE_MAX_LOD: case GL_TEXTURE_COMPARE_MODE:
+    case GL_TEXTURE_COMPARE_FUNC:
+        return true;
+    case GL_TEXTURE_BASE_LEVEL: case GL_TEXTURE_MAX_LEVEL:
+        if (!sampler)
+            return true;
+        break;
+    case 0x84FE: // TEXTURE_MAX_ANISOTROPY_EXT
+        if (c->enabled & ExtAnisotropic)
+            return true;
+        break;
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, function, "unknown parameter");
+    return false;
+}
+
+// texParameteri / texParameterf(target, pname, value), for the texture
+// bound to the active unit.  The driver checks the value.
+void texParameter(const Info &a, bool integer)
+{
+    SELF;
+    const char *function = integer ? "texParameteri" : "texParameterf";
+    const GLenum target = U(a, 0), name = U(a, 1);
+    const int slot = textureSlot(target);
+    if (slot < 0)
+        return c->fail(GL_INVALID_ENUM, function, "unknown target");
+    if (!c->units[size_t(c->activeUnit)].textures[slot])
+        return c->fail(GL_INVALID_OPERATION, function, "no texture is bound to the target");
+    if (!samplingParameter(c, name, false, function))
+        return;
+    if (integer)
+        c->gl.TexParameteri(target, name, I(a, 2));
+    else
+        c->gl.TexParameterf(target, name, F(a, 2));
+}
+METHOD(texParameteri) { texParameter(a, true); }
+METHOD(texParameterf) { texParameter(a, false); }
+
+// --------------------------------------------------------------- samplers
+
+// A sampler bound to a texture unit sets how every texture of that unit is
+// sampled, in place of the texture's own parameters.  This layer keeps none
+// of those parameters (completeness is the driver's), so only the bindings
+// are kept here: for SAMPLER_BINDING, and to unbind a deleted sampler.
+
+METHOD(createSampler)
+{
+    SELF;
+    c->collectGarbage();
+    GLuint name = 0;
+    c->gl.GenSamplers(1, &name);
+    Sampler *sampler;
+    a.GetReturnValue().Set(create(c, sampler, name));
+}
+
+METHOD(bindSampler)
+{
+    SELF;
+    const GLuint unit = U(a, 0);
+    bool ok;
+    Sampler *sampler = object<Sampler>(c, a, 1, "bindSampler", ok);
+    if (!ok)
+        return;
+    if (unit >= GLuint(c->maxUnits))
+        return c->fail(GL_INVALID_VALUE, "bindSampler", "the texture unit is out of range");
+    c->units[unit].sampler.reset(sampler);
+    c->gl.BindSampler(unit, sampler ? sampler->name : 0);
+}
+
+METHOD(deleteSampler)
+{
+    SELF;
+    bool ok;
+    Sampler *sampler = object<Sampler>(c, a, 0, "deleteSampler", ok);
+    if (!sampler)
+        return;
+    // OpenGL unbinds it from every unit, as here.
+    sampler->deleted = true;
+    for (Context::Unit &unit : c->units)
+        if (unit.sampler.get() == sampler) unit.sampler.reset();
+    c->gl.DeleteSamplers(1, &sampler->name);
+}
+
+void samplerParameter(const Info &a, bool integer)
+{
+    SELF;
+    const char *function = integer ? "samplerParameteri" : "samplerParameterf";
+    Sampler *sampler = required<Sampler>(c, a, 0, function);
+    if (!sampler)
+        return;
+    const GLenum name = U(a, 1);
+    if (!samplingParameter(c, name, true, function))
+        return;
+    if (integer)
+        c->gl.SamplerParameteri(sampler->name, name, I(a, 2));
+    else
+        c->gl.SamplerParameterf(sampler->name, name, F(a, 2));
+}
+METHOD(samplerParameteri) { samplerParameter(a, true); }
+METHOD(samplerParameterf) { samplerParameter(a, false); }
+
+METHOD(getSamplerParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Sampler *sampler = required<Sampler>(c, a, 0, "getSamplerParameter");
+    if (!sampler)
+        return;
+    const GLenum name = U(a, 1);
+    if (!samplingParameter(c, name, true, "getSamplerParameter"))
+        return;
+    if (name == GL_TEXTURE_MIN_LOD || name == GL_TEXTURE_MAX_LOD || name == 0x84FE) {
+        GLfloat value = 0;
+        c->gl.GetSamplerParameterfv(sampler->name, name, &value);
+        return a.GetReturnValue().Set(double(value));
+    }
+    GLint value = 0;
+    c->gl.GetSamplerParameteriv(sampler->name, name, &value);
+    a.GetReturnValue().Set(double(value));
 }
 
 METHOD(getRenderbufferParameter)
@@ -4242,6 +4383,7 @@ METHOD(getParameter)
     case GL_PIXEL_PACK_BUFFER_BINDING: return returnObject(a, c->pixelPackBuffer.get());
     case GL_PIXEL_UNPACK_BUFFER_BINDING: return returnObject(a, c->pixelUnpackBuffer.get());
     case GL_COPY_READ_BUFFER_BINDING: return returnObject(a, c->copyReadBuffer.get());
+    case GL_SAMPLER_BINDING: return returnObject(a, unit.sampler.get());
     case GL_COPY_WRITE_BUFFER_BINDING: return returnObject(a, c->copyWriteBuffer.get());
     case GL_TEXTURE_BINDING_2D: return returnObject(a, unit.textures[0].get());
     case GL_TEXTURE_BINDING_CUBE_MAP: return returnObject(a, unit.textures[1].get());
@@ -4330,7 +4472,7 @@ METHOD(getParameter)
 
     case GL_DEPTH_CLEAR_VALUE: case GL_LINE_WIDTH: case GL_POLYGON_OFFSET_FACTOR: case GL_POLYGON_OFFSET_UNITS:
     case GL_SAMPLE_COVERAGE_VALUE: case GL_MAX_TEXTURE_LOD_BIAS: case MAX_TEXTURE_MAX_ANISOTROPY_EXT: {
-        if (name == MAX_TEXTURE_MAX_ANISOTROPY_EXT && !c->hasExtension("EXT_texture_filter_anisotropic"))
+        if (name == MAX_TEXTURE_MAX_ANISOTROPY_EXT && !(c->enabled & ExtAnisotropic))
             break;
         GLfloat value = 0;
         c->gl.GetFloatv(name, &value);
@@ -4422,7 +4564,7 @@ const struct {
     {"GL_EXT_color_buffer_float", "EXT_color_buffer_float", 0},
     {"GL_EXT_color_buffer_half_float", "EXT_color_buffer_half_float", 0},
     {"GL_OES_texture_float_linear", "OES_texture_float_linear", 0},
-    {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic", 0},
+    {"GL_EXT_texture_filter_anisotropic", "EXT_texture_filter_anisotropic", ExtAnisotropic},
     {"GL_KHR_parallel_shader_compile", "KHR_parallel_shader_compile", 0},
     {"GL_EXT_blend_func_extended", "WEBGL_blend_func_extended", 0},
     {"GL_EXT_texture_compression_s3tc", "WEBGL_compressed_texture_s3tc", ExtS3tc},
@@ -4638,6 +4780,8 @@ const MethodEntry methods[] = {
     M(vertexAttribI4uiv), M(getFramebufferAttachmentParameter), M(getIndexedParameter), M(getInternalformatParameter),
     M(getRenderbufferParameter), M(getTexParameter), M(getUniform), M(getVertexAttrib), M(getVertexAttribOffset),
     M(copyBufferSubData), M(drawRangeElements), M(invalidateSubFramebuffer), M(waitSync),
+    M(bindSampler), M(createSampler), M(deleteSampler), M(getSamplerParameter), M(isSampler), M(samplerParameterf),
+    M(samplerParameteri),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),

@@ -84,6 +84,13 @@ namespace ewgl {
     X(void, GenRenderbuffers, (GLsizei, GLuint *)) \
     X(void, GenTextures, (GLsizei, GLuint *)) \
     X(void, GenVertexArrays, (GLsizei, GLuint *)) \
+    X(void, GenSamplers, (GLsizei, GLuint *)) \
+    X(void, DeleteSamplers, (GLsizei, const GLuint *)) \
+    X(void, BindSampler, (GLuint, GLuint)) \
+    X(void, SamplerParameteri, (GLuint, GLenum, GLint)) \
+    X(void, SamplerParameterf, (GLuint, GLenum, GLfloat)) \
+    X(void, GetSamplerParameteriv, (GLuint, GLenum, GLint *)) \
+    X(void, GetSamplerParameterfv, (GLuint, GLenum, GLfloat *)) \
     X(void, GenerateMipmap, (GLenum)) \
     X(void, GetActiveAttrib, (GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, GLchar *)) \
     X(void, GetActiveUniform, (GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, GLchar *)) \
@@ -125,6 +132,7 @@ namespace ewgl {
     X(GLboolean, IsShader, (GLuint)) \
     X(GLboolean, IsTexture, (GLuint)) \
     X(GLboolean, IsVertexArray, (GLuint)) \
+    X(GLboolean, IsSampler, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Hint, (GLenum, GLenum)) \
     X(void, InvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \
