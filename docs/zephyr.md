@@ -126,7 +126,7 @@ V8 に伝えるメモリの大きさ（`v8_zephyr_memory_bytes()`）は、置き
 | ボード、アプリケーション | 置き場 | malloc の領域 |
 | --- | --- | --- |
 | AM62P、`slint-three` と `three-gl` | 128 MB | 64 MB |
-| Raspberry Pi 4、`slint-three` | 88 MB | 32 MB |
+| Raspberry Pi 4、`slint-three` | 96 MB | 24 MB |
 | Raspberry Pi 4、`three-gl` | 64 MB | 32 MB |
 
 AM62P で測った使用量（2026-12-16）。
@@ -139,7 +139,8 @@ AM62P で測った使用量（2026-12-16）。
 
 置き場が 96 MB、malloc が 128 MB の構成でも、地図は 2 回とも最後まで動いた。
 Raspberry Pi 4 の負荷の試験は、置き場が 64 MB のとき最大 61 MB を使い、6 個のブロックが malloc に回った。
-88 MB にすると、最大 73 MB で、malloc に回ったブロックはなかった。
+Raspberry Pi 4 の地図は、置き場が 88 MB のとき置き場を使い切り、5 個のブロックが malloc に回った。
+置き場を 96 MB、malloc を 24 MB にすると（イメージの RAM は同じ）、負荷の試験は置き場の最大 77 MB と malloc の最大 14 MB、地図は 89 MB と 19 MB で、malloc に回ったブロックはどちらもなかった。
 負荷の試験の数字は、どちらのボードでも置き場を設ける前と同じだった。
 
 ### 一つの V8 を全部のボードで使う
@@ -537,7 +538,9 @@ AM62P での結果（2026-12-16、トークンあり、60 秒、カメラで地�
 | 判定 | 合格、GPU のリセットなし |
 
 地図は単純なスタイルでも毎秒 30 フレームほどである。27 ms のうち、JavaScript と GL の呼び出しと GPU のどれが多いかは、まだ調べていない。
-Raspberry Pi 4 では、YakoGL が Mapbox GL JS の線のプログラムを断るので（長い uniform 配列を実行時の添字で読む、YakoGL の issue #29117）、まだ動かしていない。
+Raspberry Pi 4 では、YakoGL の main が Mapbox GL JS の線のプログラムを断る（長い uniform 配列を実行時の添字で読む、YakoGL の issue #29117）。
+その修正の PR #29127 を使うと、地図は毎秒 58 フレーム、1 フレームの描画 8.7 ms、GL のエラーなしで 60 秒動き、判定は合格だった（2026-12-17）。
+このボードにはカメラがないので、絵は確かめていない。
 
 ## 7. 分かっている問題
 
