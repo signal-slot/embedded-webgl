@@ -34,6 +34,12 @@
 
 extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 
+#ifdef CONFIG_YAKOGL_GPU_V3D
+extern "C" { // a C header without its own extern "C"
+#include "zephyr_v3d.h"
+}
+#endif
+
 #define EMBEDDED(name) \
     extern "C" const char name[]; \
     extern "C" const uint64_t name##_size;
@@ -89,6 +95,55 @@ struct Times {
         frames += other.frames;
     }
 };
+
+#ifdef CONFIG_YAKOGL_GPU_V3D
+// The V3D's own times of the GPU jobs (the page's and Slint's), from YakoGL's
+// OSAL: it keeps the last OSAL_V3D_RECENT_JOBS completed jobs.  Read after
+// each swap; a job counts once, by its fence.  The swap step above holds the
+// CPU's wait for the GPU and for the screen together; these say how long the
+// GPU itself worked.
+class GpuJobs
+{
+public:
+    void collect()
+    {
+        osal_v3d_recent_job_us jobs[OSAL_V3D_RECENT_JOBS];
+        const unsigned count = osal_v3d_recent_jobs_us(jobs, OSAL_V3D_RECENT_JOBS);
+        for (unsigned i = 0; i < count; ++i) {
+            const osal_v3d_recent_job_us &job = jobs[i];
+            if (job.fence <= m_lastFence)
+                continue;
+            m_lastFence = job.fence;
+            ++m_jobs;
+            m_bin += job.bin;
+            // A render whose end the OSAL saw late lasted at most that long:
+            // only the others are the GPU's real render time.
+            if (job.render_late) {
+                ++m_late;
+            } else {
+                m_render += job.render;
+                m_longestRender = std::max(m_longestRender, job.render);
+            }
+        }
+    }
+    void print()
+    {
+        const unsigned onTime = m_jobs - m_late;
+        std::printf("slint-three: GPU: %u jobs, bin %.2f ms a job; %u renders seen ending: %.2f ms a job, longest %.2f ms; %u seen late\n",
+                    m_jobs, m_jobs ? m_bin / 1000.0 / m_jobs : 0.0, onTime, onTime ? m_render / 1000.0 / onTime : 0.0,
+                    m_longestRender / 1000.0, m_late);
+        m_jobs = m_late = 0;
+        m_bin = m_render = 0;
+        m_longestRender = 0;
+    }
+
+private:
+    uint32_t m_lastFence = 0;
+    unsigned m_jobs = 0, m_late = 0;
+    uint64_t m_bin = 0, m_render = 0;
+    uint32_t m_longestRender = 0;
+};
+#endif
 
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
 // Reads back the page's part of the window that Slint just drew, and checks
@@ -236,6 +291,9 @@ int run()
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
     PixelCheck pixelCheck;
 #endif
+#ifdef CONFIG_YAKOGL_GPU_V3D
+    GpuJobs gpuJobs;
+#endif
     const auto drawWindow = [&] {
         double t = now();
         const auto lap = [&t] {
@@ -265,6 +323,9 @@ int run()
         part = (part + 1) % screen.partCount;
         ++shown;
         second.swap += lap();
+#ifdef CONFIG_YAKOGL_GPU_V3D
+        gpuJobs.collect();
+#endif
         surface.leaveScene();
         surface.activate();
         second.toPage += lap();
@@ -330,6 +391,9 @@ int run()
             uiFrame.uiMs = float(second.ui / second.frames);
             std::printf("slint-three: %.1f windows per second\n", double(uiFrame.framesPerSecond));
             second.print("a frame");
+#ifdef CONFIG_YAKOGL_GPU_V3D
+            gpuJobs.print();
+#endif
             total.add(second);
             second = {};
             secondBegan = now();

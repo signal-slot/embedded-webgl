@@ -34,6 +34,10 @@ include(../three-pack.cmake)
 ewgl_three_pack("${SLINT_THREE_SCENE}")
 
 target_sources(app PRIVATE src/main.cpp)
+# The V3D's job times (main.cpp, GpuJobs) come from YakoGL's OSAL header.
+if(CONFIG_YAKOGL_GPU_V3D)
+  target_include_directories(app PRIVATE "${YAKOGL_DIR}/src/osal")
+endif()
 
 # The Slint window: a static library (rust/src/lib.rs).  Cargo's manifest is
 # made here because the paths of the no_std sources are only known now.
