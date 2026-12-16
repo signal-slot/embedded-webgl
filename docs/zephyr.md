@@ -190,6 +190,10 @@ PowerVR（AM62P の GPU）向けの YakoGL（コミット ddda836c）で、2026-
 - `tests/three/scene.js`（影を使う）：フラグメントシェーダのコンパイルが拒否された。
   メッセージは `'getShadow' : a sampler argument chosen at run time is not lowered yet` である。
   three.js の影（シャドウマップ）は、YakoGL のコンパイラがこの形を扱えるようになるまで使えない。
+  2026-12-16 に YakoGL の本体（06851fc9c3）で確かめても、V3D 用と PowerVR 用の両方で同じだった。
+  拒否される形は、サンプラーの配列の要素を、定数の添字で関数に渡すこと（`f(m[0], uv)`）である。
+  配列でないサンプラーを関数に渡す形と、配列の要素を関数を通さずに使う形は通る。Mesa はどれも通す。
+  three.js は、影ごとに `getShadow( directionalShadowMap[ 0 ], ... )` の形で呼ぶので、この形に当たる。
 
 ## 6. 実機での結果
 
