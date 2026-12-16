@@ -24,4 +24,12 @@ config SLINT_THREE_WINDOW_BUFFERS
 config SLINT_THREE_RUN_FOREVER
 	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
 
+config SLINT_THREE_PIXEL_CHECK
+	bool "Read back the page in the window and check that it is one frame"
+	help
+	  For the page src/check.js, which fills each frame with one colour.
+	  Every few windows, main.cpp reads back the page's part of the window
+	  and fails the run if it holds more than one frame's colour: Slint
+	  then read the page's texture while the GPU still wrote it.
+
 source "Kconfig.zephyr"

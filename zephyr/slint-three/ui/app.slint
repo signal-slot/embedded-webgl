@@ -21,6 +21,9 @@ export component App inherits Window {
     in property <float> frames-per-second;
     in property <float> page-ms;
     in property <float> ui-ms;
+    // Where the page is in the window, for the pixel check of src/main.cpp.
+    out property <length> view-x: view.x;
+    out property <length> view-y: view.y;
     // Turns for ever: the Slint part of the window moves too.
     property <float> phase: mod(animation-tick() / 1ms, 4000) / 4000;
     property <float> level: 0.5 + 0.5 * sin(root.phase * 360deg);

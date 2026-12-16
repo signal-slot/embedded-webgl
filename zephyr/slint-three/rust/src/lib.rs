@@ -212,3 +212,14 @@ pub unsafe extern "C" fn ui_view_size(ui: *mut Ui, width: &mut f32, height: &mut
     let global = unsafe { &*ui }.app.global::<WebGL>();
     (*width, *height) = (global.get_width(), global.get_height());
 }
+
+/// Where the WebGLView is in the window, in pixels from its top left corner.
+///
+/// # Safety
+/// `ui` is from ui_open().
+#[no_mangle]
+pub unsafe extern "C" fn ui_view_position(ui: *mut Ui, x: &mut f32, y: &mut f32) {
+    let app = &unsafe { &*ui }.app;
+    let scale = app.window().scale_factor();
+    (*x, *y) = (app.get_view_x() * scale, app.get_view_y() * scale);
+}

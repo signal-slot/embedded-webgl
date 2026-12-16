@@ -17,17 +17,20 @@
 #include "platform/native/offlinehttpclient.h"
 #include "platform/native/threadfactory.h"
 
+#include <GLES3/gl3.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/mem_stats.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 
@@ -48,6 +51,7 @@ using GetProcAddress = const void *(*)(const char *);
 extern "C" Ui *ui_open(GetProcAddress get, uint32_t width, uint32_t height);
 extern "C" int ui_render(Ui *ui, const UiFrame *frame);
 extern "C" void ui_view_size(Ui *ui, float *width, float *height);
+extern "C" void ui_view_position(Ui *ui, float *x, float *y);
 
 namespace {
 
@@ -85,6 +89,90 @@ struct Times {
         frames += other.frames;
     }
 };
+
+#ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
+// Reads back the page's part of the window that Slint just drew, and checks
+// that it is one frame of src/check.js: red = 40 + frame % 200, green = 255 -
+// red, blue = 128.  Two frames' colours in one window mean that Slint sampled
+// the page's texture while the GPU still wrote it.
+class PixelCheck {
+public:
+    void read(Ui *ui)
+    {
+        if (++m_windows % every != 0)
+            return;
+        float x = 0, y = 0, width = 0, height = 0;
+        ui_view_position(ui, &x, &y);
+        ui_view_size(ui, &width, &height);
+        // Inside the view's 2 px border, and below the label over its top
+        // left corner (ui/app.slint).
+        const int left = int(x) + 4, right = int(x + width) - 4;
+        const int top = int(y) + 60, bottom = int(y + height) - 4;
+        if (right <= left || bottom <= top)
+            return;
+        const int w = right - left, h = bottom - top;
+        m_width = size_t(w);
+        m_pixels.resize(size_t(w) * size_t(h) * 4);
+        // OpenGL counts rows from the bottom.
+        glReadPixels(left, int(windowHeight) - bottom, w, h, GL_RGBA, GL_UNSIGNED_BYTE, m_pixels.data());
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+            std::printf("slint-three: pixel check: glReadPixels: GL error %#x\n", error);
+            ++m_bad;
+            return;
+        }
+        ++m_read;
+        int first = -1;
+        bool mixed = false;
+        for (size_t i = 0; i < m_pixels.size(); i += 4) {
+            const int red = m_pixels[i], green = m_pixels[i + 1], blue = m_pixels[i + 2];
+            if (std::abs(red + green - 255) > tolerance || std::abs(blue - 128) > tolerance) {
+                // Not the page yet: the first windows show no frame of it.
+                if (m_seen.empty())
+                    return;
+                report("not a colour of the page", i, red, green, blue);
+                ++m_bad;
+                return;
+            }
+            if (first < 0)
+                first = red;
+            else if (!mixed && std::abs(red - first) > tolerance) {
+                report("two frames in one window", i, red, green, blue);
+                std::printf("slint-three: pixel check: the first pixel had red %d\n", first);
+                mixed = true;
+            }
+        }
+        if (mixed)
+            ++m_mixed;
+        if (first >= 0 && (m_seen.empty() || m_seen.back() != first))
+            m_seen.push_back(first);
+    }
+
+    // True if the run passes.
+    bool print() const
+    {
+        std::printf("slint-three: pixel check: %u windows read, %u with two frames, %u wrong, %zu changes of the page's frame\n",
+                    m_read, m_mixed, m_bad, m_seen.size());
+        return m_read > 0 && m_mixed == 0 && m_bad == 0 && m_seen.size() > 1;
+    }
+
+private:
+    static constexpr unsigned every = 4; // windows
+    static constexpr int tolerance = 2;  // of 255
+
+    void report(const char *what, size_t at, int red, int green, int blue) const
+    {
+        if (m_mixed + m_bad >= 5)
+            return;
+        const size_t pixel = at / 4;
+        std::printf("slint-three: pixel check: window %u: %s at the page's (%zu, %zu) from its bottom left: %d %d %d\n",
+                    m_windows, what, pixel % m_width, pixel / m_width, red, green, blue);
+    }
+    unsigned m_windows = 0, m_read = 0, m_mixed = 0, m_bad = 0;
+    size_t m_width = 1; // of the last read, in pixels
+    std::vector<uint8_t> m_pixels;
+    std::vector<int> m_seen; // the red of each new frame read
+};
+#endif
 
 int run()
 {
@@ -130,6 +218,9 @@ int run()
     int problem = 0;
     Times second, total;
     UiFrame uiFrame = {};
+#ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
+    PixelCheck pixelCheck;
+#endif
     const auto drawWindow = [&] {
         double t = now();
         const auto lap = [&t] {
@@ -144,6 +235,9 @@ int run()
         uiFrame.textureHeight = uint32_t(page.height);
         if (ui_render(ui, &uiFrame))
             problem = -EIO;
+#ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
+        pixelCheck.read(ui);
+#endif
         second.ui += lap();
         if (!eglSwapBuffers(screen.display, screen.surfaces[part])) {
             std::printf("slint-three: %s\n", BoardScreen::eglFailure("eglSwapBuffers").c_str());
@@ -243,6 +337,10 @@ int run()
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (problem == 0 && (surface.frames() == 0 || uncaught))
         problem = -EIO;
+#ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
+    if (!pixelCheck.print() && problem == 0)
+        problem = -EIO;
+#endif
     return problem;
 }
 
