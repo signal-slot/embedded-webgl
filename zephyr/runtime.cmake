@@ -18,6 +18,8 @@ function(ewgl_zephyr_runtime)
   # What V8 asks of the application: compiled with this image's kernel
   # configuration, which V8's own objects do not have.
   target_sources(app PRIVATE "${REPO}/zephyr/v8/application.c")
+  # An out-of-memory in C++ says so in the log (out-of-memory.cpp).
+  target_sources(app PRIVATE "${REPO}/zephyr/out-of-memory.cpp")
 
   # The Web API scripts, as in ../CMakeLists.txt.
   file(GLOB webapi_scripts CONFIGURE_DEPENDS "${REPO}/runtime/webapi/js/*.js")
