@@ -197,9 +197,10 @@ template <int N, class T>
 struct VectorBytes {
     size_t operator()(GLint, GLsizei count, const T *) const { return count > 0 ? size_t(count) * N * sizeof(T) : 0; }
 };
-template <int N>
+// A matrix of C columns and R rows.
+template <int C, int R = C>
 struct MatrixBytes {
-    size_t operator()(GLint, GLsizei count, GLboolean, const GLfloat *) const { return count > 0 ? size_t(count) * N * N * sizeof(GLfloat) : 0; }
+    size_t operator()(GLint, GLsizei count, GLboolean, const GLfloat *) const { return count > 0 ? size_t(count) * C * R * sizeof(GLfloat) : 0; }
 };
 struct NamesBytes {
     size_t operator()(GLsizei n, const GLuint *) const { return n > 0 ? size_t(n) * sizeof(GLuint) : 0; }
@@ -237,6 +238,12 @@ using Vector4uiBytes = VectorBytes<4, GLuint>;
 using Matrix2Bytes = MatrixBytes<2>;
 using Matrix3Bytes = MatrixBytes<3>;
 using Matrix4Bytes = MatrixBytes<4>;
+using Matrix2x3Bytes = MatrixBytes<2, 3>;
+using Matrix2x4Bytes = MatrixBytes<2, 4>;
+using Matrix3x2Bytes = MatrixBytes<3, 2>;
+using Matrix3x4Bytes = MatrixBytes<3, 4>;
+using Matrix4x2Bytes = MatrixBytes<4, 2>;
+using Matrix4x3Bytes = MatrixBytes<4, 3>;
 
 #define EWGL_COPY(member, index, bytes) \
     EWGL_CHOOSE(member, (&CopyArgument<&Gl::member, index, bytes, decltype(&Gl::member)>::function))
@@ -255,6 +262,12 @@ EWGL_COPY(Uniform4uiv, 2, Vector4uiBytes)
 EWGL_COPY(UniformMatrix2fv, 3, Matrix2Bytes)
 EWGL_COPY(UniformMatrix3fv, 3, Matrix3Bytes)
 EWGL_COPY(UniformMatrix4fv, 3, Matrix4Bytes)
+EWGL_COPY(UniformMatrix2x3fv, 3, Matrix2x3Bytes)
+EWGL_COPY(UniformMatrix2x4fv, 3, Matrix2x4Bytes)
+EWGL_COPY(UniformMatrix3x2fv, 3, Matrix3x2Bytes)
+EWGL_COPY(UniformMatrix3x4fv, 3, Matrix3x4Bytes)
+EWGL_COPY(UniformMatrix4x2fv, 3, Matrix4x2Bytes)
+EWGL_COPY(UniformMatrix4x3fv, 3, Matrix4x3Bytes)
 EWGL_COPY(DeleteBuffers, 1, NamesBytes)
 EWGL_COPY(DeleteFramebuffers, 1, NamesBytes)
 EWGL_COPY(DeleteRenderbuffers, 1, NamesBytes)

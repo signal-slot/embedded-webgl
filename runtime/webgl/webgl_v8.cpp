@@ -1838,6 +1838,26 @@ METHOD(vertexAttrib2fv) { attributeVector(a, 2, "vertexAttrib2fv"); }
 METHOD(vertexAttrib3fv) { attributeVector(a, 3, "vertexAttrib3fv"); }
 METHOD(vertexAttrib4fv) { attributeVector(a, 4, "vertexAttrib4fv"); }
 
+// vertexAttribI4{i,ui}v(index, values): the first four values of the list.
+template <class T>
+void attributeIntegers(const Info &a, const char *function)
+{
+    SELF;
+    const GLuint index = U(a, 0);
+    List<T> list;
+    if (!listArg(a, 1, list) || !attributeIndex(c, index, function))
+        return;
+    if (list.count < 4)
+        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
+    const T *v = list.data;
+    if constexpr (std::is_signed_v<T>)
+        c->gl.VertexAttribI4i(index, v[0], v[1], v[2], v[3]);
+    else
+        c->gl.VertexAttribI4ui(index, v[0], v[1], v[2], v[3]);
+}
+METHOD(vertexAttribI4iv) { attributeIntegers<GLint>(a, "vertexAttribI4iv"); }
+METHOD(vertexAttribI4uiv) { attributeIntegers<GLuint>(a, "vertexAttribI4uiv"); }
+
 // ---------------------------------------------------- shaders and programs
 
 METHOD(createShader)
@@ -2394,6 +2414,233 @@ METHOD(uniformBlockBinding)
     c->gl.UniformBlockBinding(program->name, index, binding);
 }
 
+// The driver's index of the active uniform the page calls `index`, and the
+// reverse: the page does not see the uniform that stands for gl_DrawID.
+GLuint driverUniform(GLint hidden, GLuint index)
+{
+    return hidden >= 0 && index >= GLuint(hidden) ? index + 1 : index;
+}
+GLuint pageUniform(GLint hidden, GLuint index)
+{
+    return hidden >= 0 && index != GL_INVALID_INDEX && index > GLuint(hidden) ? index - 1 : index;
+}
+
+// The block `index` of a program, or null with INVALID_VALUE raised.
+Program *blockOf(Context *c, const Info &a, const char *function)
+{
+    Program *program = required<Program>(c, a, 0, function);
+    if (!program)
+        return nullptr;
+    if (!program->inspected)
+        c->inspect(program);
+    if (U(a, 1) >= program->blocks.size()) {
+        c->fail(GL_INVALID_VALUE, function, "the block index is out of range");
+        return nullptr;
+    }
+    return program;
+}
+
+METHOD(getActiveUniformBlockName)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = blockOf(c, a, "getActiveUniformBlockName");
+    if (!program)
+        return;
+    GLint length = 0;
+    c->gl.GetActiveUniformBlockiv(program->name, U(a, 1), GL_UNIFORM_BLOCK_NAME_LENGTH, &length);
+    std::string name(size_t(std::max(length, 1)), '\0');
+    GLsizei written = 0;
+    c->gl.GetActiveUniformBlockName(program->name, U(a, 1), GLsizei(name.size()), &written, name.data());
+    a.GetReturnValue().Set(v8::String::NewFromUtf8(a.GetIsolate(), name.data(), v8::NewStringType::kNormal, written).ToLocalChecked());
+}
+
+METHOD(getActiveUniformBlockParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = blockOf(c, a, "getActiveUniformBlockParameter");
+    if (!program)
+        return;
+    const GLuint index = U(a, 1);
+    const GLenum name = U(a, 2);
+    GLint value = 0;
+    switch (name) {
+    case GL_UNIFORM_BLOCK_BINDING: case GL_UNIFORM_BLOCK_DATA_SIZE: case GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS:
+        c->gl.GetActiveUniformBlockiv(program->name, index, name, &value);
+        return a.GetReturnValue().Set(value);
+    case GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER: case GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER:
+        c->gl.GetActiveUniformBlockiv(program->name, index, name, &value);
+        return a.GetReturnValue().Set(value != 0);
+    case GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES: {
+        c->gl.GetActiveUniformBlockiv(program->name, index, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, &value);
+        std::vector<GLint> indices(size_t(std::max(value, 0)));
+        if (!indices.empty())
+            c->gl.GetActiveUniformBlockiv(program->name, index, name, indices.data());
+        const GLint hidden = hiddenUniform(c, program);
+        v8::Local<v8::ArrayBuffer> buffer = v8::ArrayBuffer::New(a.GetIsolate(), indices.size() * sizeof(GLuint));
+        auto *out = static_cast<GLuint *>(buffer->Data());
+        for (size_t k = 0; k < indices.size(); ++k)
+            out[k] = pageUniform(hidden, GLuint(indices[k]));
+        return a.GetReturnValue().Set(v8::Uint32Array::New(buffer, 0, indices.size()));
+    }
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, "getActiveUniformBlockParameter", "unknown parameter");
+}
+
+// getActiveUniforms(program, uniformIndices, pname): one value per index.
+METHOD(getActiveUniforms)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = required<Program>(c, a, 0, "getActiveUniforms");
+    List<GLuint> list;
+    if (!program || !listArg(a, 1, list))
+        return;
+    const GLenum name = U(a, 2);
+    switch (name) {
+    case GL_UNIFORM_TYPE: case GL_UNIFORM_SIZE: case GL_UNIFORM_BLOCK_INDEX: case GL_UNIFORM_OFFSET:
+    case GL_UNIFORM_ARRAY_STRIDE: case GL_UNIFORM_MATRIX_STRIDE: case GL_UNIFORM_IS_ROW_MAJOR:
+        break;
+    default:
+        return c->fail(GL_INVALID_ENUM, "getActiveUniforms", "unknown parameter");
+    }
+    GLint count = 0;
+    c->gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORMS, &count);
+    const GLint hidden = hiddenUniform(c, program);
+    if (hidden >= 0)
+        --count;
+    std::vector<GLuint> indices(list.count);
+    for (size_t k = 0; k < list.count; ++k) {
+        if (list.data[k] >= GLuint(count))
+            return c->fail(GL_INVALID_VALUE, "getActiveUniforms", "an index is out of range");
+        indices[k] = driverUniform(hidden, list.data[k]);
+    }
+    std::vector<GLint> values(indices.size());
+    if (!indices.empty())
+        c->gl.GetActiveUniformsiv(program->name, GLsizei(indices.size()), indices.data(), name, values.data());
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Context> context = current(a);
+    v8::Local<v8::Array> result = v8::Array::New(isolate, int(values.size()));
+    for (size_t k = 0; k < values.size(); ++k) {
+        v8::Local<v8::Value> value;
+        if (name == GL_UNIFORM_IS_ROW_MAJOR)
+            value = v8::Boolean::New(isolate, values[k] != 0);
+        else if (name == GL_UNIFORM_TYPE)
+            value = v8::Integer::NewFromUnsigned(isolate, GLuint(values[k]));
+        else
+            value = v8::Integer::New(isolate, values[k]);
+        result->Set(context, uint32_t(k), value).Check();
+    }
+    a.GetReturnValue().Set(result);
+}
+
+// getUniformIndices(program, uniformNames): an index per name, or
+// INVALID_INDEX for a name that is not an active uniform.
+METHOD(getUniformIndices)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = required<Program>(c, a, 0, "getUniformIndices");
+    if (!program)
+        return;
+    if (!a[1]->IsArray())
+        return throwTypeError(a, "getUniformIndices: the names must be an array of strings");
+    v8::Local<v8::Array> names = a[1].As<v8::Array>();
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Context> context = current(a);
+    std::vector<std::string> strings(names->Length());
+    for (uint32_t k = 0; k < names->Length(); ++k) {
+        v8::Local<v8::Value> element;
+        v8::Local<v8::String> text;
+        if (!names->Get(context, k).ToLocal(&element) || !element->ToString(context).ToLocal(&text))
+            return;
+        strings[k] = *v8::String::Utf8Value(isolate, text);
+    }
+    std::vector<const GLchar *> pointers;
+    for (const std::string &name : strings)
+        pointers.push_back(name.c_str());
+    std::vector<GLuint> indices(strings.size(), GL_INVALID_INDEX);
+    if (!indices.empty())
+        c->gl.GetUniformIndices(program->name, GLsizei(indices.size()), pointers.data(), indices.data());
+    const GLint hidden = hiddenUniform(c, program);
+    v8::Local<v8::Array> result = v8::Array::New(isolate, int(indices.size()));
+    for (size_t k = 0; k < indices.size(); ++k) {
+        // Names that start so are WebGL's own (getUniformLocation).
+        const bool own = strings[k].starts_with("webgl_") || strings[k].starts_with("_webgl_");
+        const GLuint index = own || (hidden >= 0 && indices[k] == GLuint(hidden)) ? GL_INVALID_INDEX : pageUniform(hidden, indices[k]);
+        result->Set(context, uint32_t(k), v8::Integer::NewFromUnsigned(isolate, index)).Check();
+    }
+    a.GetReturnValue().Set(result);
+}
+
+METHOD(getFragDataLocation)
+{
+    SELF;
+    a.GetReturnValue().Set(-1);
+    if (Program *program = required<Program>(c, a, 0, "getFragDataLocation"))
+        a.GetReturnValue().Set(c->gl.GetFragDataLocation(program->name, utf8(a, 1).c_str()));
+}
+
+METHOD(validateProgram)
+{
+    SELF;
+    if (Program *program = required<Program>(c, a, 0, "validateProgram"))
+        c->gl.ValidateProgram(program->name);
+}
+
+// The shaders attached to a program, as the page's objects.
+METHOD(getAttachedShaders)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = required<Program>(c, a, 0, "getAttachedShaders");
+    if (!program)
+        return;
+    GLuint names[2] = {};
+    GLsizei count = 0;
+    c->gl.GetAttachedShaders(program->name, 2, &count, names);
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Context> context = current(a);
+    v8::Local<v8::Array> result = v8::Array::New(isolate);
+    uint32_t n = 0;
+    for (GLsizei k = 0; k < count; ++k)
+        for (Object *object : c->objects)
+            if (object->kind == KindShader && object->name == names[k] && !object->wrapper.IsEmpty()) {
+                result->Set(context, n++, object->wrapper.Get(isolate)).Check();
+                break;
+            }
+    a.GetReturnValue().Set(result);
+}
+
+// is{Buffer,...}(object): false for null, a deleted object or one of
+// another context; otherwise what OpenGL says (a buffer, texture,
+// framebuffer, renderbuffer or vertex array is one only once it was bound).
+template <class T>
+void isObject(const Info &a, GLboolean (*Gl::*query)(GLuint))
+{
+    SELF;
+    a.GetReturnValue().Set(false);
+    if (nullish(a, 0))
+        return;
+    NativeObject *native = v8access::nativeObject(a[0]);
+    if (!native || native->kind != T::kindId)
+        return throwTypeError(a, "parameter is not a WebGL object of the expected type");
+    T *object = static_cast<T *>(native);
+    if (object->context != c || object->deleted)
+        return;
+    a.GetReturnValue().Set(!query || (c->gl.*query)(object->name) == GL_TRUE);
+}
+METHOD(isBuffer) { isObject<Buffer>(a, &Gl::IsBuffer); }
+METHOD(isFramebuffer) { isObject<Framebuffer>(a, &Gl::IsFramebuffer); }
+METHOD(isProgram) { isObject<Program>(a, &Gl::IsProgram); }
+METHOD(isRenderbuffer) { isObject<Renderbuffer>(a, &Gl::IsRenderbuffer); }
+METHOD(isShader) { isObject<Shader>(a, &Gl::IsShader); }
+METHOD(isTexture) { isObject<Texture>(a, &Gl::IsTexture); }
+METHOD(isVertexArray) { isObject<VertexArray>(a, &Gl::IsVertexArray); }
+METHOD(isSync) { isObject<Sync>(a, nullptr); }
+
 // --------------------------------------------------------------- uniforms
 
 // The location to set, or -1 when the call must do nothing: WebGL ignores a
@@ -2479,6 +2726,12 @@ UNIFORM_VECTOR(uniform4uiv, GLuint, 4, Uniform4uiv)
 UNIFORM_MATRIX(uniformMatrix2fv, 4, UniformMatrix2fv)
 UNIFORM_MATRIX(uniformMatrix3fv, 9, UniformMatrix3fv)
 UNIFORM_MATRIX(uniformMatrix4fv, 16, UniformMatrix4fv)
+UNIFORM_MATRIX(uniformMatrix2x3fv, 6, UniformMatrix2x3fv)
+UNIFORM_MATRIX(uniformMatrix2x4fv, 8, UniformMatrix2x4fv)
+UNIFORM_MATRIX(uniformMatrix3x2fv, 6, UniformMatrix3x2fv)
+UNIFORM_MATRIX(uniformMatrix3x4fv, 12, UniformMatrix3x4fv)
+UNIFORM_MATRIX(uniformMatrix4x2fv, 8, UniformMatrix4x2fv)
+UNIFORM_MATRIX(uniformMatrix4x3fv, 12, UniformMatrix4x3fv)
 
 // --------------------------------------------------------------- textures
 
@@ -3980,6 +4233,11 @@ const MethodEntry methods[] = {
     M(uniformBlockBinding), M(uniformMatrix2fv), M(uniformMatrix3fv), M(uniformMatrix4fv), M(useProgram), M(vertexAttrib1f),
     M(vertexAttrib1fv), M(vertexAttrib2f), M(vertexAttrib2fv), M(vertexAttrib3f), M(vertexAttrib3fv), M(vertexAttrib4f), M(vertexAttrib4fv), M(vertexAttribDivisor), M(vertexAttribI4i), M(vertexAttribI4ui),
     M(vertexAttribIPointer), M(vertexAttribPointer), M(viewport),
+    M(getActiveUniformBlockName), M(getActiveUniformBlockParameter), M(getActiveUniforms), M(getAttachedShaders),
+    M(getFragDataLocation), M(getUniformIndices), M(isBuffer), M(isFramebuffer), M(isProgram), M(isRenderbuffer), M(isShader),
+    M(isSync), M(isTexture), M(isVertexArray), M(uniformMatrix2x3fv), M(uniformMatrix2x4fv), M(uniformMatrix3x2fv),
+    M(uniformMatrix3x4fv), M(uniformMatrix4x2fv), M(uniformMatrix4x3fv), M(validateProgram), M(vertexAttribI4iv),
+    M(vertexAttribI4uiv),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),

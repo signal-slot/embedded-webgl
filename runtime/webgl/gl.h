@@ -87,6 +87,9 @@ namespace ewgl {
     X(void, GetActiveAttrib, (GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, GLchar *)) \
     X(void, GetActiveUniform, (GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, GLchar *)) \
     X(void, GetActiveUniformBlockiv, (GLuint, GLuint, GLenum, GLint *)) \
+    X(void, GetActiveUniformBlockName, (GLuint, GLuint, GLsizei, GLsizei *, GLchar *)) \
+    X(void, GetActiveUniformsiv, (GLuint, GLsizei, const GLuint *, GLenum, GLint *)) \
+    X(void, GetAttachedShaders, (GLuint, GLsizei, GLsizei *, GLuint *)) \
     X(GLint, GetAttribLocation, (GLuint, const GLchar *)) \
     X(void, GetBooleanv, (GLenum, GLboolean *)) \
     X(GLenum, GetError, ()) \
@@ -102,6 +105,15 @@ namespace ewgl {
     X(const GLubyte *, GetStringi, (GLenum, GLuint)) \
     X(void, GetSynciv, (GLsync, GLenum, GLsizei, GLsizei *, GLint *)) \
     X(GLuint, GetUniformBlockIndex, (GLuint, const GLchar *)) \
+    X(void, GetUniformIndices, (GLuint, GLsizei, const GLchar *const *, GLuint *)) \
+    X(GLint, GetFragDataLocation, (GLuint, const GLchar *)) \
+    X(GLboolean, IsBuffer, (GLuint)) \
+    X(GLboolean, IsFramebuffer, (GLuint)) \
+    X(GLboolean, IsProgram, (GLuint)) \
+    X(GLboolean, IsRenderbuffer, (GLuint)) \
+    X(GLboolean, IsShader, (GLuint)) \
+    X(GLboolean, IsTexture, (GLuint)) \
+    X(GLboolean, IsVertexArray, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Hint, (GLenum, GLenum)) \
     X(void, InvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \
@@ -160,6 +172,13 @@ namespace ewgl {
     X(void, UniformMatrix2fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
     X(void, UniformMatrix3fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
     X(void, UniformMatrix4fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix2x3fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix2x4fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix3x2fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix3x4fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix4x2fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, UniformMatrix4x3fv, (GLint, GLsizei, GLboolean, const GLfloat *)) \
+    X(void, ValidateProgram, (GLuint)) \
     X(GLboolean, UnmapBuffer, (GLenum)) \
     X(void, UseProgram, (GLuint)) \
     X(void, VertexAttrib1f, (GLuint, GLfloat)) \
