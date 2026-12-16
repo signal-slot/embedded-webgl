@@ -72,7 +72,10 @@ Qt Quick のアイテムと Raspberry Pi 4 では、これらの種類を確か�
 
 WebGL 2 の定数は、Chrome の 553 個と名前も値も一致する（`tests/runtime/webgl/constants.js`）。
 2026-12-02 までは `INVALID_INDEX` と `TIMEOUT_IGNORED` が抜けていた。Mapbox GL JS は、プログラムにユニフォームのブロックがあるかを `INVALID_INDEX` と比べて判定するので、ないブロックをあるものとして扱っていた。描画への影響は見つかっていない。
-WebGL 2 の関数は、Chrome の 226 個のうち 145 個を実装している。残りの 81 個は Mapbox GL JS 3.35.0 が呼ばないもので、時間のクエリの 5 個だけは、拡張（`EXT_disjoint_timer_query_webgl2`）があるときに呼ぶ。ランタイムはこの拡張を出していない。
+WebGL 2 の関数は、Chrome 158 の 227 個のうち 224 個を実装している（2026-12-17、`WebGL2RenderingContext.prototype` の関数の名前を比べた）。
+ないのは、描画バッファーの形式を選ぶ `drawingBufferStorage`、WebXR の `makeXRCompatible`、試験中の `texElementSubImage2D` の 3 個である。
+2026-12-02 の時点では 226 個のうち 145 個で、Mapbox GL JS 3.35.0 が呼ぶものに限っていた。
+時間のクエリの拡張（`EXT_disjoint_timer_query_webgl2`）は出していない。Mapbox GL JS はこの拡張があるときだけ時間を測る。
 
 ### 3.2 操作
 
@@ -148,7 +151,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | --- | --- | --- |
 | DOM | 要素の木、属性、クラス、インラインのスタイルの保持、イベントの配送、`querySelector`（単純なセレクタ） | レイアウト、CSS の解釈、当たり判定。要素の大きさは、インラインの `px` 指定か、表示先の大きさになる |
 | HTML の解析 | 文書全体と断片（`innerHTML`、`DOMParser`）。範囲は 4.5 節 | 書式要素の入れ子の修復、表の中の誤った内容の移動など（4.5 節） |
-| WebGL 2 | Mapbox GL JS が使うメソッドと拡張。データの外を読み書きさせない検証 | タイマーの問い合わせ、transform feedback、サンプラーオブジェクト、圧縮テクスチャ、ピクセルアンパックバッファ、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
+| WebGL 2 | 3 個を除くメソッド（3.1 節）と拡張の一部。データの外を読み書きさせない検証 | `drawingBufferStorage`、時間のクエリ（`EXT_disjoint_timer_query_webgl2`）、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
 | Canvas 2D | パス、塗り、線、グラデーション、クリップ、合成、テキスト、画素の読み書き、`drawImage` | 影、`filter`、パターン、`arcTo`、`roundRect`、当たり判定、SVG パス文字列からの `Path2D`、`convertToBlob`、`OffscreenCanvas` の WebGL |
 | 画像 | PNG、JPEG、WebP、GIF のデコード。`createImageBitmap`、`<img>` | ほかの形式（SVG を含む）。`createImageBitmap` のオプションは `imageOrientation` と `premultiplyAlpha` だけ |
 | Worker | `Worker`、`postMessage`、structured clone、`ArrayBuffer` と `ImageBitmap` の移転。ウィンドウとワーカーの一方が作った `blob:` の URL を、もう一方で読むこと（2026-12-05 から。ページが `blob:` の URL で渡した GeoJSON ソースを、Mapbox GL JS はワーカーで読む。x86-64 と Raspberry Pi 4 で確認） | `MessagePort` の移転、`SharedArrayBuffer` の共有。モジュールの Worker（`{type: 'module'}`）は、ES モジュールとして評価する（4.4 節） |
