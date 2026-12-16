@@ -356,7 +356,7 @@ test('extensions are objects with constants, the same each time', () => {
     noError();
 });
 
-test('pixel pack buffers: readPixels into a buffer, read back with getBufferSubData', () => {
+test('pixel pack buffers: readPixels into a buffer, read back with getBufferSubData', async () => {
     gl.clearColor(1, 0, 1, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const buffer = gl.createBuffer();
@@ -366,7 +366,10 @@ test('pixel pack buffers: readPixels into a buffer, read back with getBufferSubD
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     assert(sync instanceof WebGLSync, 'sync');
     gl.finish();
-    assertEqual(gl.getSyncParameter(sync, gl.SYNC_STATUS), gl.SIGNALED);
+    // Signaled only after this task has ended (WebGL 2, sync objects).
+    assertEqual(gl.getSyncParameter(sync, gl.SYNC_STATUS), gl.UNSIGNALED, 'in the same task');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEqual(gl.getSyncParameter(sync, gl.SYNC_STATUS), gl.SIGNALED, 'in a later task');
     const out = new Uint8Array(4);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
     assertEqual(Array.from(out), [255, 0, 255, 255]);

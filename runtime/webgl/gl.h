@@ -85,6 +85,11 @@ namespace ewgl {
     X(void, GenTextures, (GLsizei, GLuint *)) \
     X(void, GenVertexArrays, (GLsizei, GLuint *)) \
     X(void, GenSamplers, (GLsizei, GLuint *)) \
+    X(void, GenQueries, (GLsizei, GLuint *)) \
+    X(void, DeleteQueries, (GLsizei, const GLuint *)) \
+    X(void, BeginQuery, (GLenum, GLuint)) \
+    X(void, EndQuery, (GLenum)) \
+    X(void, GetQueryObjectuiv, (GLuint, GLenum, GLuint *)) \
     X(void, DeleteSamplers, (GLsizei, const GLuint *)) \
     X(void, BindSampler, (GLuint, GLuint)) \
     X(void, SamplerParameteri, (GLuint, GLenum, GLint)) \
@@ -133,6 +138,7 @@ namespace ewgl {
     X(GLboolean, IsTexture, (GLuint)) \
     X(GLboolean, IsVertexArray, (GLuint)) \
     X(GLboolean, IsSampler, (GLuint)) \
+    X(GLboolean, IsQuery, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Hint, (GLenum, GLenum)) \
     X(void, InvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \

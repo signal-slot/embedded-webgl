@@ -373,13 +373,18 @@ test('copyTexSubImage3D copies the framebuffer into a layer', () => {
     gl.deleteTexture(texture);
 });
 
-test('clientWaitSync reports a fence without waiting', () => {
+test('clientWaitSync reports a fence without waiting', async () => {
     assertEqual(gl.getParameter(gl.MAX_CLIENT_WAIT_TIMEOUT_WEBGL), 0);
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.finish();
-    const status = gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
-    assert(status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED, `after finish(): 0x${status.toString(16)}`);
+    // WebGL signals a fence only after the task that made it has ended,
+    // even after finish().
+    assertEqual(gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0), gl.TIMEOUT_EXPIRED, 'in the same task');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEqual(gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0), gl.ALREADY_SIGNALED, 'in a later task');
     assertEqual(gl.getError(), gl.NO_ERROR);
+    gl.clientWaitSync(sync, 4, 0);
+    expectError(gl.INVALID_VALUE, 'unknown flags');
     assertEqual(gl.clientWaitSync(sync, 0, 1), gl.WAIT_FAILED, 'a timeout above the maximum');
     expectError(gl.INVALID_OPERATION, 'a timeout above the maximum');
     throwsTypeError(() => gl.clientWaitSync(null, 0, 0), 'null');

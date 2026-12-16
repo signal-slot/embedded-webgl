@@ -72,12 +72,12 @@ constexpr char drawIdUniform[] = "webgl_DrawID";
 
 enum Kind : uint32_t {
     KindContext = 0x57470000, KindBuffer, KindTexture, KindProgram, KindShader, KindFramebuffer, KindRenderbuffer,
-    KindVertexArray, KindUniformLocation, KindSync, KindSampler
+    KindVertexArray, KindUniformLocation, KindSync, KindSampler, KindQuery
 };
-constexpr int objectKinds = 10;
+constexpr int objectKinds = 11;
 const char *const kindNames[objectKinds] = {"WebGLBuffer", "WebGLTexture", "WebGLProgram", "WebGLShader", "WebGLFramebuffer",
                                              "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync",
-                                             "WebGLSampler"};
+                                             "WebGLSampler", "WebGLQuery"};
 
 struct Context;
 
@@ -260,13 +260,31 @@ struct UniformLocation : Object {
     GLint location = -1;
 };
 
+// When the result of a query or a fence may be seen.  WebGL lets it appear
+// only after the task that asked for it has ended, and keeps the answer the
+// same within one task, so that a page cannot depend on a GPU being fast
+// (Context::task).
+struct Pending {
+    uint64_t readyTask = 0; // the first task in which the result may appear
+    uint64_t checkedTask = 0; // the driver was asked in this task, and had no result
+    bool done = false;
+};
+
 struct Sync : Object {
     static constexpr Kind kindId = KindSync;
     GLsync sync = nullptr;
+    Pending pending;
 };
 
 struct Sampler : Object {
     static constexpr Kind kindId = KindSampler;
+};
+
+struct Query : Object {
+    static constexpr Kind kindId = KindQuery;
+    GLenum target = 0; // set by the first beginQuery; a query keeps it
+    Pending pending;
+    GLuint result = 0;
 };
 
 struct Module {
@@ -340,6 +358,8 @@ struct Context : NativeObject {
     Ref<Framebuffer> drawFramebuffer, readFramebuffer;
     Ref<Renderbuffer> renderbuffer;
     Ref<Program> program;
+    // The active queries: ANY_SAMPLES_PASSED and its CONSERVATIVE form share one.
+    Ref<Query> occlusionQuery, primitivesQuery;
 
     // State this layer needs to know.
     bool flipY = false, premultiply = false;
@@ -350,6 +370,11 @@ struct Context : NativeObject {
     // A frame was shown: the drawing buffer is to be cleared before the page
     // uses it again (touchDrawingBuffer()).
     bool clearPending = false;
+    // Counts the tasks of the event loop that this context has seen end; a
+    // posted task advances it (nextTask()).  Queries and fences use it
+    // (Pending).
+    uint64_t task = 1;
+    bool taskPosted = false;
     GLboolean colorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE}, depthMask = GL_TRUE;
     GLuint stencilMaskFront = ~0u, stencilMaskBack = ~0u;
     GLfloat clearColor[4] = {0, 0, 0, 0}, clearDepth = 1;
@@ -381,6 +406,7 @@ struct Context : NativeObject {
     void bindPageFramebuffers();
     void touchDrawingBuffer(bool draw, bool read);
     void markDirty();
+    void nextTask();
     void present();
     void lose();
     void releaseNative();
@@ -419,6 +445,7 @@ void deleteObject(Object *object)
     case KindUniformLocation: delete static_cast<UniformLocation *>(object); break;
     case KindSync: delete static_cast<Sync *>(object); break;
     case KindSampler: delete static_cast<Sampler *>(object); break;
+    case KindQuery: delete static_cast<Query *>(object); break;
     }
 }
 
@@ -490,6 +517,7 @@ Context::~Context()
         unit.sampler.drop();
     }
     drawFramebuffer.drop(); readFramebuffer.drop(); renderbuffer.drop(); program.drop();
+    occlusionQuery.drop(); primitivesQuery.drop();
     for (Object *object : objects)
         dropReferences(object);
     for (Object *object : objects) {
@@ -697,6 +725,40 @@ void Context::present()
     }
 }
 
+// Makes `task` advance once the running task of the event loop has ended:
+// a task posted now runs after it.
+void Context::nextTask()
+{
+    if (taskPosted)
+        return;
+    taskPosted = true;
+    m.host.loop().postDelayed(0, [this, alive = m.alive] {
+        if (!*alive)
+            return;
+        taskPosted = false;
+        ++task;
+    });
+}
+
+// Whether the result that `pending` waits for may be seen now.  `driverHas`
+// asks the driver whether it has the result; it is asked at most once a
+// task, and not before `readyTask`.
+template <class Ask>
+bool resultReady(Context *c, Pending &pending, Ask driverHas)
+{
+    if (pending.done)
+        return true;
+    if (c->task >= pending.readyTask && pending.checkedTask != c->task) {
+        if (driverHas()) {
+            pending.done = true;
+            return true;
+        }
+        pending.checkedTask = c->task;
+    }
+    c->nextTask(); // so that a later task may see the result
+    return false;
+}
+
 // Something was drawn into the drawing buffer.  It is shown at the end of
 // the animation frame, or of the task when there is no frame.
 void Context::markDirty()
@@ -726,6 +788,7 @@ void Context::destroyNative(uint32_t kind, GLuint name, GLsync sync)
     case KindVertexArray: gl.DeleteVertexArrays(1, &name); break;
     case KindSync: gl.DeleteSync(sync); break;
     case KindSampler: gl.DeleteSamplers(1, &name); break;
+    case KindQuery: gl.DeleteQueries(1, &name); break;
     default: break;
     }
 }
@@ -786,6 +849,7 @@ void Context::lose()
         unit.sampler.reset();
     }
     drawFramebuffer.reset(); readFramebuffer.reset(); renderbuffer.reset(); program.reset();
+    occlusionQuery.reset(); primitivesQuery.reset();
     for (Object *object : objects) {
         object->deleted = true;
         object->name = 0;
@@ -2716,6 +2780,7 @@ METHOD(isTexture) { isObject<Texture>(a, &Gl::IsTexture); }
 METHOD(isVertexArray) { isObject<VertexArray>(a, &Gl::IsVertexArray); }
 METHOD(isSync) { isObject<Sync>(a, nullptr); }
 METHOD(isSampler) { isObject<Sampler>(a, &Gl::IsSampler); }
+METHOD(isQuery) { isObject<Query>(a, &Gl::IsQuery); }
 
 // --------------------------------------------------------------- uniforms
 
@@ -3584,8 +3649,20 @@ METHOD(fenceSync)
     Sync *sync;
     a.GetReturnValue().Set(create(c, sync, 0));
     sync->sync = native;
+    sync->pending.readyTask = c->task + 1;
+    c->nextTask();
     // Without a flush the fence may never be reached.
     c->gl.Flush();
+}
+
+// Whether the fence was reached, as the page may see it (Pending).
+bool signaled(Context *c, Sync *sync)
+{
+    return resultReady(c, sync->pending, [&] {
+        GLint status = GL_UNSIGNALED;
+        c->gl.GetSynciv(sync->sync, GL_SYNC_STATUS, 1, nullptr, &status);
+        return status == GL_SIGNALED;
+    });
 }
 
 METHOD(getSyncParameter)
@@ -3595,14 +3672,18 @@ METHOD(getSyncParameter)
     Sync *sync = required<Sync>(c, a, 0, "getSyncParameter");
     if (!sync)
         return;
+    const GLenum name = U(a, 1);
+    if (name == GL_SYNC_STATUS)
+        return a.GetReturnValue().Set(uint32_t(signaled(c, sync) ? GL_SIGNALED : GL_UNSIGNALED));
     GLint value = 0;
-    c->gl.GetSynciv(sync->sync, U(a, 1), 1, nullptr, &value);
+    c->gl.GetSynciv(sync->sync, name, 1, nullptr, &value);
     a.GetReturnValue().Set(uint32_t(value));
 }
 
 // clientWaitSync(sync, flags, timeout): whether the fence was reached.  It
 // never waits: MAX_CLIENT_WAIT_TIMEOUT_WEBGL is 0, as WebGL allows, so that a
-// page cannot stop the thread that runs it.
+// page cannot stop the thread that runs it.  A fence is reached in a later
+// task at the earliest (Pending).
 METHOD(clientWaitSync)
 {
     SELF;
@@ -3613,7 +3694,9 @@ METHOD(clientWaitSync)
     const double timeout = D(a, 2);
     if (std::isfinite(timeout) && std::trunc(timeout) != 0)
         return c->fail(GL_INVALID_OPERATION, "clientWaitSync", "the timeout is beyond MAX_CLIENT_WAIT_TIMEOUT_WEBGL, which is 0");
-    a.GetReturnValue().Set(uint32_t(c->gl.ClientWaitSync(sync->sync, U(a, 1), 0)));
+    if (U(a, 1) & ~GLbitfield(GL_SYNC_FLUSH_COMMANDS_BIT))
+        return c->fail(GL_INVALID_VALUE, "clientWaitSync", "unknown flags");
+    a.GetReturnValue().Set(uint32_t(signaled(c, sync) ? GL_ALREADY_SIGNALED : GL_TIMEOUT_EXPIRED));
 }
 
 // waitSync(sync, 0, TIMEOUT_IGNORED): the GPU waits, the page does not.
@@ -3638,6 +3721,133 @@ METHOD(deleteSync)
     sync->deleted = true;
     c->gl.DeleteSync(sync->sync);
     sync->sync = nullptr;
+}
+
+// ---------------------------------------------------------------- queries
+
+// The query that is active for `target`, or null for an unknown target.
+// ANY_SAMPLES_PASSED and ANY_SAMPLES_PASSED_CONSERVATIVE share one: only one
+// of them can be active at a time.
+Ref<Query> *querySlot(Context *c, GLenum target)
+{
+    switch (target) {
+    case GL_ANY_SAMPLES_PASSED: case GL_ANY_SAMPLES_PASSED_CONSERVATIVE: return &c->occlusionQuery;
+    case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN: return &c->primitivesQuery;
+    default: return nullptr;
+    }
+}
+
+bool isActive(Context *c, const Query *query)
+{
+    return c->occlusionQuery.get() == query || c->primitivesQuery.get() == query;
+}
+
+METHOD(createQuery)
+{
+    SELF;
+    c->collectGarbage();
+    GLuint name = 0;
+    c->gl.GenQueries(1, &name);
+    Query *query;
+    a.GetReturnValue().Set(create(c, query, name));
+}
+
+METHOD(beginQuery)
+{
+    SELF;
+    const GLenum target = U(a, 0);
+    Query *query = required<Query>(c, a, 1, "beginQuery");
+    if (!query)
+        return;
+    Ref<Query> *slot = querySlot(c, target);
+    if (!slot)
+        return c->fail(GL_INVALID_ENUM, "beginQuery", "unknown target");
+    if (*slot)
+        return c->fail(GL_INVALID_OPERATION, "beginQuery", "a query of this target is active");
+    if (query->target && query->target != target)
+        return c->fail(GL_INVALID_OPERATION, "beginQuery", "the query was used with another target");
+    query->target = target;
+    query->pending = {};
+    query->result = 0;
+    slot->reset(query);
+    c->gl.BeginQuery(target, query->name);
+}
+
+METHOD(endQuery)
+{
+    SELF;
+    const GLenum target = U(a, 0);
+    Ref<Query> *slot = querySlot(c, target);
+    if (!slot)
+        return c->fail(GL_INVALID_ENUM, "endQuery", "unknown target");
+    Query *query = slot->get();
+    if (!query || query->target != target)
+        return c->fail(GL_INVALID_OPERATION, "endQuery", "no query of this target is active");
+    c->gl.EndQuery(target);
+    query->pending.readyTask = c->task + 1;
+    slot->reset();
+    c->nextTask();
+}
+
+// getQuery(target, CURRENT_QUERY): the active query of that target.
+METHOD(getQuery)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLenum target = U(a, 0);
+    Ref<Query> *slot = querySlot(c, target);
+    if (!slot)
+        return c->fail(GL_INVALID_ENUM, "getQuery", "unknown target");
+    if (U(a, 1) != GL_CURRENT_QUERY)
+        return c->fail(GL_INVALID_ENUM, "getQuery", "unknown parameter");
+    if (*slot && (*slot)->target == target)
+        returnObject(a, slot->get());
+}
+
+// getQueryParameter(query, QUERY_RESULT or QUERY_RESULT_AVAILABLE).  The
+// result is read from the driver only once it is there: reading it before
+// would wait for the GPU.  Until then QUERY_RESULT is 0.
+METHOD(getQueryParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Query *query = required<Query>(c, a, 0, "getQueryParameter");
+    if (!query)
+        return;
+    const GLenum name = U(a, 1);
+    if (name != GL_QUERY_RESULT && name != GL_QUERY_RESULT_AVAILABLE)
+        return c->fail(GL_INVALID_ENUM, "getQueryParameter", "unknown parameter");
+    if (!query->target)
+        return c->fail(GL_INVALID_OPERATION, "getQueryParameter", "the query was never begun");
+    if (isActive(c, query))
+        return c->fail(GL_INVALID_OPERATION, "getQueryParameter", "the query is active");
+    const bool ready = resultReady(c, query->pending, [&] {
+        GLuint available = 0;
+        c->gl.GetQueryObjectuiv(query->name, GL_QUERY_RESULT_AVAILABLE, &available);
+        if (available)
+            c->gl.GetQueryObjectuiv(query->name, GL_QUERY_RESULT, &query->result);
+        return available != 0;
+    });
+    if (name == GL_QUERY_RESULT_AVAILABLE)
+        return a.GetReturnValue().Set(ready);
+    a.GetReturnValue().Set(ready ? query->result : 0u);
+}
+
+METHOD(deleteQuery)
+{
+    SELF;
+    bool ok;
+    Query *query = object<Query>(c, a, 0, "deleteQuery", ok);
+    if (!query)
+        return;
+    query->deleted = true;
+    // OpenGL would keep a deleted query active, and its target busy, until
+    // endQuery; it is ended here, so that the target is free again.
+    if (isActive(c, query)) {
+        c->gl.EndQuery(query->target);
+        querySlot(c, query->target)->reset();
+    }
+    c->gl.DeleteQueries(1, &query->name);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -4781,7 +4991,8 @@ const MethodEntry methods[] = {
     M(getRenderbufferParameter), M(getTexParameter), M(getUniform), M(getVertexAttrib), M(getVertexAttribOffset),
     M(copyBufferSubData), M(drawRangeElements), M(invalidateSubFramebuffer), M(waitSync),
     M(bindSampler), M(createSampler), M(deleteSampler), M(getSamplerParameter), M(isSampler), M(samplerParameterf),
-    M(samplerParameteri),
+    M(samplerParameteri), M(beginQuery), M(createQuery), M(deleteQuery), M(endQuery), M(getQuery), M(getQueryParameter),
+    M(isQuery),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
