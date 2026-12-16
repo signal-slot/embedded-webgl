@@ -307,7 +307,7 @@ struct Context : NativeObject {
     bool astcHdr = false; // the driver decodes the HDR profile of ASTC too
 
     // The bindings.
-    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer;
+    Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer, copyReadBuffer, copyWriteBuffer;
     struct Indexed {
         Ref<Buffer> buffer;
         size_t offset = 0;
@@ -471,7 +471,7 @@ void dropReferences(Object *object)
 
 Context::~Context()
 {
-    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop(); pixelUnpackBuffer.drop();
+    arrayBuffer.drop(); uniformBuffer.drop(); pixelPackBuffer.drop(); pixelUnpackBuffer.drop(); copyReadBuffer.drop(); copyWriteBuffer.drop();
     for (Indexed &binding : uniformBindings)
         binding.buffer.drop();
     dropReferences(&defaultVertexArray);
@@ -761,7 +761,7 @@ void Context::lose()
     lost = true;
     m.host.log("webgl", "context lost");
     releaseNative();
-    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset(); pixelUnpackBuffer.reset();
+    arrayBuffer.reset(); uniformBuffer.reset(); pixelPackBuffer.reset(); pixelUnpackBuffer.reset(); copyReadBuffer.reset(); copyWriteBuffer.reset();
     for (Indexed &binding : uniformBindings)
         binding.buffer.reset();
     boundVertexArray.reset();
@@ -1388,6 +1388,8 @@ Ref<Buffer> *bufferSlot(Context *c, GLenum target)
     case GL_UNIFORM_BUFFER: return &c->uniformBuffer;
     case GL_PIXEL_PACK_BUFFER: return &c->pixelPackBuffer;
     case GL_PIXEL_UNPACK_BUFFER: return &c->pixelUnpackBuffer;
+    case GL_COPY_READ_BUFFER: return &c->copyReadBuffer;
+    case GL_COPY_WRITE_BUFFER: return &c->copyWriteBuffer;
     default: return nullptr;
     }
 }
@@ -1495,6 +1497,8 @@ METHOD(deleteBuffer)
     if (c->arrayBuffer.get() == buffer) c->arrayBuffer.reset();
     if (c->uniformBuffer.get() == buffer) c->uniformBuffer.reset();
     if (c->pixelPackBuffer.get() == buffer) c->pixelPackBuffer.reset();
+    if (c->copyReadBuffer.get() == buffer) c->copyReadBuffer.reset();
+    if (c->copyWriteBuffer.get() == buffer) c->copyWriteBuffer.reset();
     if (c->pixelUnpackBuffer.get() == buffer) {
         c->pixelUnpackBuffer.reset();
         // Said to the driver in words, although it does the same by itself:
@@ -1677,6 +1681,44 @@ METHOD(getBufferSubData)
         return;
     memcpy(bytes.data + offset, mapped, size);
     c->gl.UnmapBuffer(target);
+}
+
+// copyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, size)
+METHOD(copyBufferSubData)
+{
+    SELF;
+    const char *function = "copyBufferSubData";
+    const GLenum readTarget = U(a, 0), writeTarget = U(a, 1);
+    Buffer *source = boundBuffer(c, readTarget, function);
+    if (!source)
+        return;
+    Buffer *target = boundBuffer(c, writeTarget, function);
+    if (!target)
+        return;
+    size_t from, to, size;
+    if (!offsetArg(a, 2, from) || !offsetArg(a, 3, to) || !offsetArg(a, 4, size))
+        return c->fail(GL_INVALID_VALUE, function, "a negative offset or size");
+    if (from > source->size || size > source->size - from || to > target->size || size > target->size - to)
+        return c->fail(GL_INVALID_VALUE, function, "the range is outside a buffer");
+    if (source == target && from < to + size && to < from + size)
+        return c->fail(GL_INVALID_VALUE, function, "the ranges overlap in the same buffer");
+    // A buffer bound so is either an index buffer or not: both are, or neither.
+    if ((source->use == Buffer::Use::Elements) != (target->use == Buffer::Use::Elements))
+        return c->fail(GL_INVALID_OPERATION, function, "one buffer holds indices and the other does not");
+    if (!size)
+        return;
+    c->gl.CopyBufferSubData(readTarget, writeTarget, GLintptr(from), GLintptr(to), GLsizeiptr(size));
+    // The copy kept of an index buffer follows: the source, an index buffer
+    // too, has one.  Of another buffer the copy is only a help and is
+    // dropped, so that the contents are never read back from the GPU.
+    if (target->copied && source->copied)
+        memmove(target->shadow.data() + to, source->shadow.data() + from, size);
+    else if (target->copied) {
+        target->copied = false;
+        target->shadow = {};
+    }
+    if (target->use == Buffer::Use::Elements)
+        target->indices.clear();
 }
 
 // ---------------------------------------------------------- vertex arrays
@@ -3425,7 +3467,11 @@ METHOD(drawBuffers)
     c->gl.DrawBuffers(GLsizei(buffers.size()), buffers.data());
 }
 
-METHOD(invalidateFramebuffer)
+// invalidateFramebuffer(target, attachments) and
+// invalidateSubFramebuffer(target, attachments, x, y, width, height).  The
+// drawing buffer's COLOR, DEPTH and STENCIL are attachments of this layer's
+// framebuffer when it has one.
+void invalidateCommon(const Info &a, bool sub)
 {
     SELF;
     const GLenum target = U(a, 0);
@@ -3438,8 +3484,13 @@ METHOD(invalidateFramebuffer)
             attachment = attachment == GL_COLOR ? GL_COLOR_ATTACHMENT0 : attachment == GL_DEPTH ? GL_DEPTH_ATTACHMENT
                 : attachment == GL_STENCIL ? GL_STENCIL_ATTACHMENT : attachment;
     }
-    c->gl.InvalidateFramebuffer(target, GLsizei(attachments.size()), attachments.data());
+    if (sub)
+        c->gl.InvalidateSubFramebuffer(target, GLsizei(attachments.size()), attachments.data(), I(a, 2), I(a, 3), I(a, 4), I(a, 5));
+    else
+        c->gl.InvalidateFramebuffer(target, GLsizei(attachments.size()), attachments.data());
 }
+METHOD(invalidateFramebuffer) { invalidateCommon(a, false); }
+METHOD(invalidateSubFramebuffer) { invalidateCommon(a, true); }
 
 METHOD(blitFramebuffer)
 {
@@ -3551,6 +3602,18 @@ METHOD(clientWaitSync)
     if (std::isfinite(timeout) && std::trunc(timeout) != 0)
         return c->fail(GL_INVALID_OPERATION, "clientWaitSync", "the timeout is beyond MAX_CLIENT_WAIT_TIMEOUT_WEBGL, which is 0");
     a.GetReturnValue().Set(uint32_t(c->gl.ClientWaitSync(sync->sync, U(a, 1), 0)));
+}
+
+// waitSync(sync, 0, TIMEOUT_IGNORED): the GPU waits, the page does not.
+METHOD(waitSync)
+{
+    SELF;
+    Sync *sync = required<Sync>(c, a, 0, "waitSync");
+    if (!sync)
+        return;
+    if (U(a, 1) != 0 || D(a, 2) != -1)
+        return c->fail(GL_INVALID_VALUE, "waitSync", "the flags must be 0 and the timeout TIMEOUT_IGNORED");
+    c->gl.WaitSync(sync->sync, 0, GL_TIMEOUT_IGNORED);
 }
 
 METHOD(deleteSync)
@@ -3674,14 +3737,21 @@ void drawArraysCommon(const Info &a, bool instanced)
 METHOD(drawArrays) { drawArraysCommon(a, false); }
 METHOD(drawArraysInstanced) { drawArraysCommon(a, true); }
 
-void drawElementsCommon(const Info &a, bool instanced)
+// drawElements(mode, count, type, offset), drawElementsInstanced(..., instances)
+// and drawRangeElements(mode, start, end, count, type, offset).  The range is
+// only a promise of the page; the indices are checked as for drawElements,
+// and the driver draws without it.
+void drawElementsCommon(const Info &a, bool instanced, bool range = false)
 {
     SELF;
-    const char *function = instanced ? "drawElementsInstanced" : "drawElements";
-    const GLenum mode = U(a, 0), type = U(a, 2);
-    const GLint count = I(a, 1), instances = instanced ? I(a, 4) : 1;
+    const char *function = range ? "drawRangeElements" : instanced ? "drawElementsInstanced" : "drawElements";
+    const int at = range ? 2 : 0;
+    const GLenum mode = U(a, 0), type = U(a, 2 + at);
+    const GLint count = I(a, 1 + at), instances = instanced ? I(a, 4) : 1;
+    if (range && U(a, 2) < U(a, 1))
+        return c->fail(GL_INVALID_VALUE, function, "the end of the range is below its start");
     size_t offset;
-    if (count < 0 || instances < 0 || !offsetArg(a, 3, offset))
+    if (count < 0 || instances < 0 || !offsetArg(a, 3 + at, offset))
         return c->fail(GL_INVALID_VALUE, function, "negative count, offset or instance count");
     const size_t indexBytes = type == GL_UNSIGNED_SHORT ? 2 : type == GL_UNSIGNED_INT ? 4 : type == GL_UNSIGNED_BYTE ? 1 : 0;
     if (!indexBytes)
@@ -3707,6 +3777,7 @@ void drawElementsCommon(const Info &a, bool instanced)
 }
 METHOD(drawElements) { drawElementsCommon(a, false); }
 METHOD(drawElementsInstanced) { drawElementsCommon(a, true); }
+METHOD(drawRangeElements) { drawElementsCommon(a, false, true); }
 
 // WEBGL_multi_draw: several draws in one call.  Each draw is checked as a
 // single draw is; when one of them is refused, none is drawn.  The draws go to
@@ -4170,6 +4241,8 @@ METHOD(getParameter)
     case GL_UNIFORM_BUFFER_BINDING: return returnObject(a, c->uniformBuffer.get());
     case GL_PIXEL_PACK_BUFFER_BINDING: return returnObject(a, c->pixelPackBuffer.get());
     case GL_PIXEL_UNPACK_BUFFER_BINDING: return returnObject(a, c->pixelUnpackBuffer.get());
+    case GL_COPY_READ_BUFFER_BINDING: return returnObject(a, c->copyReadBuffer.get());
+    case GL_COPY_WRITE_BUFFER_BINDING: return returnObject(a, c->copyWriteBuffer.get());
     case GL_TEXTURE_BINDING_2D: return returnObject(a, unit.textures[0].get());
     case GL_TEXTURE_BINDING_CUBE_MAP: return returnObject(a, unit.textures[1].get());
     case GL_TEXTURE_BINDING_3D: return returnObject(a, unit.textures[2].get());
@@ -4564,6 +4637,7 @@ const MethodEntry methods[] = {
     M(uniformMatrix3x4fv), M(uniformMatrix4x2fv), M(uniformMatrix4x3fv), M(validateProgram), M(vertexAttribI4iv),
     M(vertexAttribI4uiv), M(getFramebufferAttachmentParameter), M(getIndexedParameter), M(getInternalformatParameter),
     M(getRenderbufferParameter), M(getTexParameter), M(getUniform), M(getVertexAttrib), M(getVertexAttribOffset),
+    M(copyBufferSubData), M(drawRangeElements), M(invalidateSubFramebuffer), M(waitSync),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),

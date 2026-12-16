@@ -214,6 +214,9 @@ struct DrawBuffersBytes {
 struct InvalidateBytes {
     size_t operator()(GLenum, GLsizei n, const GLenum *) const { return n > 0 ? size_t(n) * sizeof(GLenum) : 0; }
 };
+struct InvalidateSubBytes {
+    size_t operator()(GLenum, GLsizei n, const GLenum *, GLint, GLint, GLsizei, GLsizei) const { return n > 0 ? size_t(n) * sizeof(GLenum) : 0; }
+};
 struct StringBytes {
     size_t operator()(GLuint, GLuint, const GLchar *name) const { return strlen(name) + 1; }
 };
@@ -276,6 +279,7 @@ EWGL_COPY(DeleteVertexArrays, 1, NamesBytes)
 EWGL_COPY(BufferSubData, 3, SubDataBytes)
 EWGL_COPY(DrawBuffers, 1, DrawBuffersBytes)
 EWGL_COPY(InvalidateFramebuffer, 2, InvalidateBytes)
+EWGL_COPY(InvalidateSubFramebuffer, 2, InvalidateSubBytes)
 EWGL_COPY(BindAttribLocation, 2, StringBytes)
 EWGL_COPY(ClearBufferfv, 2, ClearBufferBytes<GLfloat>)
 EWGL_COPY(ClearBufferiv, 2, ClearBufferBytes<GLint>)

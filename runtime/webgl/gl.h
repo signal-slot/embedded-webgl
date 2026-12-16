@@ -47,6 +47,7 @@ namespace ewgl {
     X(void, CopyTexImage2D, (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
     X(void, CopyTexSubImage2D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
     X(void, CopyTexSubImage3D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
+    X(void, CopyBufferSubData, (GLenum, GLenum, GLintptr, GLintptr, GLsizeiptr)) \
     X(GLuint, CreateProgram, ()) \
     X(GLuint, CreateShader, (GLenum)) \
     X(void, CullFace, (GLenum)) \
@@ -127,6 +128,7 @@ namespace ewgl {
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Hint, (GLenum, GLenum)) \
     X(void, InvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \
+    X(void, InvalidateSubFramebuffer, (GLenum, GLsizei, const GLenum *, GLint, GLint, GLsizei, GLsizei)) \
     X(GLboolean, IsEnabled, (GLenum)) \
     X(void, LineWidth, (GLfloat)) \
     X(void, LinkProgram, (GLuint)) \
@@ -200,7 +202,8 @@ namespace ewgl {
     X(void, VertexAttribI4ui, (GLuint, GLuint, GLuint, GLuint, GLuint)) \
     X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
-    X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))
+    X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, WaitSync, (GLsync, GLbitfield, GLuint64))
 
 // Functions of extensions.  A driver without the extension lacks them: the
 // pointer is null then, and the WebGL layer does not offer what needs it.
