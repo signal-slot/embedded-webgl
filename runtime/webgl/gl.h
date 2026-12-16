@@ -86,6 +86,15 @@ namespace ewgl {
     X(void, GenVertexArrays, (GLsizei, GLuint *)) \
     X(void, GenSamplers, (GLsizei, GLuint *)) \
     X(void, GenQueries, (GLsizei, GLuint *)) \
+    X(void, GenTransformFeedbacks, (GLsizei, GLuint *)) \
+    X(void, DeleteTransformFeedbacks, (GLsizei, const GLuint *)) \
+    X(void, BindTransformFeedback, (GLenum, GLuint)) \
+    X(void, BeginTransformFeedback, (GLenum)) \
+    X(void, EndTransformFeedback, ()) \
+    X(void, PauseTransformFeedback, ()) \
+    X(void, ResumeTransformFeedback, ()) \
+    X(void, TransformFeedbackVaryings, (GLuint, GLsizei, const GLchar *const *, GLenum)) \
+    X(void, GetTransformFeedbackVarying, (GLuint, GLuint, GLsizei, GLsizei *, GLsizei *, GLenum *, GLchar *)) \
     X(void, DeleteQueries, (GLsizei, const GLuint *)) \
     X(void, BeginQuery, (GLenum, GLuint)) \
     X(void, EndQuery, (GLenum)) \
@@ -139,6 +148,7 @@ namespace ewgl {
     X(GLboolean, IsVertexArray, (GLuint)) \
     X(GLboolean, IsSampler, (GLuint)) \
     X(GLboolean, IsQuery, (GLuint)) \
+    X(GLboolean, IsTransformFeedback, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Hint, (GLenum, GLenum)) \
     X(void, InvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \

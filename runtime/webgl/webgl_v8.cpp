@@ -72,12 +72,13 @@ constexpr char drawIdUniform[] = "webgl_DrawID";
 
 enum Kind : uint32_t {
     KindContext = 0x57470000, KindBuffer, KindTexture, KindProgram, KindShader, KindFramebuffer, KindRenderbuffer,
-    KindVertexArray, KindUniformLocation, KindSync, KindSampler, KindQuery
+    KindVertexArray, KindUniformLocation, KindSync, KindSampler, KindQuery, KindTransformFeedback
 };
-constexpr int objectKinds = 11;
+constexpr int objectKinds = 12;
 const char *const kindNames[objectKinds] = {"WebGLBuffer", "WebGLTexture", "WebGLProgram", "WebGLShader", "WebGLFramebuffer",
                                              "WebGLRenderbuffer", "WebGLVertexArrayObject", "WebGLUniformLocation", "WebGLSync",
-                                             "WebGLSampler", "WebGLQuery"};
+                                             "WebGLSampler", "WebGLQuery",
+                                             "WebGLTransformFeedback"};
 
 struct Context;
 
@@ -202,6 +203,22 @@ struct Buffer : Object {
     std::unordered_map<Range, Indices, RangeHash> indices;
 };
 
+// A buffer bound to an indexed binding point: of a uniform block, or of
+// transform feedback.  `whole` for bindBufferBase, else the range of
+// bindBufferRange.
+struct BufferRange {
+    Ref<Buffer> buffer;
+    size_t offset = 0;
+    bool whole = true;
+    size_t size = 0;
+    // What can be read or written through it now.
+    size_t available() const
+    {
+        const Buffer *b = buffer.get();
+        return !b ? 0 : whole ? b->size : offset >= b->size ? 0 : std::min(size, b->size - offset);
+    }
+};
+
 struct Texture : Object {
     static constexpr Kind kindId = KindTexture;
     GLenum target = 0;
@@ -220,6 +237,7 @@ struct Program : Object {
         GLint dataSize;
     };
     std::vector<Block> blocks;
+    int feedbacks = 0; // active transform feedback objects that use the program
 };
 
 struct Shader : Object {
@@ -287,6 +305,25 @@ struct Query : Object {
     GLuint result = 0;
 };
 
+struct TransformFeedback : Object {
+    static constexpr Kind kindId = KindTransformFeedback;
+    std::vector<BufferRange> buffers; // TRANSFORM_FEEDBACK_BUFFER, by index
+    int bound = 0; // how many of `buffers` hold a buffer
+    // From beginTransformFeedback to endTransformFeedback:
+    bool active = false, paused = false;
+    GLenum mode = 0; // POINTS, LINES or TRIANGLES
+    Ref<Program> program;
+    std::vector<size_t> vertexBytes; // written into each buffer for one vertex
+    uint64_t vertices = 0; // recorded so far
+    bool recording() const { return active && !paused; }
+    void count()
+    {
+        bound = 0;
+        for (const BufferRange &binding : buffers)
+            bound += binding.buffer ? 1 : 0;
+    }
+};
+
 struct Module {
     Host &host;
     Surface &surface;
@@ -332,12 +369,7 @@ struct Context : NativeObject {
 
     // The bindings.
     Ref<Buffer> arrayBuffer, uniformBuffer, pixelPackBuffer, pixelUnpackBuffer, copyReadBuffer, copyWriteBuffer;
-    struct Indexed {
-        Ref<Buffer> buffer;
-        size_t offset = 0;
-        bool whole = true;
-        size_t size = 0;
-    };
+    using Indexed = BufferRange;
     std::vector<Indexed> uniformBindings;
     // The current value of each attribute (vertexAttrib*), for
     // getVertexAttrib: OpenGL ES cannot tell which of the three types it was.
@@ -360,6 +392,13 @@ struct Context : NativeObject {
     Ref<Program> program;
     // The active queries: ANY_SAMPLES_PASSED and its CONSERVATIVE form share one.
     Ref<Query> occlusionQuery, primitivesQuery;
+    // Transform feedback.  The indexed TRANSFORM_FEEDBACK_BUFFER bindings
+    // belong to the object; the generic binding to the context.
+    TransformFeedback defaultTransformFeedback;
+    Ref<TransformFeedback> boundTransformFeedback;
+    TransformFeedback *transformFeedback = &defaultTransformFeedback;
+    Ref<Buffer> transformFeedbackBuffer;
+    int activeFeedbacks = 0; // active transform feedback objects, paused or not
 
     // State this layer needs to know.
     bool flipY = false, premultiply = false;
@@ -413,7 +452,9 @@ struct Context : NativeObject {
     void collectGarbage();
     void destroyNative(uint32_t kind, GLuint name, GLsync sync);
     void inspect(Program *program);
-    bool validateDraw(const char *function, int64_t maxVertex, int64_t instances);
+    // `recorded`: the vertices that transform feedback would record, or
+    // -1 for a draw of indices.
+    bool validateDraw(const char *function, int64_t maxVertex, int64_t instances, GLenum mode, int64_t recorded);
     // Primitive restart is always on in WebGL 2.  It is turned on in OpenGL ES
     // only for the draws whose indices have a marker: with it on, a driver may
     // have to read all the indices again in each draw to look for markers
@@ -446,6 +487,7 @@ void deleteObject(Object *object)
     case KindSync: delete static_cast<Sync *>(object); break;
     case KindSampler: delete static_cast<Sampler *>(object); break;
     case KindQuery: delete static_cast<Query *>(object); break;
+    case KindTransformFeedback: delete static_cast<TransformFeedback *>(object); break;
     }
 }
 
@@ -499,6 +541,13 @@ void dropReferences(Object *object)
     case KindUniformLocation:
         static_cast<UniformLocation *>(object)->program.drop();
         break;
+    case KindTransformFeedback: {
+        auto *feedback = static_cast<TransformFeedback *>(object);
+        for (BufferRange &binding : feedback->buffers)
+            binding.buffer.drop();
+        feedback->program.drop();
+        break;
+    }
     default:
         break;
     }
@@ -518,6 +567,9 @@ Context::~Context()
     }
     drawFramebuffer.drop(); readFramebuffer.drop(); renderbuffer.drop(); program.drop();
     occlusionQuery.drop(); primitivesQuery.drop();
+    dropReferences(&defaultTransformFeedback);
+    boundTransformFeedback.drop();
+    transformFeedbackBuffer.drop();
     for (Object *object : objects)
         dropReferences(object);
     for (Object *object : objects) {
@@ -789,6 +841,7 @@ void Context::destroyNative(uint32_t kind, GLuint name, GLsync sync)
     case KindSync: gl.DeleteSync(sync); break;
     case KindSampler: gl.DeleteSamplers(1, &name); break;
     case KindQuery: gl.DeleteQueries(1, &name); break;
+    case KindTransformFeedback: gl.DeleteTransformFeedbacks(1, &name); break;
     default: break;
     }
 }
@@ -850,6 +903,15 @@ void Context::lose()
     }
     drawFramebuffer.reset(); readFramebuffer.reset(); renderbuffer.reset(); program.reset();
     occlusionQuery.reset(); primitivesQuery.reset();
+    for (BufferRange &binding : defaultTransformFeedback.buffers)
+        binding.buffer.reset();
+    defaultTransformFeedback.program.reset();
+    defaultTransformFeedback.active = defaultTransformFeedback.paused = false;
+    defaultTransformFeedback.bound = 0;
+    boundTransformFeedback.reset();
+    transformFeedback = &defaultTransformFeedback;
+    transformFeedbackBuffer.reset();
+    activeFeedbacks = 0;
     for (Object *object : objects) {
         object->deleted = true;
         object->name = 0;
@@ -1465,19 +1527,50 @@ Ref<Buffer> *bufferSlot(Context *c, GLenum target)
     case GL_PIXEL_UNPACK_BUFFER: return &c->pixelUnpackBuffer;
     case GL_COPY_READ_BUFFER: return &c->copyReadBuffer;
     case GL_COPY_WRITE_BUFFER: return &c->copyWriteBuffer;
+    case GL_TRANSFORM_FEEDBACK_BUFFER: return &c->transformFeedbackBuffer;
     default: return nullptr;
     }
 }
 
-Buffer *boundBuffer(Context *c, GLenum target, const char *function)
+// WebGL: a buffer bound to an indexed TRANSFORM_FEEDBACK_BUFFER binding of
+// the bound transform feedback object cannot be used through any other
+// binding point, whether transform feedback is active or not.  Reading and
+// writing it in one draw would be undefined in OpenGL ES.
+bool feedbackOutput(Context *c, const Buffer *buffer)
+{
+    const TransformFeedback *feedback = c->transformFeedback;
+    if (!feedback->bound || !buffer)
+        return false;
+    for (const BufferRange &binding : feedback->buffers)
+        if (binding.buffer.get() == buffer)
+            return true;
+    return false;
+}
+
+bool notFeedbackOutput(Context *c, const Buffer *buffer, const char *function)
+{
+    if (!feedbackOutput(c, buffer))
+        return true;
+    c->fail(GL_INVALID_OPERATION, function, "the buffer is bound for transform feedback output");
+    return false;
+}
+
+// The buffer bound to `target`, for a call that uses it (`use`): the
+// generic TRANSFORM_FEEDBACK_BUFFER binding is the one way to a buffer that
+// transform feedback writes.
+Buffer *boundBuffer(Context *c, GLenum target, const char *function, bool use = true)
 {
     Ref<Buffer> *slot = bufferSlot(c, target);
     if (!slot) {
         c->fail(GL_INVALID_ENUM, function, "unsupported buffer target");
         return nullptr;
     }
-    if (!*slot)
+    if (!*slot) {
         c->fail(GL_INVALID_OPERATION, function, "no buffer is bound to the target");
+        return nullptr;
+    }
+    if (use && target != GL_TRANSFORM_FEEDBACK_BUFFER && !notFeedbackOutput(c, slot->get(), function))
+        return nullptr;
     return slot->get();
 }
 
@@ -1531,25 +1624,47 @@ void bindIndexed(const Info &a, bool range)
     Buffer *buffer = object<Buffer>(c, a, 2, function, ok);
     if (!ok)
         return;
-    if (target != GL_UNIFORM_BUFFER)
-        return c->fail(GL_INVALID_ENUM, function, "only UNIFORM_BUFFER is supported");
-    if (index >= GLuint(c->maxUniformBindings))
-        return c->fail(GL_INVALID_VALUE, function, "the index is beyond MAX_UNIFORM_BUFFER_BINDINGS");
+    // The bindings of the target, and the generic binding that the call also sets.
+    std::vector<BufferRange> *bindings;
+    Ref<Buffer> *generic;
+    size_t offsetAlignment, sizeAlignment;
+    TransformFeedback *feedback = c->transformFeedback;
+    switch (target) {
+    case GL_UNIFORM_BUFFER:
+        bindings = &c->uniformBindings;
+        generic = &c->uniformBuffer;
+        offsetAlignment = size_t(c->uniformOffsetAlignment);
+        sizeAlignment = 1;
+        break;
+    case GL_TRANSFORM_FEEDBACK_BUFFER:
+        if (feedback->active)
+            return c->fail(GL_INVALID_OPERATION, function, "transform feedback is active");
+        bindings = &feedback->buffers;
+        generic = &c->transformFeedbackBuffer;
+        offsetAlignment = sizeAlignment = 4; // OpenGL ES 3.0, 2.15.2
+        break;
+    default:
+        return c->fail(GL_INVALID_ENUM, function, "not UNIFORM_BUFFER or TRANSFORM_FEEDBACK_BUFFER");
+    }
+    if (index >= bindings->size())
+        return c->fail(GL_INVALID_VALUE, function, "the index is beyond the bindings of the target");
     if (buffer && !usableAs(c, buffer, target, function))
         return;
-    Context::Indexed &binding = c->uniformBindings[index];
+    BufferRange &binding = (*bindings)[index];
     size_t offset = 0, size = 0;
     if (range && buffer) {
         // The driver would refuse these too; then the binding kept here would differ from its own.
         if (!offsetArg(a, 3, offset) || !offsetArg(a, 4, size) || size == 0 || size > size_t(PTRDIFF_MAX)
-            || offset > size_t(PTRDIFF_MAX) || offset % size_t(c->uniformOffsetAlignment))
-            return c->fail(GL_INVALID_VALUE, function, "the offset or the size is out of range, or the offset is not aligned");
+            || offset > size_t(PTRDIFF_MAX) || offset % offsetAlignment || size % sizeAlignment)
+            return c->fail(GL_INVALID_VALUE, function, "the offset or the size is out of range, or not aligned");
     }
     binding.buffer.reset(buffer);
     binding.whole = !range;
     binding.offset = offset;
     binding.size = size;
-    c->uniformBuffer.reset(buffer);
+    generic->reset(buffer);
+    if (target == GL_TRANSFORM_FEEDBACK_BUFFER)
+        feedback->count();
     if (range && buffer)
         c->gl.BindBufferRange(target, index, buffer->name, GLintptr(offset), GLsizeiptr(size));
     else
@@ -1574,6 +1689,10 @@ METHOD(deleteBuffer)
     if (c->pixelPackBuffer.get() == buffer) c->pixelPackBuffer.reset();
     if (c->copyReadBuffer.get() == buffer) c->copyReadBuffer.reset();
     if (c->copyWriteBuffer.get() == buffer) c->copyWriteBuffer.reset();
+    if (c->transformFeedbackBuffer.get() == buffer) c->transformFeedbackBuffer.reset();
+    for (BufferRange &binding : c->transformFeedback->buffers)
+        if (binding.buffer.get() == buffer) binding.buffer.reset();
+    c->transformFeedback->count();
     if (c->pixelUnpackBuffer.get() == buffer) {
         c->pixelUnpackBuffer.reset();
         // Said to the driver in words, although it does the same by itself:
@@ -1713,7 +1832,7 @@ METHOD(getBufferParameter)
 {
     SELF;
     const GLenum target = U(a, 0), name = U(a, 1);
-    Buffer *buffer = boundBuffer(c, target, "getBufferParameter");
+    Buffer *buffer = boundBuffer(c, target, "getBufferParameter", false);
     a.GetReturnValue().SetNull();
     if (!buffer)
         return;
@@ -1731,6 +1850,8 @@ METHOD(getBufferSubData)
     Buffer *buffer = boundBuffer(c, target, "getBufferSubData");
     if (!buffer)
         return;
+    if (target == GL_TRANSFORM_FEEDBACK_BUFFER && c->activeFeedbacks)
+        return c->fail(GL_INVALID_OPERATION, "getBufferSubData", "transform feedback is active");
     size_t source;
     if (!offsetArg(a, 1, source))
         return c->fail(GL_INVALID_VALUE, "getBufferSubData", "the offset is negative");
@@ -2321,6 +2442,8 @@ METHOD(linkProgram)
     Program *program = required<Program>(c, a, 0, "linkProgram");
     if (!program)
         return;
+    if (program->feedbacks)
+        return c->fail(GL_INVALID_OPERATION, "linkProgram", "an active transform feedback uses the program");
     c->gl.LinkProgram(program->name);
     // What the program reads is looked at when it is first needed: with
     // KHR_parallel_shader_compile the link may still be running.
@@ -2389,6 +2512,8 @@ METHOD(useProgram)
     Program *program = object<Program>(c, a, 0, "useProgram", ok);
     if (!ok)
         return;
+    if (c->transformFeedback->recording())
+        return c->fail(GL_INVALID_OPERATION, "useProgram", "transform feedback is active and not paused");
     c->program.reset(program);
     c->gl.UseProgram(program ? program->name : 0);
 }
@@ -2442,6 +2567,12 @@ METHOD(getProgramParameter)
         if (name == GL_ACTIVE_UNIFORMS && hiddenUniform(c, program) >= 0)
             --value;
         return a.GetReturnValue().Set(value);
+    case GL_TRANSFORM_FEEDBACK_VARYINGS:
+        c->gl.GetProgramiv(program->name, name, &value);
+        return a.GetReturnValue().Set(value);
+    case GL_TRANSFORM_FEEDBACK_BUFFER_MODE:
+        c->gl.GetProgramiv(program->name, name, &value);
+        return a.GetReturnValue().Set(uint32_t(value));
     default: break;
     }
     c->fail(GL_INVALID_ENUM, "getProgramParameter", "unknown parameter");
@@ -2470,6 +2601,18 @@ METHOD(getAttribLocation)
         a.GetReturnValue().Set(c->gl.GetAttribLocation(program->name, utf8(a, 1).c_str()));
 }
 
+// A WebGLActiveInfo: {name, size, type}.
+v8::Local<v8::Object> activeInfoObject(const Info &a, const char *name, GLsizei nameLength, GLint size, GLenum type)
+{
+    v8::Isolate *isolate = a.GetIsolate();
+    v8::Local<v8::Context> context = current(a);
+    v8::Local<v8::Object> result = v8::Object::New(isolate);
+    result->Set(context, str(isolate, "name"), v8::String::NewFromUtf8(isolate, name, v8::NewStringType::kNormal, nameLength).ToLocalChecked()).Check();
+    result->Set(context, str(isolate, "size"), v8::Integer::New(isolate, size)).Check();
+    result->Set(context, str(isolate, "type"), v8::Integer::NewFromUnsigned(isolate, type)).Check();
+    return result;
+}
+
 void activeInfo(const Info &a, bool attribute)
 {
     SELF;
@@ -2496,13 +2639,7 @@ void activeInfo(const Info &a, bool attribute)
         c->gl.GetActiveAttrib(program->name, index, GLsizei(name.size()), &written, &size, &type, name.data());
     else
         c->gl.GetActiveUniform(program->name, index, GLsizei(name.size()), &written, &size, &type, name.data());
-    v8::Isolate *isolate = a.GetIsolate();
-    v8::Local<v8::Context> context = current(a);
-    v8::Local<v8::Object> result = v8::Object::New(isolate);
-    result->Set(context, str(isolate, "name"), v8::String::NewFromUtf8(isolate, name.data(), v8::NewStringType::kNormal, written).ToLocalChecked()).Check();
-    result->Set(context, str(isolate, "size"), v8::Integer::New(isolate, size)).Check();
-    result->Set(context, str(isolate, "type"), v8::Integer::NewFromUnsigned(isolate, type)).Check();
-    a.GetReturnValue().Set(result);
+    a.GetReturnValue().Set(activeInfoObject(a, name.data(), written, size, type));
 }
 METHOD(getActiveAttrib) { activeInfo(a, true); }
 METHOD(getActiveUniform) { activeInfo(a, false); }
@@ -2781,6 +2918,7 @@ METHOD(isVertexArray) { isObject<VertexArray>(a, &Gl::IsVertexArray); }
 METHOD(isSync) { isObject<Sync>(a, nullptr); }
 METHOD(isSampler) { isObject<Sampler>(a, &Gl::IsSampler); }
 METHOD(isQuery) { isObject<Query>(a, &Gl::IsQuery); }
+METHOD(isTransformFeedback) { isObject<TransformFeedback>(a, &Gl::IsTransformFeedback); }
 
 // --------------------------------------------------------------- uniforms
 
@@ -2971,6 +3109,8 @@ Upload arrayUpload(Context *c, const Info &a, const char *function, int dataInde
     Upload out;
     if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
         size_t offset;
+        if (!notFeedbackOutput(c, buffer, function))
+            return out;
         if (!a[dataIndex]->IsNumber()) {
             c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; an offset is expected");
             return out;
@@ -3210,6 +3350,8 @@ CompressedUpload compressedUpload(Context *c, const Info &a, const char *functio
     }
     if (const Buffer *buffer = c->pixelUnpackBuffer.get()) {
         size_t offset;
+        if (!notFeedbackOutput(c, buffer, function))
+            return out;
         if (!a[dataIndex]->IsNumber() || !a[dataIndex + 1]->IsNumber()) {
             c->fail(GL_INVALID_OPERATION, function, "a pixel unpack buffer is bound; a size and an offset are expected");
             return out;
@@ -3615,6 +3757,8 @@ METHOD(readPixels)
         return c->fail(GL_INVALID_VALUE, "readPixels", "the size is negative or too large");
     if (Buffer *buffer = c->pixelPackBuffer.get()) {
         size_t offset;
+        if (!notFeedbackOutput(c, buffer, "readPixels"))
+            return;
         if (!a[6]->IsNumber() || !offsetArg(a, 6, offset))
             return c->fail(GL_INVALID_OPERATION, "readPixels", "a pixel pack buffer is bound; an offset is expected");
         if (offset > buffer->size || *needed > buffer->size - offset)
@@ -3721,6 +3865,223 @@ METHOD(deleteSync)
     sync->deleted = true;
     c->gl.DeleteSync(sync->sync);
     sync->sync = nullptr;
+}
+
+// ------------------------------------------------------- transform feedback
+
+METHOD(createTransformFeedback)
+{
+    SELF;
+    c->collectGarbage();
+    GLuint name = 0;
+    c->gl.GenTransformFeedbacks(1, &name);
+    TransformFeedback *feedback;
+    a.GetReturnValue().Set(create(c, feedback, name));
+    feedback->buffers.resize(c->defaultTransformFeedback.buffers.size());
+}
+
+METHOD(bindTransformFeedback)
+{
+    SELF;
+    bool ok;
+    TransformFeedback *feedback = object<TransformFeedback>(c, a, 1, "bindTransformFeedback", ok);
+    if (!ok)
+        return;
+    if (U(a, 0) != GL_TRANSFORM_FEEDBACK)
+        return c->fail(GL_INVALID_ENUM, "bindTransformFeedback", "the target is not TRANSFORM_FEEDBACK");
+    if (c->transformFeedback->recording())
+        return c->fail(GL_INVALID_OPERATION, "bindTransformFeedback", "transform feedback is active and not paused");
+    c->boundTransformFeedback.reset(feedback);
+    c->transformFeedback = feedback ? feedback : &c->defaultTransformFeedback;
+    c->gl.BindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback ? feedback->name : 0);
+}
+
+METHOD(deleteTransformFeedback)
+{
+    SELF;
+    bool ok;
+    TransformFeedback *feedback = object<TransformFeedback>(c, a, 0, "deleteTransformFeedback", ok);
+    if (!feedback)
+        return;
+    if (feedback->active) // OpenGL ES refuses it too
+        return c->fail(GL_INVALID_OPERATION, "deleteTransformFeedback", "the transform feedback is active");
+    feedback->deleted = true;
+    if (c->boundTransformFeedback.get() == feedback) {
+        // OpenGL binds the default object in its place.
+        c->boundTransformFeedback.reset();
+        c->transformFeedback = &c->defaultTransformFeedback;
+    }
+    c->gl.DeleteTransformFeedbacks(1, &feedback->name);
+    for (BufferRange &binding : feedback->buffers)
+        binding.buffer.reset();
+    feedback->bound = 0;
+}
+
+// The components of a GLSL type, as transform feedback writes them, 4 bytes each.
+int typeComponents(GLenum type)
+{
+    switch (type) {
+    case GL_FLOAT: case GL_INT: case GL_UNSIGNED_INT: return 1;
+    case GL_FLOAT_VEC2: case GL_INT_VEC2: case GL_UNSIGNED_INT_VEC2: return 2;
+    case GL_FLOAT_VEC3: case GL_INT_VEC3: case GL_UNSIGNED_INT_VEC3: return 3;
+    case GL_FLOAT_VEC4: case GL_INT_VEC4: case GL_UNSIGNED_INT_VEC4: case GL_FLOAT_MAT2: return 4;
+    case GL_FLOAT_MAT2x3: case GL_FLOAT_MAT3x2: return 6;
+    case GL_FLOAT_MAT2x4: case GL_FLOAT_MAT4x2: return 8;
+    case GL_FLOAT_MAT3: return 9;
+    case GL_FLOAT_MAT3x4: case GL_FLOAT_MAT4x3: return 12;
+    case GL_FLOAT_MAT4: return 16;
+    default: return 0;
+    }
+}
+
+// beginTransformFeedback(POINTS, LINES or TRIANGLES).  What one vertex writes
+// into each buffer is worked out here from the varyings of the program, so
+// that a draw that would write beyond a buffer can be refused.
+METHOD(beginTransformFeedback)
+{
+    SELF;
+    const char *function = "beginTransformFeedback";
+    const GLenum mode = U(a, 0);
+    if (mode != GL_POINTS && mode != GL_LINES && mode != GL_TRIANGLES)
+        return c->fail(GL_INVALID_ENUM, function, "the mode is not POINTS, LINES or TRIANGLES");
+    TransformFeedback *feedback = c->transformFeedback;
+    if (feedback->active)
+        return c->fail(GL_INVALID_OPERATION, function, "transform feedback is active");
+    Program *program = c->program.get();
+    if (program && !program->inspected)
+        c->inspect(program);
+    if (!program || !program->linked)
+        return c->fail(GL_INVALID_OPERATION, function, "no linked program is in use");
+    GLint varyings = 0, bufferMode = 0;
+    c->gl.GetProgramiv(program->name, GL_TRANSFORM_FEEDBACK_VARYINGS, &varyings);
+    c->gl.GetProgramiv(program->name, GL_TRANSFORM_FEEDBACK_BUFFER_MODE, &bufferMode);
+    if (varyings <= 0)
+        return c->fail(GL_INVALID_OPERATION, function, "the program records no varyings");
+    const bool interleaved = bufferMode == GL_INTERLEAVED_ATTRIBS;
+    std::vector<size_t> vertexBytes(interleaved ? 1 : size_t(varyings), 0);
+    for (GLint i = 0; i < varyings; ++i) {
+        GLint size = 0;
+        GLenum type = 0;
+        char name[1];
+        c->gl.GetTransformFeedbackVarying(program->name, GLuint(i), 1, nullptr, &size, &type, name);
+        vertexBytes[interleaved ? 0 : size_t(i)] += size_t(std::max(size, 0)) * size_t(typeComponents(type)) * 4;
+    }
+    if (vertexBytes.size() > feedback->buffers.size())
+        return c->fail(GL_INVALID_OPERATION, function, "more varyings than buffer bindings");
+    for (size_t i = 0; i < vertexBytes.size(); ++i) {
+        const Buffer *buffer = feedback->buffers[i].buffer.get();
+        if (!buffer)
+            return c->fail(GL_INVALID_OPERATION, function, "a buffer the program records into is not bound");
+        // WebGL: one buffer at two of the bindings that record.
+        for (size_t k = 0; k < i; ++k)
+            if (feedback->buffers[k].buffer.get() == buffer)
+                return c->fail(GL_INVALID_OPERATION, function, "one buffer is bound at two indices");
+    }
+    c->gl.BeginTransformFeedback(mode);
+    // The GPU writes these buffers: a copy of them kept here is no longer one.
+    for (size_t i = 0; i < vertexBytes.size(); ++i) {
+        Buffer *buffer = feedback->buffers[i].buffer.get();
+        buffer->packed = true;
+        buffer->copied = false;
+        buffer->shadow = {};
+    }
+    feedback->active = true;
+    feedback->paused = false;
+    feedback->mode = mode;
+    feedback->program.reset(program);
+    ++program->feedbacks;
+    feedback->vertexBytes = std::move(vertexBytes);
+    feedback->vertices = 0;
+    ++c->activeFeedbacks;
+}
+
+METHOD(endTransformFeedback)
+{
+    SELF;
+    TransformFeedback *feedback = c->transformFeedback;
+    if (!feedback->active)
+        return c->fail(GL_INVALID_OPERATION, "endTransformFeedback", "transform feedback is not active");
+    c->gl.EndTransformFeedback();
+    feedback->active = feedback->paused = false;
+    --feedback->program->feedbacks;
+    feedback->program.reset();
+    --c->activeFeedbacks;
+}
+
+METHOD(pauseTransformFeedback)
+{
+    SELF;
+    TransformFeedback *feedback = c->transformFeedback;
+    if (!feedback->recording())
+        return c->fail(GL_INVALID_OPERATION, "pauseTransformFeedback", "transform feedback is not active, or paused");
+    c->gl.PauseTransformFeedback();
+    feedback->paused = true;
+}
+
+METHOD(resumeTransformFeedback)
+{
+    SELF;
+    TransformFeedback *feedback = c->transformFeedback;
+    if (!feedback->active || !feedback->paused)
+        return c->fail(GL_INVALID_OPERATION, "resumeTransformFeedback", "transform feedback is not paused");
+    if (c->program.get() != feedback->program.get())
+        return c->fail(GL_INVALID_OPERATION, "resumeTransformFeedback", "the program in use is not the one transform feedback began with");
+    c->gl.ResumeTransformFeedback();
+    feedback->paused = false;
+}
+
+// transformFeedbackVaryings(program, names, INTERLEAVED_ATTRIBS or SEPARATE_ATTRIBS):
+// for the next linkProgram.
+METHOD(transformFeedbackVaryings)
+{
+    SELF;
+    const char *function = "transformFeedbackVaryings";
+    Program *program = required<Program>(c, a, 0, function);
+    if (!program)
+        return;
+    if (!a[1]->IsArray())
+        return throwTypeError(a, "transformFeedbackVaryings: the names are not an array");
+    const GLenum bufferMode = U(a, 2);
+    if (bufferMode != GL_INTERLEAVED_ATTRIBS && bufferMode != GL_SEPARATE_ATTRIBS)
+        return c->fail(GL_INVALID_ENUM, function, "not INTERLEAVED_ATTRIBS or SEPARATE_ATTRIBS");
+    v8::Local<v8::Array> array = a[1].As<v8::Array>();
+    v8::Local<v8::Context> context = current(a);
+    std::vector<std::string> names;
+    for (uint32_t k = 0; k < array->Length(); ++k) {
+        v8::Local<v8::Value> element;
+        v8::Local<v8::String> text;
+        if (!array->Get(context, k).ToLocal(&element) || !element->ToString(context).ToLocal(&text))
+            return; // an exception is pending
+        v8::String::Utf8Value value(a.GetIsolate(), text);
+        names.emplace_back(*value, size_t(value.length()));
+    }
+    if (bufferMode == GL_SEPARATE_ATTRIBS && names.size() > c->defaultTransformFeedback.buffers.size())
+        return c->fail(GL_INVALID_VALUE, function, "more names than MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS");
+    std::vector<const GLchar *> pointers;
+    for (const std::string &name : names)
+        pointers.push_back(name.c_str());
+    c->gl.TransformFeedbackVaryings(program->name, GLsizei(pointers.size()), pointers.data(), bufferMode);
+}
+
+METHOD(getTransformFeedbackVarying)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = required<Program>(c, a, 0, "getTransformFeedbackVarying");
+    if (!program)
+        return;
+    GLint count = 0, nameLength = 0;
+    c->gl.GetProgramiv(program->name, GL_TRANSFORM_FEEDBACK_VARYINGS, &count);
+    c->gl.GetProgramiv(program->name, GL_TRANSFORM_FEEDBACK_VARYING_MAX_LENGTH, &nameLength);
+    const GLuint index = U(a, 1);
+    if (index >= GLuint(std::max(count, 0)))
+        return c->fail(GL_INVALID_VALUE, "getTransformFeedbackVarying", "the index is out of range");
+    std::string name(size_t(std::max(nameLength, 1)), '\0');
+    GLsizei written = 0;
+    GLint size = 0;
+    GLenum type = 0;
+    c->gl.GetTransformFeedbackVarying(program->name, index, GLsizei(name.size()), &written, &size, &type, name.data());
+    a.GetReturnValue().Set(activeInfoObject(a, name.data(), written, size, type));
 }
 
 // ---------------------------------------------------------------- queries
@@ -3890,7 +4251,15 @@ Buffer::Indices inspectIndices(Buffer *buffer, size_t offset, GLsizei count, GLe
 // What OpenGL ES leaves undefined and WebGL turns into an error: a draw that
 // would read past the end of a vertex buffer or of a uniform buffer.
 // `maxVertex` is the largest vertex index of the draw, -1 when it has none.
-bool Context::validateDraw(const char *function, int64_t maxVertex, int64_t instances)
+// The vertices that transform feedback records for a draw of `count`
+// vertices: whole primitives only.
+int64_t recordedVertices(GLenum mode, int64_t count, int64_t instances)
+{
+    const int64_t whole = mode == GL_LINES ? count - count % 2 : mode == GL_TRIANGLES ? count - count % 3 : count;
+    return whole * instances;
+}
+
+bool Context::validateDraw(const char *function, int64_t maxVertex, int64_t instances, GLenum mode, int64_t recorded)
 {
     touchDrawingBuffer(true, false);
     Program *current = program.get();
@@ -3914,6 +4283,8 @@ bool Context::validateDraw(const char *function, int64_t maxVertex, int64_t inst
         }
         if (!(current->attributes & (1u << index)))
             continue; // the program does not read it
+        if (!notFeedbackOutput(this, buffer, function))
+            return false;
         const int64_t elements = attribute.divisor ? (instances + attribute.divisor - 1) / attribute.divisor : maxVertex + 1;
         if (elements <= 0)
             continue;
@@ -3926,13 +4297,36 @@ bool Context::validateDraw(const char *function, int64_t maxVertex, int64_t inst
     }
     for (const Program::Block &block : current->blocks) {
         const Indexed &binding = uniformBindings[block.binding];
-        const Buffer *buffer = binding.buffer.get();
-        const size_t available = !buffer ? 0 : binding.whole ? buffer->size
-            : binding.offset >= buffer->size ? 0 : std::min(binding.size, buffer->size - binding.offset);
-        if (available < size_t(block.dataSize)) {
+        if (binding.available() < size_t(block.dataSize)) {
             fail(GL_INVALID_OPERATION, function, "a uniform block has no buffer, or one that is too small");
             return false;
         }
+        if (!notFeedbackOutput(this, binding.buffer.get(), function))
+            return false;
+    }
+    if (recorded < 0 && !notFeedbackOutput(this, vertexArray->elements.get(), function))
+        return false;
+    // While transform feedback records, OpenGL ES 3.0 draws no indices, draws
+    // only its kind of primitive, and refuses a draw that would write beyond
+    // the buffers.  A driver for OpenGL ES 3.2 may allow all three.
+    TransformFeedback *feedback = transformFeedback;
+    if (feedback->recording()) {
+        if (recorded < 0) {
+            fail(GL_INVALID_OPERATION, function, "transform feedback is active: indices cannot be drawn");
+            return false;
+        }
+        if (mode != feedback->mode) {
+            fail(GL_INVALID_OPERATION, function, "the mode is not the primitive mode of the transform feedback");
+            return false;
+        }
+        const unsigned __int128 total = static_cast<unsigned __int128>(feedback->vertices) + uint64_t(recorded);
+        for (size_t i = 0; i < feedback->vertexBytes.size(); ++i) {
+            if (total * feedback->vertexBytes[i] > feedback->buffers[i].available()) {
+                fail(GL_INVALID_OPERATION, function, "transform feedback would write beyond its buffer");
+                return false;
+            }
+        }
+        feedback->vertices = uint64_t(total);
     }
     return true;
 }
@@ -3945,7 +4339,7 @@ void drawArraysCommon(const Info &a, bool instanced)
     const GLint first = I(a, 1), count = I(a, 2), instances = instanced ? I(a, 3) : 1;
     if (first < 0 || count < 0 || instances < 0)
         return c->fail(GL_INVALID_VALUE, function, "negative first, count or instance count");
-    if (!c->validateDraw(function, count ? int64_t(first) + count - 1 : -1, instances))
+    if (!c->validateDraw(function, count ? int64_t(first) + count - 1 : -1, instances, mode, recordedVertices(mode, count, instances)))
         return;
     if (count == 0 || instances == 0)
         return;
@@ -3984,7 +4378,7 @@ void drawElementsCommon(const Info &a, bool instanced, bool range = false)
     if (offset % indexBytes || offset > elements->size || size_t(count) > (elements->size - offset) / indexBytes)
         return c->fail(GL_INVALID_OPERATION, function, "the indices lie outside the index buffer");
     const Buffer::Indices indices = count ? inspectIndices(elements, offset, count, type) : Buffer::Indices{};
-    if (!c->validateDraw(function, indices.largest, instances))
+    if (!c->validateDraw(function, indices.largest, instances, mode, -1))
         return;
     if (count == 0 || instances == 0)
         return;
@@ -4037,7 +4431,7 @@ void multiDrawArraysCommon(const Info &a, bool instanced)
         return;
     // The attributes read per vertex depend on the largest vertex of all
     // draws, those read per instance on the largest number of instances.
-    int64_t maxVertex = -1, maxInstances = instanced ? 0 : 1;
+    int64_t maxVertex = -1, maxInstances = instanced ? 0 : 1, recorded = 0;
     for (GLsizei i = 0; i < draws; ++i) {
         const GLint first = firsts.data[i], count = counts.data[i], instanceCount = instanced ? instances.data[i] : 1;
         if (first < 0 || count < 0 || instanceCount < 0)
@@ -4045,8 +4439,12 @@ void multiDrawArraysCommon(const Info &a, bool instanced)
         if (count)
             maxVertex = std::max(maxVertex, int64_t(first) + count - 1);
         maxInstances = std::max<int64_t>(maxInstances, instanceCount);
+        // Up to 2^31 draws of up to 2^62 vertices: the sum stops at INT64_MAX,
+        // which no buffer can hold.
+        recorded = int64_t(std::min<unsigned __int128>(
+            static_cast<unsigned __int128>(recorded) + uint64_t(recordedVertices(mode, count, instanceCount)), INT64_MAX));
     }
-    if (!c->validateDraw(function, maxVertex, maxInstances))
+    if (!c->validateDraw(function, maxVertex, maxInstances, mode, recorded))
         return;
     const GLint drawId = c->program->drawId;
     bool drawn = false;
@@ -4107,7 +4505,7 @@ void multiDrawElementsCommon(const Info &a, bool instanced)
         }
         maxInstances = std::max<int64_t>(maxInstances, instanceCount);
     }
-    if (!c->validateDraw(function, maxVertex, maxInstances))
+    if (!c->validateDraw(function, maxVertex, maxInstances, mode, -1))
         return;
     c->setPrimitiveRestart(restarts);
     const GLint drawId = c->program->drawId;
@@ -4550,6 +4948,16 @@ METHOD(getIndexedParameter)
         const bool range = binding.buffer && !binding.whole;
         return a.GetReturnValue().Set(double(!range ? 0 : target == GL_UNIFORM_BUFFER_START ? binding.offset : binding.size));
     }
+    case GL_TRANSFORM_FEEDBACK_BUFFER_BINDING: case GL_TRANSFORM_FEEDBACK_BUFFER_START: case GL_TRANSFORM_FEEDBACK_BUFFER_SIZE: {
+        const std::vector<BufferRange> &buffers = c->transformFeedback->buffers;
+        if (index >= buffers.size())
+            return c->fail(GL_INVALID_VALUE, "getIndexedParameter", "the index is out of range");
+        const BufferRange &binding = buffers[index];
+        if (target == GL_TRANSFORM_FEEDBACK_BUFFER_BINDING)
+            return returnObject(a, binding.buffer.get());
+        const bool range = binding.buffer && !binding.whole;
+        return a.GetReturnValue().Set(double(!range ? 0 : target == GL_TRANSFORM_FEEDBACK_BUFFER_START ? binding.offset : binding.size));
+    }
     default: break;
     }
     c->fail(GL_INVALID_ENUM, "getIndexedParameter", "unknown target");
@@ -4594,6 +5002,10 @@ METHOD(getParameter)
     case GL_PIXEL_UNPACK_BUFFER_BINDING: return returnObject(a, c->pixelUnpackBuffer.get());
     case GL_COPY_READ_BUFFER_BINDING: return returnObject(a, c->copyReadBuffer.get());
     case GL_SAMPLER_BINDING: return returnObject(a, unit.sampler.get());
+    case GL_TRANSFORM_FEEDBACK_BINDING: return returnObject(a, c->boundTransformFeedback.get());
+    case GL_TRANSFORM_FEEDBACK_BUFFER_BINDING: return returnObject(a, c->transformFeedbackBuffer.get());
+    case GL_TRANSFORM_FEEDBACK_ACTIVE: return result.Set(c->transformFeedback->active);
+    case GL_TRANSFORM_FEEDBACK_PAUSED: return result.Set(c->transformFeedback->paused);
     case GL_COPY_WRITE_BUFFER_BINDING: return returnObject(a, c->copyWriteBuffer.get());
     case GL_TEXTURE_BINDING_2D: return returnObject(a, unit.textures[0].get());
     case GL_TEXTURE_BINDING_CUBE_MAP: return returnObject(a, unit.textures[1].get());
@@ -4712,6 +5124,8 @@ METHOD(getParameter)
     case GL_MAX_FRAGMENT_UNIFORM_VECTORS: case GL_MAX_VARYING_VECTORS: case GL_MAX_3D_TEXTURE_SIZE: case GL_MAX_ARRAY_TEXTURE_LAYERS:
     case GL_MAX_COLOR_ATTACHMENTS: case GL_MAX_DRAW_BUFFERS: case GL_MAX_SAMPLES: case GL_MAX_UNIFORM_BUFFER_BINDINGS:
     case GL_MAX_UNIFORM_BLOCK_SIZE: case GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT: case GL_MAX_VERTEX_UNIFORM_BLOCKS:
+    case GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: case GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS:
+    case GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS:
     case GL_MAX_FRAGMENT_UNIFORM_BLOCKS: case GL_MAX_COMBINED_UNIFORM_BLOCKS: case GL_MAX_ELEMENTS_INDICES:
     case GL_MAX_ELEMENTS_VERTICES: case GL_MAX_VERTEX_UNIFORM_COMPONENTS: case GL_MAX_FRAGMENT_UNIFORM_COMPONENTS:
     case GL_MAX_VARYING_COMPONENTS: case GL_SUBPIXEL_BITS: case GL_RED_BITS: case GL_GREEN_BITS: case GL_BLUE_BITS:
@@ -4882,6 +5296,11 @@ void createContext(const Info &a)
     c->defaultVertexArray.attributes.resize(size_t(c->maxAttributes));
     c->units.resize(size_t(c->maxUnits));
     c->uniformBindings.resize(size_t(c->maxUniformBindings));
+    GLint feedbackBuffers = 0;
+    gl.GetIntegerv(GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, &feedbackBuffers);
+    c->defaultTransformFeedback.kind = KindTransformFeedback;
+    c->defaultTransformFeedback.context = c;
+    c->defaultTransformFeedback.buffers.resize(size_t(std::max(feedbackBuffers, 0)));
     c->attributeValues.resize(size_t(c->maxAttributes));
 
     GLint count = 0;
@@ -4992,7 +5411,9 @@ const MethodEntry methods[] = {
     M(copyBufferSubData), M(drawRangeElements), M(invalidateSubFramebuffer), M(waitSync),
     M(bindSampler), M(createSampler), M(deleteSampler), M(getSamplerParameter), M(isSampler), M(samplerParameterf),
     M(samplerParameteri), M(beginQuery), M(createQuery), M(deleteQuery), M(endQuery), M(getQuery), M(getQueryParameter),
-    M(isQuery),
+    M(isQuery), M(beginTransformFeedback), M(bindTransformFeedback), M(createTransformFeedback),
+    M(deleteTransformFeedback), M(endTransformFeedback), M(getTransformFeedbackVarying), M(isTransformFeedback),
+    M(pauseTransformFeedback), M(resumeTransformFeedback), M(transformFeedbackVaryings),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
