@@ -335,9 +335,13 @@ struct Module {
     // Lost contexts whose JavaScript objects may still be called.
     std::vector<Context *> retired;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    // runtime/webapi/js/35-webgl.js: function (context), told of a loss the
+    // page did not ask for, so that it can tell the page.
+    v8::Global<v8::Function> lostHandler;
 
     Module(Host &host, Surface &surface, v8::Isolate *isolate) : host(host), surface(surface), isolate(isolate) {}
     ~Module();
+    void tellLost(Context *c);
 };
 
 struct Context : NativeObject {
@@ -592,6 +596,7 @@ Module::~Module()
     }
     for (Context *old : retired)
         delete old;
+    lostHandler.Reset();
     contextTemplate.Reset();
     for (auto &entry : templates)
         entry.Reset();
@@ -746,6 +751,7 @@ void Context::present()
     if (gl.queueFailed && gl.queueFailed()) {
         m.host.log("webgl", "the GL thread refused a call");
         lose();
+        m.tellLost(this);
         return;
     }
     dirty = false;
@@ -920,6 +926,19 @@ void Context::lose()
     fbo = color = ownColor = depthStencil = 0;
     window = false;
     m.surface.destroyGlContext();
+}
+
+void Module::tellLost(Context *c)
+{
+    if (lostHandler.IsEmpty() || c->wrapper.IsEmpty())
+        return;
+    v8::Isolate::Scope isolateScope(isolate);
+    v8::HandleScope handleScope(isolate);
+    v8::Local<v8::Context> context = v8access::context(host.engine());
+    v8::Context::Scope contextScope(context);
+    v8::TryCatch tryCatch(isolate); // the handler only queues a task; nothing of it may escape into the frame's end
+    v8::Local<v8::Value> args[] = {c->wrapper.Get(isolate)};
+    (void)lostHandler.Get(isolate)->Call(context, v8::Undefined(isolate), 1, args);
 }
 
 // ------------------------------------------------------------- arguments
@@ -5252,36 +5271,28 @@ METHOD(resize)
     c->createDrawingBuffer(I(a, 0), I(a, 1));
 }
 
-// createContext(width, height, alpha) -> the context object, or null.
-void createContext(const Info &a)
+// A new OpenGL ES context on the surface, with the state WebGL starts with,
+// made m->context; or null.  The surface must have no context.
+Context *makeContext(Module *m, GLint width, GLint height, bool alpha)
 {
-    auto *m = static_cast<Module *>(a.Data().As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault));
-    v8::Isolate *isolate = a.GetIsolate();
-    a.GetReturnValue().SetNull();
-    if (m->context) {
-        if (!m->context->lost)
-            return; // one context at a time
-        m->retired.push_back(m->context);
-        m->context = nullptr;
-    }
     if (!m->surface.createGlContext())
-        return;
+        return nullptr;
     if (const char *missing = m->gl.load([m](const char *name) { return m->surface.glFunction(name); })) {
         m->host.onConsole(LogLevel::Warn, std::string("WebGL: the OpenGL ES context lacks ") + missing);
         m->surface.destroyGlContext();
-        return;
+        return nullptr;
     }
     Gl &gl = m->gl;
     const char *version = reinterpret_cast<const char *>(gl.GetString(GL_VERSION));
     if (!version || strncmp(version, "OpenGL ES 3.", 12) != 0) {
         m->host.onConsole(LogLevel::Warn, std::string("WebGL: an OpenGL ES 3 context is needed, got ") + (version ? version : "none"));
         m->surface.destroyGlContext();
-        return;
+        return nullptr;
     }
 
     auto *c = new Context(*m);
     m->context = c;
-    c->alpha = a[2]->BooleanValue(isolate);
+    c->alpha = alpha;
     gl.GetIntegerv(GL_MAX_VERTEX_ATTRIBS, &c->maxAttributes);
     c->maxAttributes = std::min(c->maxAttributes, 32); // the enabled attributes are kept as bits
     gl.GetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &c->maxUnits);
@@ -5326,12 +5337,12 @@ void createContext(const Info &a)
     c->extensions.push_back("WEBGL_debug_renderer_info");
     c->extensions.push_back("WEBGL_lose_context");
 
-    if (!c->createDrawingBuffer(I(a, 0), I(a, 1))) {
+    if (!c->createDrawingBuffer(width, height)) {
         m->host.onConsole(LogLevel::Warn, "WebGL: the drawing buffer could not be made");
         delete c;
         m->context = nullptr;
         m->surface.destroyGlContext();
-        return;
+        return nullptr;
     }
     // The state WebGL starts with, where it differs from OpenGL ES.
     gl.Viewport(0, 0, c->width, c->height);
@@ -5344,11 +5355,75 @@ void createContext(const Info &a)
         m->host.log("webgl", "context created: drawing buffer " + std::to_string(c->width) + "x" + std::to_string(c->height) + ", "
                                  + text(GL_VERSION) + ", " + text(GL_RENDERER) + " (" + text(GL_VENDOR) + ")");
     }
+    return c;
+}
 
+// createContext(width, height, alpha) -> the context object, or null.
+void createContext(const Info &a)
+{
+    auto *m = static_cast<Module *>(a.Data().As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault));
+    v8::Isolate *isolate = a.GetIsolate();
+    a.GetReturnValue().SetNull();
+    if (m->context) {
+        if (!m->context->lost)
+            return; // one context at a time
+        m->retired.push_back(m->context);
+        m->context = nullptr;
+    }
+    Context *c = makeContext(m, I(a, 0), I(a, 1), a[2]->BooleanValue(isolate));
+    if (!c)
+        return;
     v8::Local<v8::Object> wrapper = m->contextTemplate.Get(isolate)->NewInstance(isolate->GetCurrentContext()).ToLocalChecked();
     wrapper->SetAlignedPointerInInternalField(0, static_cast<NativeObject *>(c), v8::kEmbedderDataTypeTagDefault);
     c->wrapper.Reset(isolate, wrapper);
     a.GetReturnValue().Set(wrapper);
+}
+
+// restoreAllowed(allowed) -> allowed: WEBGL_lose_context.restoreContext()
+// asks.  `allowed`: the context was lost by loseContext() and the page
+// cancelled webglcontextlost; the script knows that.
+METHOD(restoreAllowed)
+{
+    Context *c = anySelf(a);
+    if (!c)
+        return;
+    a.GetReturnValue().Set(false);
+    if (!c->lost)
+        c->fail(GL_INVALID_OPERATION, "restoreContext", "the context is not lost");
+    else if (!a[0]->BooleanValue(a.GetIsolate()))
+        c->fail(GL_INVALID_OPERATION, "restoreContext", "the context was not lost by loseContext(), or webglcontextlost was not cancelled");
+    else
+        a.GetReturnValue().Set(true);
+}
+
+// restore(width, height) -> whether the context works again.  The same
+// JavaScript object gets a new Context, with the state WebGL starts with.  The
+// objects of the lost one stay with it in `retired`, so WebGL refuses them as
+// objects of another context, and the extensions it had enabled are gone.
+METHOD(restore)
+{
+    Context *old = anySelf(a);
+    if (!old)
+        return;
+    a.GetReturnValue().Set(!old->lost);
+    if (!old->lost)
+        return;
+    Module *m = &old->m;
+    if (m->context && !m->context->lost)
+        return; // another context has the surface
+    if (m->context) {
+        m->retired.push_back(m->context); // `old`, or a later context that was lost too
+        m->context = nullptr;
+    }
+    Context *c = makeContext(m, I(a, 0), I(a, 1), old->alpha);
+    if (!c)
+        return;
+    v8::Local<v8::Object> wrapper = a.This();
+    wrapper->SetAlignedPointerInInternalField(0, static_cast<NativeObject *>(c), v8::kEmbedderDataTypeTagDefault);
+    c->wrapper.Reset(a.GetIsolate(), wrapper);
+    old->wrapper.Reset();
+    m->host.log("webgl", "context restored");
+    a.GetReturnValue().Set(true);
 }
 
 void illegalConstructor(const Info &a)
@@ -5416,7 +5491,7 @@ const MethodEntry methods[] = {
     M(pauseTransformFeedback), M(resumeTransformFeedback), M(transformFeedbackVaryings),
 };
 // Used by the runtime's script, not put on the prototype.
-const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
+const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(restoreAllowed), M(restore), M(resize),
                                        M(enableExtension), M(astcProfiles), M(clipControl), M(multiDrawArrays), M(multiDrawArraysInstanced),
                                        M(multiDrawElements), M(multiDrawElementsInstanced)};
 #undef M
@@ -5501,6 +5576,13 @@ void installWebGL(Host &host)
     set(webgl, "private", functions(privateMethods));
     set(webgl, "classes", classes);
     set(webgl, "createContext", v8::Function::New(context, createContext, v8::External::New(isolate, m, v8::kExternalPointerTypeTagDefault)).ToLocalChecked());
+    // setLostHandler(function (context)): Module::lostHandler.
+    const auto setLostHandler = [](const Info &a) {
+        auto *m = static_cast<Module *>(a.Data().As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault));
+        if (a[0]->IsFunction())
+            m->lostHandler.Reset(a.GetIsolate(), a[0].As<v8::Function>());
+    };
+    set(webgl, "setLostHandler", v8::Function::New(context, setLostHandler, v8::External::New(isolate, m, v8::kExternalPointerTypeTagDefault)).ToLocalChecked());
     host.internal().set("webgl", v8access::wrap(engine, webgl));
 }
 

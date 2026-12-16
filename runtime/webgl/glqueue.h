@@ -122,6 +122,9 @@ public:
     // Set on the GL thread.
     std::atomic<bool> m_failed{false};
     GLenum m_driverError = GL_NO_ERROR; // the first one the GL thread saw and nobody asked for yet; GL thread only
+    // EWGL_GLQUEUE_REFUSE_BUFFER=<bytes>: the GL thread acts as if the driver
+    // refused every bufferData of this size, for tests of the lost context.
+    unsigned long long m_refuseBufferBytes = 0;
 
 private:
     struct Batch {

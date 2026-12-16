@@ -305,8 +305,10 @@ void bufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
         while (const GLenum code = gl.GetError())
             if (q.m_driverError == GL_NO_ERROR)
                 q.m_driverError = code;
-        gl.BufferData(c->target, c->bytes, c->data ? after(c) : nullptr, c->usage);
-        if (const GLenum code = gl.GetError()) {
+        const bool refuse = q.m_refuseBufferBytes && static_cast<unsigned long long>(c->bytes) == q.m_refuseBufferBytes;
+        if (!refuse)
+            gl.BufferData(c->target, c->bytes, c->data ? after(c) : nullptr, c->usage);
+        if (const GLenum code = refuse ? GLenum(GL_OUT_OF_MEMORY) : gl.GetError()) {
             if (q.m_driverError == GL_NO_ERROR)
                 q.m_driverError = code;
             // A large buffer the runtime checks itself, with getError().
@@ -483,6 +485,8 @@ void queueResume()
 
 GlQueue::GlQueue() : m_stats(getenv("EWGL_GLQUEUE_STATS")), m_errors(getenv("EWGL_GLQUEUE_ERRORS")), m_statsSince(std::chrono::steady_clock::now())
 {
+    if (const char *bytes = getenv("EWGL_GLQUEUE_REFUSE_BUFFER"))
+        m_refuseBufferBytes = strtoull(bytes, nullptr, 10);
 #ifndef EWGL_SINGLE_THREAD
     m_thread = std::thread([this] { loop(); });
 #endif

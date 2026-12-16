@@ -703,6 +703,18 @@ endif()
 # audio device, whatever page it runs (docs/webaudio.md).
 get_property(all_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off;EWGL_AUDIO=null")
+# A call the GL thread refuses loses the context (docs/glthread.md, 2.4): the
+# GL thread acts as if the driver refused every bufferData of 4099 bytes.
+foreach(runner ewgl-run ewgl-run-native)
+    set(prefix "")
+    if(runner STREQUAL "ewgl-run-native")
+        set(prefix "native.")
+    endif()
+    add_test(NAME ${prefix}webgl.refused COMMAND ${runner} --wait --gl 300x150
+        ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/webgl-refused/refused.js)
+    set_tests_properties(${prefix}webgl.refused PROPERTIES SKIP_RETURN_CODE 77
+        ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=off;EWGL_AUDIO=null;EWGL_GLQUEUE_REFUSE_BUFFER=4099")
+endforeach()
 # But for the test of the store itself, where a response may be kept for four seconds.
 if(TEST http.cache)
     set_tests_properties(http.cache PROPERTIES ENVIRONMENT "EWGL_CODE_CACHE=off;EWGL_HTTP_CACHE=${CMAKE_CURRENT_BINARY_DIR}/http-cache-test;EWGL_HTTP_CACHE_DAYS=0.0000463;EWGL_AUDIO=null")

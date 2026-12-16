@@ -77,6 +77,16 @@ WebGL 2 の関数は、Chrome 158 の 227 個のうち 224 個を実装してい
 2026-12-02 の時点では 226 個のうち 145 個で、Mapbox GL JS 3.35.0 が呼ぶものに限っていた。
 時間のクエリの拡張（`EXT_disjoint_timer_query_webgl2`）は出していない。Mapbox GL JS はこの拡張があるときだけ時間を測る。
 
+コンテキストを失ったときと取り戻すときは、WebGL の仕様のとおりに動く（2026-12-17）。
+ページが `webglcontextlost` を取り消す（`preventDefault()`）と、コンテキストは後のタスクで新しい状態で戻り、`webglcontextrestored` が届く。
+`WEBGL_lose_context.loseContext()` で失ったときは `restoreContext()` を待ち、GL のスレッドが呼び出しを拒否して失ったとき（[glthread.md](glthread.md) 2.4 節）はすぐに戻す。
+WebGPU が画面を取ったときは戻さない。戻すと、画面を WebGPU から取り返すことになるからである。
+失う前に作ったオブジェクトは、戻った後のコンテキストでは使えず、拡張も有効にし直す必要がある。
+この扱いは、Chrome 158 で同じ手順を実行して比べた。
+three.js（`forceContextLoss()` と `forceContextRestore()`）と Mapbox GL JS（トークンあり、ネットワークなし）は、どちらも戻った後に失う前と同じ色で描き直した（開発機、一時的な確認のページ）。
+Mapbox GL JS は戻った後に失う前のオブジェクトを削除しようとして `INVALID_OPERATION` を受けるが、Chrome でも同じである。
+2026-12-17 までは、GL のスレッドが呼び出しを拒否してコンテキストを失っても、ページに `webglcontextlost` が届かなかった。
+
 ### 3.2 操作
 
 | 機能 | 状態 | 補足 |
@@ -151,7 +161,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | --- | --- | --- |
 | DOM | 要素の木、属性、クラス、インラインのスタイルの保持、イベントの配送、`querySelector`（単純なセレクタ） | レイアウト、CSS の解釈、当たり判定。要素の大きさは、インラインの `px` 指定か、表示先の大きさになる |
 | HTML の解析 | 文書全体と断片（`innerHTML`、`DOMParser`）。範囲は 4.5 節 | 書式要素の入れ子の修復、表の中の誤った内容の移動など（4.5 節） |
-| WebGL 2 | 3 個を除くメソッド（3.1 節）と拡張の一部。データの外を読み書きさせない検証 | `drawingBufferStorage`、時間のクエリ（`EXT_disjoint_timer_query_webgl2`）、`restoreContext`、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
+| WebGL 2 | 3 個を除くメソッド（3.1 節）と拡張の一部。データの外を読み書きさせない検証 | `drawingBufferStorage`、時間のクエリ（`EXT_disjoint_timer_query_webgl2`）、GPU のリセットの検出。1 つの Host に同時に 1 コンテキスト |
 | Canvas 2D | パス、塗り、線、グラデーション、クリップ、合成、テキスト、画素の読み書き、`drawImage` | 影、`filter`、パターン、`arcTo`、`roundRect`、当たり判定、SVG パス文字列からの `Path2D`、`convertToBlob`、`OffscreenCanvas` の WebGL |
 | 画像 | PNG、JPEG、WebP、GIF のデコード。`createImageBitmap`、`<img>` | ほかの形式（SVG を含む）。`createImageBitmap` のオプションは `imageOrientation` と `premultiplyAlpha` だけ |
 | Worker | `Worker`、`postMessage`、structured clone、`ArrayBuffer` と `ImageBitmap` の移転。ウィンドウとワーカーの一方が作った `blob:` の URL を、もう一方で読むこと（2026-12-05 から。ページが `blob:` の URL で渡した GeoJSON ソースを、Mapbox GL JS はワーカーで読む。x86-64 と Raspberry Pi 4 で確認） | `MessagePort` の移転、`SharedArrayBuffer` の共有。モジュールの Worker（`{type: 'module'}`）は、ES モジュールとして評価する（4.4 節） |

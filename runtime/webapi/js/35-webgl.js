@@ -40,13 +40,47 @@
     Object.defineProperty(proto, 'canvas', {get() { return states.get(this)?.canvas ?? null; }, configurable: true, enumerable: true});
     Object.defineProperty(proto, 'drawingBufferColorSpace', {value: 'srgb', writable: true, configurable: true, enumerable: true});
 
-    const lose = (gl) => {
+    // The context was lost (the WebGL specification, "The Context Lost Event").  `how`:
+    //   'extension'  WEBGL_lose_context.loseContext()
+    //   'driver'     the GL thread refused a call (docs/glthread.md, 2.4)
+    //   'surface'    WebGPU took the surface (js/36-webgpu.js)
+    // The page learns of it in a task of its own.  When it cancels the event, the context can
+    // come back: after 'driver' at once, after 'extension' when the page calls restoreContext().
+    // After 'surface' it stays lost, as coming back would take the surface from WebGPU again.
+    const lost = (gl, how) => {
+        const state = states.get(gl);
+        if (!state) return;
+        state.lostBy = how;
+        state.restorable = false;
+        setTimeout(() => {
+            const event = new WebGLContextEvent('webglcontextlost', {cancelable: true});
+            state.canvas.dispatchEvent(event);
+            if (!event.defaultPrevented || state.lostBy !== how) return;
+            state.restorable = true;
+            if (how === 'driver') setTimeout(() => restore(gl), 0);
+        }, 0);
+    };
+    const lose = (gl, how) => {
         if (gl.isContextLost()) return false;
         priv.lose.call(gl);
-        const canvas = states.get(gl)?.canvas;
-        // The page learns of it in a task of its own, as in a browser.
-        if (canvas) setTimeout(() => canvas.dispatchEvent(new WebGLContextEvent('webglcontextlost', {cancelable: true})), 0);
+        lost(gl, how);
         return true;
+    };
+    webgl.setLostHandler((gl) => lost(gl, 'driver'));
+    // The context works again, in a task of its own ("The Context Restored Event").  Its objects
+    // and extensions from before are gone; the page makes them again on webglcontextrestored.
+    const restore = (gl) => {
+        const state = states.get(gl);
+        if (!state?.restorable || !gl.isContextLost()) return;
+        // Like a new context, it takes the surface from WebGPU.
+        if (!current || current.isContextLost()) internal.surfaceTakenByWebGL?.();
+        if (!priv.restore.call(gl, state.canvas.width, state.canvas.height)) return;
+        state.restorable = false;
+        state.lostBy = null;
+        state.extensions.clear();
+        current = gl;
+        internal.surfaceCanvas = state.canvas;
+        state.canvas.dispatchEvent(new WebGLContextEvent('webglcontextrestored'));
     };
 
     // The formats of WEBGL_compressed_texture_astc: one name per block size, for RGBA and for sRGB.
@@ -58,9 +92,11 @@
 
     const extensions = {
         WEBGL_lose_context: (gl) => ({
-            loseContext() { lose(gl); },
-            // A lost context is not brought back; the page gets a new one from a new canvas.
-            restoreContext() { console.warn('WebGL: restoreContext() is not supported'); }
+            loseContext() { lose(gl, 'extension'); },
+            restoreContext() {
+                const state = states.get(gl);
+                if (priv.restoreAllowed.call(gl, state?.lostBy === 'extension' && state.restorable)) setTimeout(() => restore(gl), 0);
+            }
         }),
         WEBGL_debug_renderer_info: () => ({UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246}),
         EXT_texture_filter_anisotropic: () => ({TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF}),
@@ -192,7 +228,7 @@
     // The surface has one OpenGL ES context.  WebGL has it, or the part that
     // shows WebGPU frames (js/36-webgpu.js): the one that needs it last.
     let current = null;
-    internal.loseWebGL = () => { if (current) lose(current); };
+    internal.loseWebGL = () => { if (current) lose(current, 'surface'); };
     internal.createContext = (canvas, type, attributes) => {
         if (type !== 'webgl2') return null;
         // A new context on the surface ends the one that was there.
