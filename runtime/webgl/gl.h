@@ -95,6 +95,9 @@ namespace ewgl {
     X(GLenum, GetError, ()) \
     X(void, GetFloatv, (GLenum, GLfloat *)) \
     X(void, GetFramebufferAttachmentParameteriv, (GLenum, GLenum, GLenum, GLint *)) \
+    X(void, GetInteger64i_v, (GLenum, GLuint, GLint64 *)) \
+    X(void, GetIntegeri_v, (GLenum, GLuint, GLint *)) \
+    X(void, GetInternalformativ, (GLenum, GLenum, GLenum, GLsizei, GLint *)) \
     X(void, GetIntegerv, (GLenum, GLint *)) \
     X(void, GetProgramInfoLog, (GLuint, GLsizei, GLsizei *, GLchar *)) \
     X(void, GetProgramiv, (GLuint, GLenum, GLint *)) \
@@ -105,6 +108,13 @@ namespace ewgl {
     X(const GLubyte *, GetStringi, (GLenum, GLuint)) \
     X(void, GetSynciv, (GLsync, GLenum, GLsizei, GLsizei *, GLint *)) \
     X(GLuint, GetUniformBlockIndex, (GLuint, const GLchar *)) \
+    X(void, GetRenderbufferParameteriv, (GLenum, GLenum, GLint *)) \
+    X(void, GetTexParameterfv, (GLenum, GLenum, GLfloat *)) \
+    X(void, GetTexParameteriv, (GLenum, GLenum, GLint *)) \
+    X(void, GetUniformfv, (GLuint, GLint, GLfloat *)) \
+    X(void, GetUniformiv, (GLuint, GLint, GLint *)) \
+    X(void, GetUniformuiv, (GLuint, GLint, GLuint *)) \
+    X(void, GetVertexAttribiv, (GLuint, GLenum, GLint *)) \
     X(void, GetUniformIndices, (GLuint, GLsizei, const GLchar *const *, GLuint *)) \
     X(GLint, GetFragDataLocation, (GLuint, const GLchar *)) \
     X(GLboolean, IsBuffer, (GLuint)) \

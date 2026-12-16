@@ -315,6 +315,13 @@ struct Context : NativeObject {
         size_t size = 0;
     };
     std::vector<Indexed> uniformBindings;
+    // The current value of each attribute (vertexAttrib*), for
+    // getVertexAttrib: OpenGL ES cannot tell which of the three types it was.
+    struct AttributeValue {
+        GLenum type = GL_FLOAT; // GL_FLOAT, GL_INT or GL_UNSIGNED_INT
+        uint32_t bits[4] = {0, 0, 0, 0x3f800000u}; // 0, 0, 0, 1.0f
+    };
+    std::vector<AttributeValue> attributeValues;
     VertexArray defaultVertexArray;
     Ref<VertexArray> boundVertexArray;
     VertexArray *vertexArray = &defaultVertexArray;
@@ -1801,62 +1808,77 @@ METHOD(vertexAttribDivisor)
     c->gl.VertexAttribDivisor(index, U(a, 1));
 }
 
-#define ATTRIBUTE_VALUE(name, call)                 \
-    METHOD(name)                                    \
-    {                                               \
-        SELF;                                       \
-        if (attributeIndex(c, U(a, 0), #name))      \
-            c->gl.call;                             \
-    }
-ATTRIBUTE_VALUE(vertexAttrib1f, VertexAttrib1f(U(a, 0), F(a, 1)))
-ATTRIBUTE_VALUE(vertexAttrib2f, VertexAttrib2f(U(a, 0), F(a, 1), F(a, 2)))
-ATTRIBUTE_VALUE(vertexAttrib3f, VertexAttrib3f(U(a, 0), F(a, 1), F(a, 2), F(a, 3)))
-ATTRIBUTE_VALUE(vertexAttrib4f, VertexAttrib4f(U(a, 0), F(a, 1), F(a, 2), F(a, 3), F(a, 4)))
-ATTRIBUTE_VALUE(vertexAttribI4i, VertexAttribI4i(U(a, 0), I(a, 1), I(a, 2), I(a, 3), I(a, 4)))
-ATTRIBUTE_VALUE(vertexAttribI4ui, VertexAttribI4ui(U(a, 0), U(a, 1), U(a, 2), U(a, 3), U(a, 4)))
+// Sets the current value of attribute `index` and keeps it.
+template <class T>
+void setAttributeValue(Context *c, GLuint index, const T (&v)[4])
+{
+    Context::AttributeValue &value = c->attributeValues[index];
+    value.type = std::is_floating_point_v<T> ? GL_FLOAT : std::is_signed_v<T> ? GL_INT : GL_UNSIGNED_INT;
+    memcpy(value.bits, v, sizeof(value.bits));
+    if constexpr (std::is_floating_point_v<T>)
+        c->gl.VertexAttrib4f(index, v[0], v[1], v[2], v[3]);
+    else if constexpr (std::is_signed_v<T>)
+        c->gl.VertexAttribI4i(index, v[0], v[1], v[2], v[3]);
+    else
+        c->gl.VertexAttribI4ui(index, v[0], v[1], v[2], v[3]);
+}
 
-// vertexAttrib{1234}fv(index, values): the first values of the list.
-void attributeVector(const Info &a, size_t components, const char *function)
+// vertexAttrib{1234}f(index, x[, y[, z[, w]]]): the missing ones are 0, 0, 1.
+void attributeFloats(const Info &a, int components, const char *function)
 {
     SELF;
     const GLuint index = U(a, 0);
-    List<GLfloat> list;
-    if (!listArg(a, 1, list) || !attributeIndex(c, index, function))
+    if (!attributeIndex(c, index, function))
         return;
-    if (list.count < components)
-        return c->fail(GL_INVALID_VALUE, function, "the array is too short");
-    const GLfloat *v = list.data;
-    switch (components) {
-    case 1: c->gl.VertexAttrib1f(index, v[0]); break;
-    case 2: c->gl.VertexAttrib2f(index, v[0], v[1]); break;
-    case 3: c->gl.VertexAttrib3f(index, v[0], v[1], v[2]); break;
-    default: c->gl.VertexAttrib4f(index, v[0], v[1], v[2], v[3]); break;
-    }
+    GLfloat v[4] = {0, 0, 0, 1};
+    for (int k = 0; k < components; ++k)
+        v[k] = F(a, 1 + k);
+    setAttributeValue(c, index, v);
 }
-METHOD(vertexAttrib1fv) { attributeVector(a, 1, "vertexAttrib1fv"); }
-METHOD(vertexAttrib2fv) { attributeVector(a, 2, "vertexAttrib2fv"); }
-METHOD(vertexAttrib3fv) { attributeVector(a, 3, "vertexAttrib3fv"); }
-METHOD(vertexAttrib4fv) { attributeVector(a, 4, "vertexAttrib4fv"); }
+METHOD(vertexAttrib1f) { attributeFloats(a, 1, "vertexAttrib1f"); }
+METHOD(vertexAttrib2f) { attributeFloats(a, 2, "vertexAttrib2f"); }
+METHOD(vertexAttrib3f) { attributeFloats(a, 3, "vertexAttrib3f"); }
+METHOD(vertexAttrib4f) { attributeFloats(a, 4, "vertexAttrib4f"); }
+METHOD(vertexAttribI4i)
+{
+    SELF;
+    if (!attributeIndex(c, U(a, 0), "vertexAttribI4i"))
+        return;
+    const GLint v[4] = {I(a, 1), I(a, 2), I(a, 3), I(a, 4)};
+    setAttributeValue(c, U(a, 0), v);
+}
+METHOD(vertexAttribI4ui)
+{
+    SELF;
+    if (!attributeIndex(c, U(a, 0), "vertexAttribI4ui"))
+        return;
+    const GLuint v[4] = {U(a, 1), U(a, 2), U(a, 3), U(a, 4)};
+    setAttributeValue(c, U(a, 0), v);
+}
 
-// vertexAttribI4{i,ui}v(index, values): the first four values of the list.
+// vertexAttrib{1234}fv(index, values) and vertexAttribI4{i,ui}v: the first
+// values of the list.
 template <class T>
-void attributeIntegers(const Info &a, const char *function)
+void attributeList(const Info &a, size_t components, const char *function)
 {
     SELF;
     const GLuint index = U(a, 0);
     List<T> list;
     if (!listArg(a, 1, list) || !attributeIndex(c, index, function))
         return;
-    if (list.count < 4)
+    if (list.count < components)
         return c->fail(GL_INVALID_VALUE, function, "the array is too short");
-    const T *v = list.data;
-    if constexpr (std::is_signed_v<T>)
-        c->gl.VertexAttribI4i(index, v[0], v[1], v[2], v[3]);
-    else
-        c->gl.VertexAttribI4ui(index, v[0], v[1], v[2], v[3]);
+    T v[4] = {0, 0, 0, 1};
+    for (size_t k = 0; k < components; ++k)
+        v[k] = list.data[k];
+    setAttributeValue(c, index, v);
 }
-METHOD(vertexAttribI4iv) { attributeIntegers<GLint>(a, "vertexAttribI4iv"); }
-METHOD(vertexAttribI4uiv) { attributeIntegers<GLuint>(a, "vertexAttribI4uiv"); }
+METHOD(vertexAttrib1fv) { attributeList<GLfloat>(a, 1, "vertexAttrib1fv"); }
+METHOD(vertexAttrib2fv) { attributeList<GLfloat>(a, 2, "vertexAttrib2fv"); }
+METHOD(vertexAttrib3fv) { attributeList<GLfloat>(a, 3, "vertexAttrib3fv"); }
+METHOD(vertexAttrib4fv) { attributeList<GLfloat>(a, 4, "vertexAttrib4fv"); }
+METHOD(vertexAttribI4iv) { attributeList<GLint>(a, 4, "vertexAttribI4iv"); }
+METHOD(vertexAttribI4uiv) { attributeList<GLuint>(a, 4, "vertexAttribI4uiv"); }
 
 // ---------------------------------------------------- shaders and programs
 
@@ -3820,8 +3842,9 @@ void multiDrawElementsCommon(const Info &a, bool instanced)
 METHOD(multiDrawElements) { multiDrawElementsCommon(a, false); }
 METHOD(multiDrawElementsInstanced) { multiDrawElementsCommon(a, true); }
 
-// ---------------------------------------------------------------- queries
+// ---------------------------------------------------------------- getters
 
+// A typed array of type Array with a copy of `count` values.
 template <class Array, class T>
 v8::Local<v8::Value> typedArray(v8::Isolate *isolate, const T *values, size_t count)
 {
@@ -3830,6 +3853,307 @@ v8::Local<v8::Value> typedArray(v8::Isolate *isolate, const T *values, size_t co
         memcpy(buffer->Data(), values, count * sizeof(T));
     return Array::New(buffer, 0, count);
 }
+
+// getUniform(program, location): the value as WebGL gives it for the
+// uniform's type, read from OpenGL.
+METHOD(getUniform)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    Program *program = required<Program>(c, a, 0, "getUniform");
+    if (!program)
+        return;
+    NativeObject *native = nullish(a, 1) ? nullptr : v8access::nativeObject(a[1]);
+    if (!native || native->kind != KindUniformLocation)
+        return throwTypeError(a, "getUniform: parameter 2 is not a WebGLUniformLocation");
+    auto *location = static_cast<UniformLocation *>(native);
+    if (location->program.get() != program || location->generation != program->generation)
+        return c->fail(GL_INVALID_OPERATION, "getUniform", "the location does not belong to the program");
+    // The type of the uniform at the location: OpenGL ES tells it only by index.
+    GLint count = 0, nameLength = 0;
+    c->gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORMS, &count);
+    c->gl.GetProgramiv(program->name, GL_ACTIVE_UNIFORM_MAX_LENGTH, &nameLength);
+    std::string name(size_t(std::max(nameLength, 1)), '\0');
+    GLenum type = 0;
+    for (GLint i = 0; i < count && !type; ++i) {
+        GLint size = 0;
+        GLenum t = 0;
+        GLsizei written = 0;
+        c->gl.GetActiveUniform(program->name, GLuint(i), GLsizei(name.size()), &written, &size, &t, name.data());
+        std::string base(name.data(), size_t(written));
+        if (base.ends_with("[0]"))
+            base.resize(base.size() - 3);
+        for (GLint k = 0; k < size && !type; ++k) {
+            const std::string element = size > 1 || written != GLsizei(base.size()) ? base + "[" + std::to_string(k) + "]" : base;
+            if (c->gl.GetUniformLocation(program->name, element.c_str()) == location->location)
+                type = t;
+        }
+    }
+    int components = 1;
+    enum { Float, Int, Uint, Bool } kind = Float;
+    bool vector = false;
+    switch (type) {
+    case GL_FLOAT: break;
+    case GL_FLOAT_VEC2: components = 2; vector = true; break;
+    case GL_FLOAT_VEC3: components = 3; vector = true; break;
+    case GL_FLOAT_VEC4: case GL_FLOAT_MAT2: components = 4; vector = true; break;
+    case GL_FLOAT_MAT2x3: case GL_FLOAT_MAT3x2: components = 6; vector = true; break;
+    case GL_FLOAT_MAT2x4: case GL_FLOAT_MAT4x2: components = 8; vector = true; break;
+    case GL_FLOAT_MAT3: components = 9; vector = true; break;
+    case GL_FLOAT_MAT3x4: case GL_FLOAT_MAT4x3: components = 12; vector = true; break;
+    case GL_FLOAT_MAT4: components = 16; vector = true; break;
+    case GL_INT_VEC2: components = 2; vector = true; kind = Int; break;
+    case GL_INT_VEC3: components = 3; vector = true; kind = Int; break;
+    case GL_INT_VEC4: components = 4; vector = true; kind = Int; break;
+    case GL_UNSIGNED_INT: kind = Uint; break;
+    case GL_UNSIGNED_INT_VEC2: components = 2; vector = true; kind = Uint; break;
+    case GL_UNSIGNED_INT_VEC3: components = 3; vector = true; kind = Uint; break;
+    case GL_UNSIGNED_INT_VEC4: components = 4; vector = true; kind = Uint; break;
+    case GL_BOOL: kind = Bool; break;
+    case GL_BOOL_VEC2: components = 2; vector = true; kind = Bool; break;
+    case GL_BOOL_VEC3: components = 3; vector = true; kind = Bool; break;
+    case GL_BOOL_VEC4: components = 4; vector = true; kind = Bool; break;
+    case 0: return c->fail(GL_INVALID_OPERATION, "getUniform", "no active uniform has this location");
+    default: kind = Int; break; // GL_INT and the samplers
+    }
+    v8::Isolate *isolate = a.GetIsolate();
+    union {
+        GLfloat f[16];
+        GLint i[16];
+        GLuint u[16];
+    } values = {};
+    if (kind == Float)
+        c->gl.GetUniformfv(program->name, location->location, values.f);
+    else if (kind == Uint)
+        c->gl.GetUniformuiv(program->name, location->location, values.u);
+    else
+        c->gl.GetUniformiv(program->name, location->location, values.i);
+    if (!vector) {
+        if (kind == Float) a.GetReturnValue().Set(double(values.f[0]));
+        else if (kind == Uint) a.GetReturnValue().Set(values.u[0]);
+        else if (kind == Bool) a.GetReturnValue().Set(values.i[0] != 0);
+        else a.GetReturnValue().Set(values.i[0]);
+        return;
+    }
+    if (kind == Bool) {
+        v8::Local<v8::Array> result = v8::Array::New(isolate, components);
+        for (int k = 0; k < components; ++k)
+            result->Set(current(a), uint32_t(k), v8::Boolean::New(isolate, values.i[k] != 0)).Check();
+        return a.GetReturnValue().Set(result);
+    }
+    if (kind == Float) a.GetReturnValue().Set(typedArray<v8::Float32Array, GLfloat>(isolate, values.f, components));
+    else if (kind == Uint) a.GetReturnValue().Set(typedArray<v8::Uint32Array, GLuint>(isolate, values.u, components));
+    else a.GetReturnValue().Set(typedArray<v8::Int32Array, GLint>(isolate, values.i, components));
+}
+
+// getVertexAttrib(index, pname): what the runtime keeps, or what OpenGL says
+// of the bound vertex array.
+METHOD(getVertexAttrib)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLuint index = U(a, 0);
+    const GLenum name = U(a, 1);
+    if (!attributeIndex(c, index, "getVertexAttrib"))
+        return;
+    const Attribute &attribute = c->vertexArray->attributes[index];
+    v8::Isolate *isolate = a.GetIsolate();
+    GLint value = 0;
+    switch (name) {
+    case GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING: return returnObject(a, attribute.buffer.get());
+    case GL_VERTEX_ATTRIB_ARRAY_ENABLED: return a.GetReturnValue().Set(attribute.enabled);
+    case GL_VERTEX_ATTRIB_ARRAY_DIVISOR: return a.GetReturnValue().Set(attribute.divisor);
+    case GL_VERTEX_ATTRIB_ARRAY_SIZE: case GL_VERTEX_ATTRIB_ARRAY_STRIDE: case GL_VERTEX_ATTRIB_ARRAY_TYPE:
+        c->gl.GetVertexAttribiv(index, name, &value);
+        return a.GetReturnValue().Set(name == GL_VERTEX_ATTRIB_ARRAY_TYPE ? double(GLuint(value)) : double(value));
+    case GL_VERTEX_ATTRIB_ARRAY_NORMALIZED: case GL_VERTEX_ATTRIB_ARRAY_INTEGER:
+        c->gl.GetVertexAttribiv(index, name, &value);
+        return a.GetReturnValue().Set(value != 0);
+    case GL_CURRENT_VERTEX_ATTRIB: {
+        const Context::AttributeValue &current = c->attributeValues[index];
+        if (current.type == GL_INT)
+            return a.GetReturnValue().Set(typedArray<v8::Int32Array, GLint>(isolate, reinterpret_cast<const GLint *>(current.bits), 4));
+        if (current.type == GL_UNSIGNED_INT)
+            return a.GetReturnValue().Set(typedArray<v8::Uint32Array, GLuint>(isolate, current.bits, 4));
+        return a.GetReturnValue().Set(typedArray<v8::Float32Array, GLfloat>(isolate, reinterpret_cast<const GLfloat *>(current.bits), 4));
+    }
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, "getVertexAttrib", "unknown parameter");
+}
+
+METHOD(getVertexAttribOffset)
+{
+    SELF;
+    a.GetReturnValue().Set(0);
+    const GLuint index = U(a, 0);
+    if (!attributeIndex(c, index, "getVertexAttribOffset"))
+        return;
+    if (U(a, 1) != GL_VERTEX_ATTRIB_ARRAY_POINTER)
+        return c->fail(GL_INVALID_ENUM, "getVertexAttribOffset", "only VERTEX_ATTRIB_ARRAY_POINTER is supported");
+    a.GetReturnValue().Set(double(c->vertexArray->attributes[index].offset));
+}
+
+// getTexParameter(target, pname), of the texture bound to the active unit.
+METHOD(getTexParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLenum target = U(a, 0), name = U(a, 1);
+    const int slot = textureSlot(target);
+    if (slot < 0)
+        return c->fail(GL_INVALID_ENUM, "getTexParameter", "unknown target");
+    if (!c->units[size_t(c->activeUnit)].textures[slot])
+        return c->fail(GL_INVALID_OPERATION, "getTexParameter", "no texture is bound to the target");
+    GLint value = 0;
+    GLfloat number = 0;
+    switch (name) {
+    case GL_TEXTURE_MAG_FILTER: case GL_TEXTURE_MIN_FILTER: case GL_TEXTURE_WRAP_S: case GL_TEXTURE_WRAP_T: case GL_TEXTURE_WRAP_R:
+    case GL_TEXTURE_COMPARE_FUNC: case GL_TEXTURE_COMPARE_MODE: case GL_TEXTURE_BASE_LEVEL: case GL_TEXTURE_MAX_LEVEL:
+    case GL_TEXTURE_IMMUTABLE_LEVELS:
+        c->gl.GetTexParameteriv(target, name, &value);
+        return a.GetReturnValue().Set(double(value));
+    case GL_TEXTURE_IMMUTABLE_FORMAT:
+        c->gl.GetTexParameteriv(target, name, &value);
+        return a.GetReturnValue().Set(value != 0);
+    case GL_TEXTURE_MIN_LOD: case GL_TEXTURE_MAX_LOD:
+        c->gl.GetTexParameterfv(target, name, &number);
+        return a.GetReturnValue().Set(double(number));
+    case 0x84FE: // TEXTURE_MAX_ANISOTROPY_EXT
+        if (!c->hasExtension("EXT_texture_filter_anisotropic"))
+            break;
+        c->gl.GetTexParameterfv(target, name, &number);
+        return a.GetReturnValue().Set(double(number));
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, "getTexParameter", "unknown parameter");
+}
+
+METHOD(getRenderbufferParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLenum target = U(a, 0), name = U(a, 1);
+    if (target != GL_RENDERBUFFER)
+        return c->fail(GL_INVALID_ENUM, "getRenderbufferParameter", "the target is not RENDERBUFFER");
+    if (!c->renderbuffer)
+        return c->fail(GL_INVALID_OPERATION, "getRenderbufferParameter", "no renderbuffer is bound");
+    switch (name) {
+    case GL_RENDERBUFFER_WIDTH: case GL_RENDERBUFFER_HEIGHT: case GL_RENDERBUFFER_INTERNAL_FORMAT: case GL_RENDERBUFFER_SAMPLES:
+    case GL_RENDERBUFFER_RED_SIZE: case GL_RENDERBUFFER_GREEN_SIZE: case GL_RENDERBUFFER_BLUE_SIZE: case GL_RENDERBUFFER_ALPHA_SIZE:
+    case GL_RENDERBUFFER_DEPTH_SIZE: case GL_RENDERBUFFER_STENCIL_SIZE: {
+        GLint value = 0;
+        c->gl.GetRenderbufferParameteriv(target, name, &value);
+        return a.GetReturnValue().Set(name == GL_RENDERBUFFER_INTERNAL_FORMAT ? double(GLuint(value)) : double(value));
+    }
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, "getRenderbufferParameter", "unknown parameter");
+}
+
+// getFramebufferAttachmentParameter(target, attachment, pname).  Of the
+// drawing buffer (no framebuffer object bound), WebGL names BACK, DEPTH and
+// STENCIL; this layer's own framebuffer has them as attachments.
+METHOD(getFramebufferAttachmentParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const char *function = "getFramebufferAttachmentParameter";
+    const GLenum target = U(a, 0), name = U(a, 2);
+    GLenum attachment = U(a, 1);
+    if (target != GL_FRAMEBUFFER && target != GL_DRAW_FRAMEBUFFER && target != GL_READ_FRAMEBUFFER)
+        return c->fail(GL_INVALID_ENUM, function, "unknown target");
+    Framebuffer *framebuffer = target == GL_READ_FRAMEBUFFER ? c->readFramebuffer.get() : c->drawFramebuffer.get();
+    if (!framebuffer) {
+        if (attachment != GL_BACK && attachment != GL_DEPTH && attachment != GL_STENCIL)
+            return c->fail(GL_INVALID_ENUM, function, "the drawing buffer has only BACK, DEPTH and STENCIL");
+        if (name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)
+            return c->fail(GL_INVALID_ENUM, function, "the drawing buffer's attachments have no object");
+        if (!c->window)
+            attachment = attachment == GL_BACK ? GL_COLOR_ATTACHMENT0 : attachment == GL_DEPTH ? GL_DEPTH_ATTACHMENT : GL_STENCIL_ATTACHMENT;
+    } else if (attachment == GL_BACK || attachment == GL_DEPTH || attachment == GL_STENCIL) {
+        return c->fail(GL_INVALID_ENUM, function, "a framebuffer object has no BACK, DEPTH or STENCIL");
+    }
+    GLint type = GL_NONE;
+    c->gl.GetFramebufferAttachmentParameteriv(target, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+        return a.GetReturnValue().Set(double(!framebuffer && type != GL_NONE ? GL_FRAMEBUFFER_DEFAULT : GLuint(type)));
+    if (type == GL_NONE) {
+        if (name != GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)
+            c->fail(GL_INVALID_OPERATION, function, "nothing is attached");
+        return;
+    }
+    if (name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) {
+        auto found = framebuffer->attachments.find(attachment);
+        if (found == framebuffer->attachments.end() && (attachment == GL_DEPTH_ATTACHMENT || attachment == GL_STENCIL_ATTACHMENT))
+            found = framebuffer->attachments.find(GL_DEPTH_STENCIL_ATTACHMENT);
+        if (found == framebuffer->attachments.end() && attachment == GL_DEPTH_STENCIL_ATTACHMENT)
+            found = framebuffer->attachments.find(GL_DEPTH_ATTACHMENT);
+        return returnObject(a, found == framebuffer->attachments.end() ? nullptr : found->second.get());
+    }
+    switch (name) {
+    case GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: case GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE:
+    case GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER:
+        if (type != GL_TEXTURE)
+            return c->fail(GL_INVALID_ENUM, function, "a parameter of a texture, but no texture is attached");
+        [[fallthrough]];
+    case GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE: case GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE: case GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE:
+    case GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE: case GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE: case GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE:
+    case GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE: case GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING: {
+        GLint value = 0;
+        c->gl.GetFramebufferAttachmentParameteriv(target, attachment, name, &value);
+        const bool isEnum = name == GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE || name == GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING
+            || name == GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE;
+        return a.GetReturnValue().Set(isEnum ? double(GLuint(value)) : double(value));
+    }
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, function, "unknown parameter");
+}
+
+// getIndexedParameter(target, index): the uniform buffer bindings.
+METHOD(getIndexedParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLenum target = U(a, 0);
+    const GLuint index = U(a, 1);
+    switch (target) {
+    case GL_UNIFORM_BUFFER_BINDING: case GL_UNIFORM_BUFFER_START: case GL_UNIFORM_BUFFER_SIZE: {
+        if (index >= c->uniformBindings.size())
+            return c->fail(GL_INVALID_VALUE, "getIndexedParameter", "the index is out of range");
+        const Context::Indexed &binding = c->uniformBindings[index];
+        if (target == GL_UNIFORM_BUFFER_BINDING)
+            return returnObject(a, binding.buffer.get());
+        const bool range = binding.buffer && !binding.whole;
+        return a.GetReturnValue().Set(double(!range ? 0 : target == GL_UNIFORM_BUFFER_START ? binding.offset : binding.size));
+    }
+    default: break;
+    }
+    c->fail(GL_INVALID_ENUM, "getIndexedParameter", "unknown target");
+}
+
+// getInternalformatParameter(RENDERBUFFER, internalformat, SAMPLES).
+METHOD(getInternalformatParameter)
+{
+    SELF;
+    a.GetReturnValue().SetNull();
+    const GLenum target = U(a, 0), format = U(a, 1), name = U(a, 2);
+    if (target != GL_RENDERBUFFER)
+        return c->fail(GL_INVALID_ENUM, "getInternalformatParameter", "the target is not RENDERBUFFER");
+    if (name != GL_SAMPLES)
+        return c->fail(GL_INVALID_ENUM, "getInternalformatParameter", "only SAMPLES is supported");
+    if (!usableFormat(c, format, "getInternalformatParameter"))
+        return;
+    GLint count = 0;
+    c->gl.GetInternalformativ(target, format, GL_NUM_SAMPLE_COUNTS, 1, &count);
+    std::vector<GLint> samples(size_t(std::max(count, 0)));
+    if (!samples.empty())
+        c->gl.GetInternalformativ(target, format, GL_SAMPLES, GLsizei(samples.size()), samples.data());
+    a.GetReturnValue().Set(typedArray<v8::Int32Array, GLint>(a.GetIsolate(), samples.data(), int(samples.size())));
+}
+
+// ---------------------------------------------------------------- queries
 
 METHOD(getParameter)
 {
@@ -4133,6 +4457,7 @@ void createContext(const Info &a)
     c->defaultVertexArray.attributes.resize(size_t(c->maxAttributes));
     c->units.resize(size_t(c->maxUnits));
     c->uniformBindings.resize(size_t(c->maxUniformBindings));
+    c->attributeValues.resize(size_t(c->maxAttributes));
 
     GLint count = 0;
     gl.GetIntegerv(GL_NUM_EXTENSIONS, &count);
@@ -4237,7 +4562,8 @@ const MethodEntry methods[] = {
     M(getFragDataLocation), M(getUniformIndices), M(isBuffer), M(isFramebuffer), M(isProgram), M(isRenderbuffer), M(isShader),
     M(isSync), M(isTexture), M(isVertexArray), M(uniformMatrix2x3fv), M(uniformMatrix2x4fv), M(uniformMatrix3x2fv),
     M(uniformMatrix3x4fv), M(uniformMatrix4x2fv), M(uniformMatrix4x3fv), M(validateProgram), M(vertexAttribI4iv),
-    M(vertexAttribI4uiv),
+    M(vertexAttribI4uiv), M(getFramebufferAttachmentParameter), M(getIndexedParameter), M(getInternalformatParameter),
+    M(getRenderbufferParameter), M(getTexParameter), M(getUniform), M(getVertexAttrib), M(getVertexAttribOffset),
 };
 // Used by the runtime's script, not put on the prototype.
 const MethodEntry privateMethods[] = {M(drawingBufferWidth), M(drawingBufferHeight), M(texImageSource), M(lose), M(resize),
