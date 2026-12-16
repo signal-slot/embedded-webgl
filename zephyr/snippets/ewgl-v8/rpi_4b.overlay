@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * The image's RAM on the Raspberry Pi 4: 176 MiB from 0x200000, where
+ * The image's RAM on the Raspberry Pi 4: 256 MiB from 0x200000, where
  * YakoGL's board overlay (driver/zephyr/lib/board/rpi4/app.overlay) gives
- * 144 MiB.  V8 with its compilers adds about 11 MiB of code to the image.
+ * 144 MiB.  V8 with its compilers adds about 11 MiB of code to the image,
+ * and its 8 MiB code range and the code it compiles come from malloc
+ * (boards/rpi_4b.conf of the application sets the malloc arena).
  * The Pi 4's firmware keeps its own memory at the top of the first GiB
- * (YakoGL's overlay says so too), far above 0xb200000.
+ * (YakoGL's overlay says so too) and puts the device tree near 0x2f000000,
+ * both far above 0x10200000.
  */
 &sram0 {
-	reg = <0x200000 0xb000000>;
+	reg = <0x200000 0x10000000>;
 };
