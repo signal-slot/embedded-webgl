@@ -8,6 +8,7 @@
 // YakoGL's examples do (board_finish).
 
 #include "../../board-screen.h"
+#include "../../v8/page-pool.h"
 #include "host.h"
 #include "platform/native/eglwindowsurface.h"
 #include "platform/native/eventloop.h"
@@ -30,8 +31,8 @@ extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 #define EMBEDDED(name) \
     extern "C" const char name[]; \
     extern "C" const uint64_t name##_size;
-EMBEDDED(ewgl_scene)
-EMBEDDED(ewgl_three_pack)
+EMBEDDED(ewgl_page)
+EMBEDDED(ewgl_page_pack)
 
 namespace {
 
@@ -55,9 +56,9 @@ int run()
     std::printf("three-gl: a window of %ux%u, %zu buffer(s)\n", unsigned(windowWidth), unsigned(windowHeight), screen.partCount);
 
     // three.js is loaded as a module by its address: the block in the image
-    // answers the requests for its two files.
+    // answers the requests for its files (../page-pack.cmake).
     LocalData files;
-    if (const std::string problem = files.open(reinterpret_cast<const uint8_t *>(ewgl_three_pack), ewgl_three_pack_size); !problem.empty()) {
+    if (const std::string problem = files.open(reinterpret_cast<const uint8_t *>(ewgl_page_pack), ewgl_page_pack_size); !problem.empty()) {
         std::printf("three-gl: the block of three.js: %s\n", problem.c_str());
         return -EINVAL;
     }
@@ -89,20 +90,20 @@ int run()
     std::printf("three-gl: host (%.0f ms: engine %.0f, Web APIs %.0f)\n", now() - start, host.engineStartMs, host.webApiStartMs);
     board_watchdog_feed();
 
-    // The library as the global THREE, then the scene.
+    // The library as its global (THREE), then the scene.
     int result = 0;
     start = now();
-    host.importModule(std::string(LocalData::urlPrefix) + "three.module.js", [&](std::expected<Value, JsError> module) {
+    host.importModule(std::string(LocalData::urlPrefix) + EWGL_PAGE_MODULE, [&](std::expected<Value, JsError> module) {
         if (!module) {
-            std::printf("three-gl: three.module.js: %s\n%s\n", module.error().message.c_str(), module.error().stack.c_str());
+            std::printf("three-gl: %s: %s\n%s\n", EWGL_PAGE_MODULE, module.error().message.c_str(), module.error().stack.c_str());
             result = -ENOEXEC;
             loop.quit();
             return;
         }
-        std::printf("three-gl: three.module.js imported (%.0f ms)\n", now() - start);
+        std::printf("three-gl: %s imported (%.0f ms)\n", EWGL_PAGE_MODULE, now() - start);
         board_watchdog_feed();
-        host.engine().global().set("THREE", *module);
-        if (const auto evaluated = host.evaluate(std::string_view(ewgl_scene, size_t(ewgl_scene_size)), "scene.js"); !evaluated) {
+        host.engine().global().set(EWGL_PAGE_GLOBAL, *module);
+        if (const auto evaluated = host.evaluate(std::string_view(ewgl_page, size_t(ewgl_page_size)), "scene.js"); !evaluated) {
             std::printf("three-gl: scene.js: %s\n%s\n", evaluated.error().message.c_str(), evaluated.error().stack.c_str());
             result = -ENOEXEC;
             loop.quit();
@@ -124,6 +125,8 @@ int run()
                     surface.direct() ? "into the window" : "into a texture", surface.presentMilliseconds() / frames, screen.showMs / frames);
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("three-gl: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
+    if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
+        std::printf("three-gl: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed);
     if (result == 0 && (surface.frames() == 0 || uncaught))
         result = -EIO;
     return result;

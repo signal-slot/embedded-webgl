@@ -1,0 +1,21 @@
+/* The pool of V8's heap pages (CONFIG_EWGL_V8_PAGE_POOL_MB, application.c). */
+#pragma once
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct v8_page_pool_stats {
+	size_t size;     /* bytes; 0 without a pool */
+	size_t in_use;   /* bytes in V8's blocks now */
+	size_t peak;     /* the most bytes in use at once */
+	unsigned missed; /* blocks malloc's heap served because the pool was full */
+};
+
+void v8_page_pool_get_stats(struct v8_page_pool_stats *stats);
+
+#ifdef __cplusplus
+}
+#endif

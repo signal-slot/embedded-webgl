@@ -12,6 +12,28 @@ set(V8_ZEPHYR_DIR "${REPO}/third_party/v8-build/v8" CACHE PATH "V8 checkout")
 set(V8_ZEPHYR_OUT "${V8_ZEPHYR_DIR}/out/zephyr-arm64" CACHE PATH "V8 build directory for Zephyr")
 set(MAPBOX_GL_JS_DIR "${REPO}/third_party/mapbox-gl-js/npm/dist" CACHE PATH "The bundle's directory")
 
+# A Mapbox access token, compiled into the image: <file> has a line
+# MAPBOX_ACCESS_TOKEN=pk... (an .env file).  Writes <dir>/<name>.h, which
+# defines <macro> as the token, and adds <dir> to the app's include path.
+# With an empty <file> the header is removed, so that the application can
+# check with __has_include.  The token is never printed.
+#
+#   ewgl_access_token_header(<file> <dir> <name> <macro>)
+function(ewgl_access_token_header file dir name macro)
+  set(header "${dir}/${name}.h")
+  if(NOT file)
+    file(REMOVE "${header}")
+    return()
+  endif()
+  file(STRINGS "${file}" token_line REGEX "^MAPBOX_ACCESS_TOKEN=" LIMIT_COUNT 1)
+  string(REGEX REPLACE "^MAPBOX_ACCESS_TOKEN=[\"']?([A-Za-z0-9._-]*)[\"']?.*$" "\\1" token "${token_line}")
+  if(NOT token)
+    message(FATAL_ERROR "No MAPBOX_ACCESS_TOKEN line in ${file}")
+  endif()
+  file(CONFIGURE OUTPUT "${header}" CONTENT "#define ${macro} \"${token}\"\n" @ONLY)
+  target_include_directories(app PRIVATE "${dir}")
+endfunction()
+
 function(ewgl_zephyr_runtime)
   cmake_parse_arguments(MZR "" "" "SOURCES;PRELUDE" ${ARGN})
 

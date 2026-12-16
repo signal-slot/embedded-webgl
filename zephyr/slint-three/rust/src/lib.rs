@@ -223,3 +223,14 @@ pub unsafe extern "C" fn ui_view_position(ui: *mut Ui, x: &mut f32, y: &mut f32)
     let scale = app.window().scale_factor();
     (*x, *y) = (app.get_view_x() * scale, app.get_view_y() * scale);
 }
+
+/// Names the page's library in the title bar.
+///
+/// # Safety
+/// `ui` is from ui_open(); `name` is `length` bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn ui_set_page_name(ui: *mut Ui, name: *const u8, length: usize) {
+    let bytes = unsafe { core::slice::from_raw_parts(name, length) };
+    let name = core::str::from_utf8(bytes).unwrap_or("?");
+    unsafe { &*ui }.app.set_page_name(name.into());
+}

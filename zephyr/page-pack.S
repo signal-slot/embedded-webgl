@@ -14,5 +14,5 @@ name##_end: \
 name##_size: \
 	.quad name##_end - name
 
-EMBED(ewgl_scene, SCENE_JS)
-EMBED(ewgl_three_pack, THREE_PACK)
+EMBED(ewgl_page, PAGE_JS)
+EMBED(ewgl_page_pack, PAGE_PACK)

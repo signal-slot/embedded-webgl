@@ -32,4 +32,6 @@ config SLINT_THREE_PIXEL_CHECK
 	  and fails the run if it holds more than one frame's colour: Slint
 	  then read the page's texture while the GPU still wrote it.
 
+rsource "../Kconfig.v8"
+
 source "Kconfig.zephyr"

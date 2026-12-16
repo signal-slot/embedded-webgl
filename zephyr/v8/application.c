@@ -12,6 +12,9 @@
 #include <zephyr/kernel/mm.h>
 
 #include <stdbool.h>
+#include <stdlib.h>
+
+#include "page-pool.h"
 
 #if !defined(CONFIG_THREAD_STACK_INFO)
 #error "V8 needs CONFIG_THREAD_STACK_INFO to find the stack of a thread."
@@ -41,13 +44,160 @@ int v8_zephyr_cpu_count(void)
 
 int64_t v8_zephyr_memory_bytes(void)
 {
-	/* V8's pages come from malloc.  A heap that takes all free RAM has no
-	 * size at build time. */
+	/* V8's blocks come from the page pool and from malloc (below).  V8
+	 * sizes its heap limits from this.  A malloc heap that takes all free
+	 * RAM has no size at build time. */
 #if defined(CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE) && CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE > 0
-	return CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE;
+	int64_t bytes = CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE;
+
+#if defined(CONFIG_EWGL_V8_PAGE_POOL_MB)
+	bytes += (int64_t)CONFIG_EWGL_V8_PAGE_POOL_MB * 1024 * 1024;
+#endif
+	return bytes;
 #else
 	return 0;
 #endif
+}
+
+/* V8's blocks (patch 0009).  Its heap pages are 256 kB at a multiple of
+ * 256 kB.  Zephyr's heap serves such a request from a free piece of the size
+ * plus the alignment and gives the two ends back, so in a heap shared with
+ * the program's small blocks the free memory soon is in pieces too small for a
+ * page: a Mapbox GL JS map on the Verdin AM62P failed to get one with 35 MB
+ * free.
+ *
+ * With CONFIG_EWGL_V8_PAGE_POOL_MB, blocks of 256 kB or more come from a pool
+ * of their own, in units of 256 kB.  Nothing else is in it, so any free run of
+ * units is usable.  When the pool is full, and for smaller blocks, malloc's
+ * heap serves as before. */
+#if defined(CONFIG_EWGL_V8_PAGE_POOL_MB) && CONFIG_EWGL_V8_PAGE_POOL_MB > 0
+
+#define POOL_UNIT  (256u * 1024u) /* V8's heap page on 64-bit Arm */
+#define POOL_UNITS (CONFIG_EWGL_V8_PAGE_POOL_MB * 4u)
+
+static uint8_t pool[POOL_UNITS * POOL_UNIT] __aligned(POOL_UNIT);
+/* For each unit: 0 when free, else the units of the block it is the first
+ * of, or UNIT_INSIDE for the other units of a block. */
+#define UNIT_INSIDE UINT16_MAX
+static uint16_t pool_block[POOL_UNITS];
+static struct k_spinlock pool_lock;
+static struct v8_page_pool_stats pool_stats = {.size = sizeof(pool)};
+
+/* The first unit of a free run of `units` whose address is a multiple of
+ * `alignment`, or -1. */
+static int pool_find(size_t units, size_t alignment)
+{
+	for (size_t first = 0; first + units <= POOL_UNITS;) {
+		if ((((uintptr_t)pool + first * POOL_UNIT) & (alignment - 1)) != 0) {
+			++first;
+			continue;
+		}
+		size_t used = 0;
+
+		for (size_t unit = first; unit < first + units; ++unit) {
+			if (pool_block[unit] != 0) {
+				used = unit + 1;
+				break;
+			}
+		}
+		if (used == 0) {
+			return (int)first;
+		}
+		first = used;
+	}
+	return -1;
+}
+
+static void *pool_allocate(size_t size, size_t alignment)
+{
+	const size_t units = DIV_ROUND_UP(size, POOL_UNIT);
+	k_spinlock_key_t key = k_spin_lock(&pool_lock);
+	const int first = pool_find(units, MAX(alignment, POOL_UNIT));
+	void *block = NULL;
+
+	if (first >= 0) {
+		pool_block[first] = (uint16_t)units;
+		for (size_t unit = first + 1; unit < first + units; ++unit) {
+			pool_block[unit] = UNIT_INSIDE;
+		}
+		pool_stats.in_use += units * POOL_UNIT;
+		pool_stats.peak = MAX(pool_stats.peak, pool_stats.in_use);
+		block = pool + (size_t)first * POOL_UNIT;
+	} else {
+		pool_stats.missed += 1;
+	}
+	k_spin_unlock(&pool_lock, key);
+	return block;
+}
+
+static bool pool_free(void *address)
+{
+	const uintptr_t offset = (uintptr_t)address - (uintptr_t)pool;
+
+	if ((uintptr_t)address < (uintptr_t)pool || offset >= sizeof(pool)) {
+		return false;
+	}
+	const size_t first = offset / POOL_UNIT;
+	k_spinlock_key_t key = k_spin_lock(&pool_lock);
+	const size_t units = pool_block[first];
+
+	__ASSERT(offset % POOL_UNIT == 0 && units != 0 && units != UNIT_INSIDE,
+		 "not the start of a block of the pool");
+	for (size_t unit = first; unit < first + units; ++unit) {
+		pool_block[unit] = 0;
+	}
+	pool_stats.in_use -= units * POOL_UNIT;
+	k_spin_unlock(&pool_lock, key);
+	return true;
+}
+
+void v8_page_pool_get_stats(struct v8_page_pool_stats *stats)
+{
+	k_spinlock_key_t key = k_spin_lock(&pool_lock);
+
+	*stats = pool_stats;
+	k_spin_unlock(&pool_lock, key);
+}
+
+#else
+
+static void *pool_allocate(size_t size, size_t alignment)
+{
+	ARG_UNUSED(size);
+	ARG_UNUSED(alignment);
+	return NULL;
+}
+
+static bool pool_free(void *address)
+{
+	ARG_UNUSED(address);
+	return false;
+}
+
+void v8_page_pool_get_stats(struct v8_page_pool_stats *stats)
+{
+	*stats = (struct v8_page_pool_stats){0};
+}
+
+#endif
+
+void *v8_zephyr_allocate(size_t size, size_t alignment)
+{
+	if (size >= 256u * 1024u || alignment >= 256u * 1024u) {
+		void *block = pool_allocate(size, alignment);
+
+		if (block != NULL) {
+			return block;
+		}
+	}
+	return aligned_alloc(alignment, size);
+}
+
+void v8_zephyr_free(void *address)
+{
+	if (!pool_free(address)) {
+		free(address);
+	}
 }
 
 /* Zephyr's own mappings are writable or executable, never both, and V8 writes

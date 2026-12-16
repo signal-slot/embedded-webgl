@@ -27,7 +27,7 @@ ewgl_zephyr_runtime(
   PRELUDE src/main.cpp)
 
 set(THREE_GL_SCENE "${CMAKE_CURRENT_SOURCE_DIR}/src/scene.js" CACHE FILEPATH "The script that draws")
-include(../three-pack.cmake)
-ewgl_three_pack("${THREE_GL_SCENE}")
+include(../page-pack.cmake)
+ewgl_page_pack("${THREE_GL_SCENE}" LIBRARY three)
 
 target_sources(app PRIVATE src/main.cpp)

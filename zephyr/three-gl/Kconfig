@@ -32,4 +32,6 @@ config THREE_GL_WINDOW_BUFFERS
 config THREE_GL_RUN_FOREVER
 	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
 
+rsource "../Kconfig.v8"
+
 source "Kconfig.zephyr"

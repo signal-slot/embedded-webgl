@@ -18,6 +18,7 @@
 
 #include "platform/eventloop.h"
 #include "platform/httpclient.h"
+#include "platform/native/offlinehttpclient.h"
 
 #include <cstdint>
 #include <cstring>
@@ -235,6 +236,22 @@ private:
     HttpClient &m_next;
     RequestId m_lastId = 0;
     std::unordered_map<RequestId, Pending> m_pending;
+};
+
+// The HTTP client of a device without a network, for one thread: the
+// installed block's files, and for every other request the failure of a
+// network that is down (OfflineHttpClient).  Each worker thread needs one of
+// its own, as a module worker loads its script with it.
+class OfflineLocalDataHttpClient : public HttpClient {
+public:
+    explicit OfflineLocalDataHttpClient(EventLoop &loop) : m_offline(loop), m_local(loop, m_offline) {}
+
+    RequestId send(const HttpRequest &request, Callback done) override { return m_local.send(request, std::move(done)); }
+    void abort(RequestId id) override { m_local.abort(id); }
+
+private:
+    OfflineHttpClient m_offline;
+    LocalDataHttpClient m_local; // declared after m_offline, which it wraps
 };
 
 } // namespace ewgl

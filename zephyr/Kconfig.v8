@@ -1,0 +1,14 @@
+# The V8 of the runtime (zephyr/v8/application.c).  Sourced by the
+# applications' Kconfig files.
+
+config EWGL_V8_PAGE_POOL_MB
+	int "Memory kept for V8's heap pages, in MB"
+	default 0
+	range 0 4096
+	help
+	  V8's heap pages are 256 kB at a multiple of 256 kB.  In malloc's heap,
+	  each needs a free piece of twice that, and the program's small blocks
+	  split the free memory into smaller pieces: V8 then stops with "out of
+	  memory" while much of the heap is free.  This much memory, apart from
+	  malloc's heap, holds V8's blocks of 256 kB or more instead.  When it is
+	  full, malloc's heap serves them as before.  0: no pool.

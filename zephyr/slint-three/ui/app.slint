@@ -21,6 +21,8 @@ export component App inherits Window {
     in property <float> frames-per-second;
     in property <float> page-ms;
     in property <float> ui-ms;
+    // The library of the page, for the title bar.
+    in property <string> page-name;
     // Where the page is in the window, for the pixel check of src/main.cpp.
     out property <length> view-x: view.x;
     out property <length> view-y: view.y;
@@ -78,8 +80,8 @@ export component App inherits Window {
     }
     // Over the page, and through it the page is seen.
     Rectangle {
-        x: view.x + 16px; y: view.y + 16px; width: 190px; height: 36px;
+        x: view.x + 16px; y: view.y + 16px; width: title.preferred-width + 36px; height: 36px;
         border-radius: 18px; background: #0c131bb0;
-        Text { x: 18px; y: (parent.height - self.height) / 2; text: "three.js / WebGL 2"; color: #ffffff; font-size: 16px; font-family: "Noto Sans"; }
+        title := Text { x: 18px; y: (parent.height - self.height) / 2; text: page-name + " / WebGL 2"; color: #ffffff; font-size: 16px; font-family: "Noto Sans"; }
     }
 }

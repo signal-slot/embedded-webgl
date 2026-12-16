@@ -28,10 +28,30 @@ ewgl_zephyr_runtime(
     platform/native/eglscenesurface.cpp
   PRELUDE src/main.cpp)
 
-# The scene of three-gl: here it is as large as the WebGLView.
-set(SLINT_THREE_SCENE "${CMAKE_CURRENT_SOURCE_DIR}/../three-gl/src/scene.js" CACHE FILEPATH "The script that draws")
-include(../three-pack.cmake)
-ewgl_three_pack("${SLINT_THREE_SCENE}")
+# The page and its library.  By default the scene of three-gl, here as large
+# as the WebGLView.  With -DSLINT_THREE_LIBRARY=mapbox a map (src/map.js)
+# from the shapes of ../map-quick/style.json, which the page asks for as
+# style.json: there is no network, so no Mapbox tiles.  Mapbox GL JS draws
+# nothing without an access token: SLINT_THREE_ACCESS_TOKEN_FILE names a file
+# with a line MAPBOX_ACCESS_TOKEN=pk..., and the token is compiled into the
+# image (keep such an image to yourself).
+set(SLINT_THREE_LIBRARY "three" CACHE STRING "The page's library: three or mapbox")
+set_property(CACHE SLINT_THREE_LIBRARY PROPERTY STRINGS three mapbox)
+if(SLINT_THREE_LIBRARY STREQUAL "mapbox")
+  set(page_scene "${CMAKE_CURRENT_SOURCE_DIR}/src/map.js")
+  set(page_files "${CMAKE_CURRENT_SOURCE_DIR}/../map-quick/style.json")
+else()
+  set(page_scene "${CMAKE_CURRENT_SOURCE_DIR}/../three-gl/src/scene.js")
+  set(page_files "")
+endif()
+set(SLINT_THREE_SCENE "" CACHE FILEPATH "The script that draws (empty: the one of the library)")
+if(SLINT_THREE_SCENE)
+  set(page_scene "${SLINT_THREE_SCENE}")
+endif()
+include(../page-pack.cmake)
+ewgl_page_pack("${page_scene}" LIBRARY "${SLINT_THREE_LIBRARY}" FILES ${page_files})
+set(SLINT_THREE_ACCESS_TOKEN_FILE "" CACHE FILEPATH "For Mapbox GL JS: a file with MAPBOX_ACCESS_TOKEN=...")
+ewgl_access_token_header("${SLINT_THREE_ACCESS_TOKEN_FILE}" "${CMAKE_CURRENT_BINARY_DIR}/token" slint_three_token SLINT_THREE_ACCESS_TOKEN)
 
 target_sources(app PRIVATE src/main.cpp)
 # The V3D's job times (main.cpp, GpuJobs) come from YakoGL's OSAL header.

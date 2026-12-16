@@ -1,7 +1,9 @@
-// slint-three: a three.js page as one part of a Slint window, on the screen of
-// a board.  The unmodified WebGLRenderer draws the page (../three-gl/src/
-// scene.js) into a texture, and Slint (../rust/src/lib.rs, ../ui/app.slint)
-// draws the window with that texture in its WebGLView.
+// slint-three: a web page as one part of a Slint window, on the screen of a
+// board.  The page uses an unmodified library, three.js by default (the scene
+// of ../three-gl/src/scene.js) or Mapbox GL JS (src/map.js), chosen with
+// SLINT_THREE_LIBRARY (../page-pack.cmake).  It draws into a texture, and
+// Slint (../rust/src/lib.rs, ../ui/app.slint) draws the window with that
+// texture in its WebGLView.
 //
 // Everything runs on the main thread, for YakoGL takes the calls of one thread
 // only.  A frame is: the page's animation frame, the Slint window with the
@@ -9,12 +11,12 @@
 // (EglSceneSurface).
 
 #include "../../board-screen.h"
+#include "../../v8/page-pool.h"
 #include "host.h"
 #include "input.h"
 #include "platform/native/eglscenesurface.h"
 #include "platform/native/eventloop.h"
 #include "platform/native/localdata.h"
-#include "platform/native/offlinehttpclient.h"
 #include "platform/native/threadfactory.h"
 
 #include <GLES3/gl3.h>
@@ -43,8 +45,14 @@ extern "C" { // a C header without its own extern "C"
 #define EMBEDDED(name) \
     extern "C" const char name[]; \
     extern "C" const uint64_t name##_size;
-EMBEDDED(ewgl_scene)
-EMBEDDED(ewgl_three_pack)
+EMBEDDED(ewgl_page)
+EMBEDDED(ewgl_page_pack)
+
+#if __has_include("slint_three_token.h")
+#include "slint_three_token.h" // SLINT_THREE_ACCESS_TOKEN, from SLINT_THREE_ACCESS_TOKEN_FILE
+#else
+#define SLINT_THREE_ACCESS_TOKEN ""
+#endif
 
 // ../rust/src/lib.rs
 struct Ui;
@@ -58,6 +66,7 @@ extern "C" Ui *ui_open(GetProcAddress get, uint32_t width, uint32_t height);
 extern "C" int ui_render(Ui *ui, const UiFrame *frame);
 extern "C" void ui_view_size(Ui *ui, float *width, float *height);
 extern "C" void ui_view_position(Ui *ui, float *x, float *y);
+extern "C" void ui_set_page_name(Ui *ui, const char *name, size_t length);
 
 namespace {
 
@@ -266,18 +275,20 @@ int run()
     Ui *const ui = ui_open([](const char *name) { return reinterpret_cast<const void *>(eglGetProcAddress(name)); }, windowWidth, windowHeight);
     if (!ui)
         return -EIO;
+    ui_set_page_name(ui, EWGL_PAGE_NAME, sizeof(EWGL_PAGE_NAME) - 1);
 
     LocalData files;
-    if (const std::string problem = files.open(reinterpret_cast<const uint8_t *>(ewgl_three_pack), ewgl_three_pack_size); !problem.empty()) {
-        std::printf("slint-three: the block of three.js: %s\n", problem.c_str());
+    if (const std::string problem = files.open(reinterpret_cast<const uint8_t *>(ewgl_page_pack), ewgl_page_pack_size); !problem.empty()) {
+        std::printf("slint-three: the block of the page's files: %s\n", problem.c_str());
         return -EINVAL;
     }
     LocalData::installed() = &files;
 
     NativeEventLoop loop;
-    OfflineHttpClient offline(loop); // there is no network
-    LocalDataHttpClient http(loop, offline);
-    NativeThreadFactory threads(nullptr); // workers have no HTTP
+    // There is no network: the page and its workers (Mapbox GL JS has some)
+    // get the block's files, and every other request fails.
+    OfflineLocalDataHttpClient http(loop);
+    NativeThreadFactory threads([](EventLoop &workerLoop) -> std::unique_ptr<HttpClient> { return std::make_unique<OfflineLocalDataHttpClient>(workerLoop); });
     EglSceneSurface surface({screen.display, screen.config, uiContext});
 
     // Draws the window and shows it.  With three buffers the swap returns
@@ -356,14 +367,19 @@ int run()
         ++uncaught;
     };
 
-    host.importModule(std::string(LocalData::urlPrefix) + "three.module.js", [&](std::expected<Value, JsError> module) {
+    // The library as its global (THREE, mapboxgl), then the page.
+    host.importModule(std::string(LocalData::urlPrefix) + EWGL_PAGE_MODULE, [&](std::expected<Value, JsError> module) {
         if (!module) {
-            std::printf("slint-three: three.module.js: %s\n%s\n", module.error().message.c_str(), module.error().stack.c_str());
+            std::printf("slint-three: %s: %s\n%s\n", EWGL_PAGE_MODULE, module.error().message.c_str(), module.error().stack.c_str());
             problem = -ENOEXEC;
             return;
         }
-        host.engine().global().set("THREE", *module);
-        if (const auto evaluated = host.evaluate(std::string_view(ewgl_scene, size_t(ewgl_scene_size)), "scene.js"); !evaluated) {
+        host.engine().global().set(EWGL_PAGE_GLOBAL, *module);
+        // The build's Mapbox access token, if any: a page with Mapbox GL JS
+        // passes it on (src/map.js).
+        if (constexpr std::string_view token = SLINT_THREE_ACCESS_TOKEN; !token.empty())
+            host.engine().global().set("MAPBOX_ACCESS_TOKEN", host.engine().string(token));
+        if (const auto evaluated = host.evaluate(std::string_view(ewgl_page, size_t(ewgl_page_size)), "scene.js"); !evaluated) {
             std::printf("slint-three: scene.js: %s\n%s\n", evaluated.error().message.c_str(), evaluated.error().stack.c_str());
             problem = -ENOEXEC;
         }
@@ -389,7 +405,9 @@ int run()
             uiFrame.framesPerSecond = float(second.frames * 1000 / elapsed);
             uiFrame.pageMs = float(second.page / second.frames);
             uiFrame.uiMs = float(second.ui / second.frames);
-            std::printf("slint-three: %.1f windows per second\n", double(uiFrame.framesPerSecond));
+            sys_memory_stats memory{};
+            malloc_runtime_stats_get(&memory);
+            std::printf("slint-three: %.1f windows per second, malloc %zu MB in use\n", double(uiFrame.framesPerSecond), memory.allocated_bytes >> 20);
             second.print("a frame");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();
@@ -414,6 +432,8 @@ int run()
     total.print("over the run, a frame");
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
+    if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
+        std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed);
     if (problem == 0 && (surface.frames() == 0 || uncaught))
         problem = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
@@ -427,6 +447,6 @@ int run()
 
 int main()
 {
-    std::printf("slint-three: Slint and three.js through YakoGL\n");
+    std::printf("slint-three: Slint and a page with %s through YakoGL\n", EWGL_PAGE_MODULE);
     board_finish("slint-three", run());
 }

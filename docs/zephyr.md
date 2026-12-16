@@ -15,7 +15,7 @@ V8 は JIT（実行時に機械語を作るコンパイラ）付きでビルド�
 | --- | --- | --- | --- |
 | `v8-hello` | V8 だけを動かす | 使わない | QEMU で最後まで動く |
 | `three-hello` | 無改造の three.js が、何も描かない WebGL の代用品に 201 個のメッシュを描く | 使わない | QEMU で試験が通る |
-| `slint-three` | Slint の画面の一部に three.js のページを埋め込む。製品の使い方に当たる形 | 使う | Verdin AM62P と Raspberry Pi 4 の実機で動いた |
+| `slint-three` | Slint の画面の一部に three.js か Mapbox GL JS のページを埋め込む。製品の使い方に当たる形 | 使う | three.js は Verdin AM62P と Raspberry Pi 4 の実機で、Mapbox GL JS は Verdin AM62P の実機で動いた |
 | `three-gl` | three.js の場面だけを画面いっぱいに出す。Qt は使わない | 使う | Verdin AM62P と Raspberry Pi 4 の実機で、毎秒 60 フレームで動いた |
 | `map-hello`、`map-quick` | qt-mapbox-gl-js から引き継いだ、Mapbox GL JS のアプリケーション | `map-quick` が使う | このリポジトリではビルドしていない |
 
@@ -64,6 +64,7 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `0006-zephyr-small-dispatch-table.patch` | JS ディスパッチ表の予約を 256 MB から 4 MB にする（下の「予約はメモリになる」） |
 | `0007-zephyr-application.patch` | カーネルの設定で決まる値を、V8 が自分で読まず、アプリケーションに尋ねる（下の「一つの V8 を全部のボードで使う」） |
 | `0008-zephyr-code-memory.patch` | 機械語を置くメモリを、アプリケーションに実行可能にしてもらう（下の「JIT の機械語を置くメモリ」） |
+| `0009-zephyr-application-memory.patch` | V8 のブロック（ヒープのページ、コード領域）のメモリを、アプリケーションから受け取る（下の「V8 のページの置き場」） |
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
@@ -106,6 +107,40 @@ Zephyr では、何も実行しないうちに 256 MB が消えていた。
 パッチ 0006 は、Zephyr 向けのビルドで表を 4 MB（262144 項目）にする。
 `three-hello` の malloc の使用量は、281 MB から 29 MB に減った。
 表が一杯になると、V8 はメモリ不足のメッセージを出してプロセスを終える。
+
+### V8 のページの置き場
+
+V8 のヒープのページは 256 kB で、256 kB の倍数の位置に置く。
+Zephyr の malloc は、位置を揃える要求に対して、大きさと揃えの和（512 kB）の空きを探し、前後の余りを返す。
+malloc の領域をプログラムの小さなブロックと分け合うと、空きは 512 kB より小さな切れ端に分かれていく。
+AM62P の Slint で Mapbox GL JS の地図を動かすと、約 25 秒で V8 がメモリ不足で止まった（`young object promotion failed`）。
+このとき malloc には 35 MB の空きがあり、失敗したのは 256 kB の揃えた要求だった（揃えた要求の失敗を数える一時的な計測で確かめた）。
+
+パッチ 0009 は、V8 のブロックのメモリをアプリケーションの関数 `v8_zephyr_allocate()` に求める。
+`zephyr/v8/application.c` は、Kconfig の `CONFIG_EWGL_V8_PAGE_POOL_MB`（`zephyr/Kconfig.v8`）が 0 でなければ、その大きさの専用の領域（ページの置き場）を 256 kB の単位で管理する。
+256 kB 以上のブロックはそこから取り、小さなブロックと、置き場が一杯のときは、これまでどおり malloc から取る。
+置き場の単位はページの大きさで、ページの位置に揃っているので、空いた単位が要る数だけ続いていれば使える。
+V8 に伝えるメモリの大きさ（`v8_zephyr_memory_bytes()`）は、置き場と malloc の領域の和になる。
+`slint-three` と `three-gl` は、終わりに置き場の使用量と、malloc に回ったブロックの数を出す。
+
+| ボード、アプリケーション | 置き場 | malloc の領域 |
+| --- | --- | --- |
+| AM62P、`slint-three` と `three-gl` | 128 MB | 64 MB |
+| Raspberry Pi 4、`slint-three` | 88 MB | 32 MB |
+| Raspberry Pi 4、`three-gl` | 64 MB | 32 MB |
+
+AM62P で測った使用量（2026-12-16）。
+
+| ページ | 置き場の最大 | malloc の最大 | 置き場が一杯で malloc に回ったブロック |
+| --- | --- | --- | --- |
+| Slint の中の Mapbox GL JS の地図（ワーカー 2 つ、60 秒） | 86 MB | 14 MB | 0 |
+| Slint の中の負荷の試験（`load.js`） | 77 MB | 10 MB | 0 |
+| `three-gl` の既定の場面 | 32 MB | 7 MB | 0 |
+
+置き場が 96 MB、malloc が 128 MB の構成でも、地図は 2 回とも最後まで動いた。
+Raspberry Pi 4 の負荷の試験は、置き場が 64 MB のとき最大 61 MB を使い、6 個のブロックが malloc に回った。
+88 MB にすると、最大 73 MB で、malloc に回ったブロックはなかった。
+負荷の試験の数字は、どちらのボードでも置き場を設ける前と同じだった。
 
 ### 一つの V8 を全部のボードで使う
 
@@ -478,16 +513,42 @@ WebGL 2 ではこの機能が常に有効なので、ランタイムは作ると
 今のランタイムは、索引のバッファを調べた結果を使い、再開の印が範囲の中にあるときだけ有効にする（`runtime/webgl/webgl_v8.cpp`）。
 `load.js` には印がないので、YakoGL は索引を読み直さない。
 
+### Slint の画面の中の地図
+
+`slint-three` に `-DSLINT_THREE_LIBRARY=mapbox` を渡すと、ページのライブラリが Mapbox GL JS のモジュール版になり、ページが `src/map.js` になる。
+`src/map.js` は、東京の地図を出し、毎フレーム地図を回して、5 秒ごとに毎秒のフレーム数と 1 フレームの描画時間を出す。
+地図のスタイルとデータは、`zephyr/map-quick/style.json` をページのファイルの塊に入れ、ネットワークを使わずに読む。
+`-DSLINT_THREE_SCENE` を渡せば、別のページにできる。
+
+Mapbox GL JS 3 は、アクセストークンがないと何も描かない（`docs/compatibility.md`）。
+`-DSLINT_THREE_ACCESS_TOKEN_FILE=<ファイル>` で、`MAPBOX_ACCESS_TOKEN=` の行を持つファイルを渡すと、トークンがイメージに入り、ページの前にグローバル変数 `MAPBOX_ACCESS_TOKEN` に置かれる。
+CMake はトークンを表示しない。
+トークンの入ったイメージは、外に出さない。
+
+AM62P での結果（2026-12-16、トークンあり、60 秒、カメラで地図を確かめた）。
+
+| 項目 | 値 |
+| --- | --- |
+| 地図のフレーム | 毎秒 31.6 |
+| 地図の 1 フレームの描画（`renderstart` から `render` まで） | 27 ms |
+| Slint の 1 フレーム | 2.8 ms |
+| V8 のページの置き場の最大 | 86 MB |
+| malloc の最大 | 14 MB |
+| 判定 | 合格、GPU のリセットなし |
+
+地図は単純なスタイルでも毎秒 30 フレームほどである。27 ms のうち、JavaScript と GL の呼び出しと GPU のどれが多いかは、まだ調べていない。
+Raspberry Pi 4 では、YakoGL が Mapbox GL JS の線のプログラムを断るので（長い uniform 配列を実行時の添字で読む、YakoGL の issue #29117）、まだ動かしていない。
+
 ## 7. 分かっている問題
 
 
 - **共有ボードでの起動**：開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
-- **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が malloc の領域を 96 MB にする。
+- **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が V8 のページの置き場と malloc の領域の大きさを決める（「V8 のページの置き場」）。
   RAM を増やすと、YakoGL の GPU 用の 48 MB の別名が、YakoGL のボード層が決めるカーネルのアドレス空間（256 MB）に入らなくなる。起動してすぐ `insufficient virtual address space` で止まる。そのため、このスニペットはアドレス空間も 512 MB にする（YakoGL の issue #29104）。
-  malloc の領域が 36 MB のままだと、`slint-three` はページを始めたところで malloc が尽きる。成功した実行の malloc の最大は 33 MB で、領域の 36 MB より小さい。それでも尽きたのは、V8 が位置を揃えて取る大きなブロックの間に、使えない隙間ができるためと見ている。確かめてはいない。
+  malloc の領域が 36 MB のままだと、`slint-three` はページを始めたところで malloc が尽きた。成功した実行の malloc の最大は 33 MB で、領域の 36 MB より小さかった。V8 が位置を揃えて取るブロックの間に使えない隙間ができるためで、AM62P の地図で同じことを確かめ、ページの置き場を設けた（「V8 のページの置き場」）。
 - **メモリ不足の知らせ**：C++ の `operator new` が malloc からメモリを得られないと、例外を受ける所がないので、Zephyr SDK の C++ ライブラリはメッセージなしで `abort()` を呼ぶ。Raspberry Pi 4 で上の malloc 不足を調べたとき、`abort()` の呼び出し元をたどって、これが分かった。`zephyr/out-of-memory.cpp` は、そのときに `out of memory:` で始まる行と malloc の使用量を出してから止める。`zephyr/runtime.cmake` を使うアプリケーションには自動で入る。
-- **メモリ**：AM62P の A53 側の区画は 344 MB で、`three-gl` のイメージはそのうち 200 MB を占め、128 MB が malloc の領域である。実機で `three-gl` が使ったのは最大 26 MB なので、malloc の領域はさらに減らせる。
+- **メモリ**：AM62P の A53 側の区画は 344 MB で、イメージはそのうち約 277 MB を占める。128 MB が V8 のページの置き場、64 MB が malloc の領域である。
 - **終了後の異常終了**：`three-hello` で、`main()` が 0 を返した数秒後に、V8 のワーカースレッドが `abort()` を呼ぶことがあった。およそ 170 回の実行で 1 回だけ起き、原因はまだ分かっていない。
   メッセージは何も出なかった。V8 の検査の失敗ならメッセージが出るので、当時はメッセージを出せなかった abseil の致命的エラーか、C++ の例外による終了が疑わしい。
   呼び出し元を知るための診断（`zephyr/fatal-trace.c`）を入れてある。

@@ -1,0 +1,63 @@
+Zephyr: the application gives V8 its blocks
+
+OS::Allocate() took every block from the C library's heap with
+aligned_alloc().  V8's heap pages are 256 kB at a multiple of 256 kB, and
+Zephyr's heap finds such a block in a free piece of the size plus the
+alignment, then gives the two ends back.  The small blocks of the rest of the
+program split the free memory into pieces under 512 kB: on the Verdin AM62P a
+Mapbox GL JS map failed to get a page with 35 MB of the heap free, and V8
+stopped with "young object promotion failed".
+
+The application now gives the memory (v8_zephyr_allocate and v8_zephyr_free
+in src/base/platform/zephyr-application.h), so that it can keep V8's pages
+apart from the other blocks.
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -138,7 +138,7 @@
+   DCHECK_EQ(0, alignment % AllocatePageSize());
+   // Shared memory would need a second mapping of the same pages.
+   if (handle.has_value()) return nullptr;
+-  void* result = aligned_alloc(alignment, size);
++  void* result = v8_zephyr_allocate(size, alignment);
+   if (result == nullptr) return nullptr;
+   memset(result, 0, size);
+   {
+@@ -167,7 +167,7 @@
+     }
+     allocations.Pointer()->erase(it);
+   }
+-  free(address);
++  v8_zephyr_free(address);
+ }
+ 
+ // static
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+--- a/src/base/platform/zephyr-application.h
++++ b/src/base/platform/zephyr-application.h
+@@ -34,11 +34,22 @@
+ // How many CPUs run threads.
+ int v8_zephyr_cpu_count(void);
+ 
+-// The memory V8 can count on, in bytes: the size of the C library's heap.
+-// 0 when it is not known.
++// The memory V8 can count on, in bytes: what v8_zephyr_allocate() and the C
++// library's heap can give together.  0 when it is not known.
+ int64_t v8_zephyr_memory_bytes(void);
+ 
+-// Lets machine code run in a block of the C library's heap (the block stays
++// The memory of a block of V8's (OS::Allocate): `size` bytes at a multiple of
++// `alignment`, both multiples of 4096.  It need not hold zeros.  NULL when
++// there is none.  V8's heap pages are 256 kB at a multiple of 256 kB; in the C
++// library's heap each such request needs a free piece of twice that, which
++// the small blocks of the rest of the program soon split up.  The application
++// decides where they come from.
++void* v8_zephyr_allocate(size_t size, size_t alignment);
++
++// Gives back a block of v8_zephyr_allocate().
++void v8_zephyr_free(void* address);
++
++// Lets machine code run in a block of v8_zephyr_allocate() (the block stays
+ // readable and writable), or makes it ordinary memory again.  The address and
+ // the size are multiples of 4096.  False when that cannot be done: V8 then
+ // works only with --jitless.
