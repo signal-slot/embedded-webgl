@@ -94,10 +94,15 @@ struct Times {
 // Reads back the page's part of the window that Slint just drew, and checks
 // that it is one frame of src/check.js: red = 40 + frame % 200, green = 255 -
 // red, blue = 128.  Two frames' colours in one window mean that Slint sampled
-// the page's texture while the GPU still wrote it.
+// the page's texture while the GPU still wrote it.  And the frame must be the
+// newest one the page finished: EglSceneSurface gives Slint that one, so an
+// older one means that Slint read the texture before the page's frame was
+// in it.
 class PixelCheck {
 public:
-    void read(Ui *ui)
+    // `pageFrames`: how many frames the page had finished when Slint's
+    // context took the newest one (EglSceneSurface::frames()).
+    void read(Ui *ui, unsigned pageFrames)
     {
         if (++m_windows % every != 0)
             return;
@@ -143,6 +148,16 @@ public:
         }
         if (mixed)
             ++m_mixed;
+        // check.js counts its frames from 0.
+        if (first >= 0 && pageFrames > 0) {
+            const int expected = 40 + int((pageFrames - 1) % 200);
+            if (std::abs(first - expected) > tolerance) {
+                const int behind = (expected - first + 200) % 200;
+                if (m_old < 5)
+                    std::printf("slint-three: pixel check: window %u shows the frame %d before the newest\n", m_windows, behind);
+                ++m_old;
+            }
+        }
         if (first >= 0 && (m_seen.empty() || m_seen.back() != first))
             m_seen.push_back(first);
     }
@@ -150,9 +165,9 @@ public:
     // True if the run passes.
     bool print() const
     {
-        std::printf("slint-three: pixel check: %u windows read, %u with two frames, %u wrong, %zu changes of the page's frame\n",
-                    m_read, m_mixed, m_bad, m_seen.size());
-        return m_read > 0 && m_mixed == 0 && m_bad == 0 && m_seen.size() > 1;
+        std::printf("slint-three: pixel check: %u windows read, %u with two frames, %u with an older frame, %u wrong, %zu changes of the page's frame\n",
+                    m_read, m_mixed, m_old, m_bad, m_seen.size());
+        return m_read > 0 && m_mixed == 0 && m_old == 0 && m_bad == 0 && m_seen.size() > 1;
     }
 
 private:
@@ -167,7 +182,7 @@ private:
         std::printf("slint-three: pixel check: window %u: %s at the page's (%zu, %zu) from its bottom left: %d %d %d\n",
                     m_windows, what, pixel % m_width, pixel / m_width, red, green, blue);
     }
-    unsigned m_windows = 0, m_read = 0, m_mixed = 0, m_bad = 0;
+    unsigned m_windows = 0, m_read = 0, m_mixed = 0, m_old = 0, m_bad = 0;
     size_t m_width = 1; // of the last read, in pixels
     std::vector<uint8_t> m_pixels;
     std::vector<int> m_seen; // the red of each new frame read
@@ -236,7 +251,7 @@ int run()
         if (ui_render(ui, &uiFrame))
             problem = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
-        pixelCheck.read(ui);
+        pixelCheck.read(ui, surface.frames()); // the page does no work while Slint draws
 #endif
         second.ui += lap();
         if (!eglSwapBuffers(screen.display, screen.surfaces[part])) {
