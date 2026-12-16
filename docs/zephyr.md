@@ -558,10 +558,12 @@ Raspberry Pi 4 では、YakoGL の main が Mapbox GL JS の線のプログラ�
 
 
 - **共有ボードでの起動**：開発中の起動は、YakoGL の `tools/board.sh` が Torizon Linux から Zephyr へ kexec で移る。ボードの Linux が止まり、GPU のドライバ（`pvrsrvkm`）も外すので、共有しているボードでは使う人の了解が要る。
-- **GL のオブジェクトの数**：YakoGL は、GL のオブジェクトを決まった数だけ持つ（バッファとテクスチャとプログラムが 512、フレームバッファが 256、レンダーバッファが 64、頂点配列が 16。`src/gl/context.rs`）。
+- **GL のオブジェクトの数**：YakoGL は、GL のオブジェクトを決まった数だけ持つ（バッファとテクスチャとシェーダーとプログラムが 512、フレームバッファが 256、レンダーバッファが 64。`src/gl/context.rs` の定数で、ビルドの設定では変えられない）。
+  頂点配列だけは、16 個を超えた分をヒープに置き、4096 個まで作れる（`src/gl/vao.rs`）。
   それを超えると、作る関数が `GL_OUT_OF_MEMORY` を出し、ランタイムは WebGL の `INVALID_OPERATION` とともに、そのバッファを空として扱う。
   2026-12-17 に AM62P で、`tests/runtime/webgl/lost.js` の最初の試験（削除しないバッファとテクスチャを 2 万個ずつ作る）がこれで失敗した。ほかの 4 つの試験（コンテキストを失うことと取り戻すこと）は通った。
-  Mapbox GL JS の地図と three.js の負荷の試験は、この数に収まって動いている。
+  AM62P で動かしている地図（`src/map.js` と `zephyr/map-quick/style.json`、7 枚のレイヤー）は、同時に生きているオブジェクトが最も多いときで、バッファ 66、テクスチャ 18、頂点配列 26、プログラム 7 だった（2026-12-17、開発機で create と delete の呼び出しを数えた）。
+  ベクトルタイルと文字を使う、レイヤーの多いスタイルの数は測っていない。地図の範囲とレイヤーの数に比例して増えるので、そうしたスタイルでは 512 に近づくかを測る必要がある。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
 - **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が V8 のページの置き場と malloc の領域の大きさを決める（「V8 のページの置き場」）。
   RAM を増やすと、YakoGL の GPU 用の 48 MB の別名が、YakoGL のボード層が決めるカーネルのアドレス空間（256 MB）に入らなくなる。起動してすぐ `insufficient virtual address space` で止まる。そのため、このスニペットはアドレス空間も 512 MB にする（YakoGL の issue #29104）。
