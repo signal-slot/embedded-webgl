@@ -362,6 +362,10 @@ int run()
     options.environment.screenWidth = int(windowWidth);
     options.environment.screenHeight = int(windowHeight);
     options.environment.platform = "Zephyr";
+#ifdef SLINT_THREE_MEASURE_WEBGL
+    // The clock around every WebGL call, for the line below.
+    options.measureWebGL = true;
+#endif
     // Canvas 2D and images, with the fonts of the image.  Made before the
     // Host and its workers, and outlives them.
     size_t fonts = 0, faces = 0;
@@ -372,6 +376,36 @@ int run()
     Host host(Platform{loop, &http, &threads, &surface, &graphics}, options);
     host.onConsole = [](LogLevel, const std::string &text) { std::printf("slint-three: %s\n", text.c_str()); };
     int uncaught = 0;
+#ifdef SLINT_THREE_MEASURE_WEBGL
+    // The page's animation frames: the time in its callbacks, and of that
+    // the time inside WebGL calls (the binding and YakoGL, on this thread).
+    struct PageFrames {
+        int frames = 0;
+        double script = 0;
+        uint64_t glNanoseconds = 0, glCalls = 0;
+        void add(const PageFrames &other)
+        {
+            frames += other.frames;
+            script += other.script;
+            glNanoseconds += other.glNanoseconds;
+            glCalls += other.glCalls;
+        }
+        void print(const char *what) const
+        {
+            if (frames == 0)
+                return;
+            const double gl = double(glNanoseconds) / 1e6;
+            std::printf("slint-three: %s: %d page frames, script %.1f ms a frame, of it in WebGL calls %.1f ms (%.0f%%, %llu calls)\n", what, frames,
+                        script / frames, gl / frames, script > 0 ? gl * 100 / script : 0.0, (unsigned long long)(glCalls / uint64_t(frames)));
+        }
+    } pageSecond, pageTotal;
+    host.onFrame = [&](double, double script, double) {
+        ++pageSecond.frames;
+        pageSecond.script += script;
+        pageSecond.glNanoseconds += host.webgl.nanoseconds;
+        pageSecond.glCalls += host.webgl.count;
+    };
+#endif
     host.onUncaught = [&](const JsError &error) {
         std::printf("slint-three: uncaught: %s\n%s\n", error.message.c_str(), error.stack.c_str());
         ++uncaught;
@@ -422,6 +456,11 @@ int run()
             std::printf("slint-three: %.1f windows per second, malloc %zu MB in use, V8's page pool %zu of %zu MB\n", double(uiFrame.framesPerSecond),
                         memory.allocated_bytes >> 20, pool.in_use >> 20, pool.size >> 20);
             second.print("a frame");
+#ifdef SLINT_THREE_MEASURE_WEBGL
+            pageSecond.print("in the last second");
+            pageTotal.add(pageSecond);
+            pageSecond = {};
+#endif
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();
 #endif
@@ -443,6 +482,9 @@ int run()
 
     std::printf("slint-three: %u windows shown, %u frames of the page, %d uncaught errors\n", shown, surface.frames(), uncaught);
     total.print("over the run, a frame");
+#ifdef SLINT_THREE_MEASURE_WEBGL
+    pageTotal.print("over the run");
+#endif
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)

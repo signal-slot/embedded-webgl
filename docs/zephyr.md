@@ -645,4 +645,8 @@ Raspberry Pi 4 では、YakoGL の main が Mapbox GL JS の線のプログラ�
   記号と文字を描く `symbol` のプログラムはリンクに失敗する。
   YakoGL のシェーダーのコンパイラは varying の名前を 32 バイトの欄に入れ、Mapbox GL JS の `v_gamma_scale_size_fade_opacity` はちょうど 32 バイトで、切り詰められたかどうかを区別できないからである（YakoGL のメッセージは task #47 を挙げる）。
   そのため、記号とラベルはまだ描かれない。
+  1 フレームのうち、WebGL の呼び出しの中にいる時間は 88〜96% だった（`-DSLINT_THREE_MEASURE_WEBGL=ON`、105 フレームで 1 フレームの script 486 ms のうち 428 ms）。
+  ページの側で関数ごとに測ると、ほとんどが `drawElements` で、その 85〜90% は線のプログラム（属性 `a_data`、`a_feature_index`、`a_linesofar`、`a_pos_normal`）の描画だった。1 フレームに 33〜49 回、1 回あたり約 9 ms で、インデックスは 1 回あたり約 6,700 である。
+  単純なスタイルの線の描画（上の「Slint の画面の中の地図」、1 回 0.19 ms）とは、シェーダーの種類が違う。
+  つまり遅さは Mapbox GL JS の JavaScript ではなく YakoGL の側にあり、数を YakoGL の担当に渡した。
   カメラで見ると、Slint の画面の中に、道路、東京湾の水、公園の緑、鉄道の破線が出ていて、文字と記号はなかった。

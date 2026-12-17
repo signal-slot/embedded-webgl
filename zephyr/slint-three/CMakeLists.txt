@@ -28,6 +28,12 @@ ewgl_zephyr_runtime(
     platform/native/eglscenesurface.cpp
   PRELUDE src/main.cpp)
 ewgl_zephyr_graphics()
+# Times every WebGL call of the page, and prints each second how much of
+# its animation frames is inside them (HostOptions::measureWebGL).
+option(SLINT_THREE_MEASURE_WEBGL "Print the share of the page's frames spent in WebGL calls" OFF)
+if(SLINT_THREE_MEASURE_WEBGL)
+  target_compile_definitions(app PRIVATE SLINT_THREE_MEASURE_WEBGL)
+endif()
 
 # The page and its library.  By default the scene of three-gl, here as large
 # as the WebGLView.  With -DSLINT_THREE_LIBRARY=mapbox a map (src/map.js)
