@@ -1,6 +1,6 @@
-// Which font files a CSS font means on this system, and those files in memory.
+// Which fonts a CSS font means on this system, and those fonts in memory.
 //
-// Two ways to find fonts:
+// Three ways to find fonts:
 //
 // - With libfontconfig, loaded at run time when the system has it.  It is
 //   what Qt and browsers ask on Linux, and only it knows what "sans-serif"
@@ -9,12 +9,19 @@
 //   cache, so no font file is read before it is used.
 // - Without it (a small embedded system), by reading every font file in the
 //   usual directories once (the `fontdb` crate).
+// - Without std (Zephyr), from the fonts that the program hands over in
+//   memory (ewgfx_fonts_add).  They are also used in the second way.
 //
-// Both give a `Chain`: the fonts to try for each character, best first.
+// All give a `Chain`: the fonts to try for each character, best first.
 
+use crate::prelude::*;
+use crate::sync::{Mutex, OnceLock};
+#[cfg(not(feature = "std"))]
+use hashbrown::HashMap;
+#[cfg(feature = "std")]
 use std::collections::HashMap;
+#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
 
 /// What the `font` property asks for, without the size.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -31,7 +38,7 @@ pub struct LoadedFace {
     // `face` borrows from `data`.  The order of the fields matters: `face`
     // is dropped first.
     face: rustybuzz::Face<'static>,
-    _data: Arc<memmap2::Mmap>,
+    _data: Arc<dyn AsRef<[u8]> + Send + Sync>,
     /// Applied to the outlines, in font units with y up: [xx, xy, yx, yy].
     /// Identity, or a slant when the font has no italic face of its own.
     pub matrix: [f32; 4],
@@ -42,12 +49,12 @@ impl LoadedFace {
         &self.face
     }
 
-    fn open(path: &Path, index: u32, matrix: [f32; 4], variations: &[rustybuzz::Variation]) -> Option<Arc<LoadedFace>> {
-        let data = mapped_file(path)?;
-        // SAFETY: the slice points into the mapping, which `_data` keeps
-        // alive for as long as `face` exists and which never moves.  The
-        // file is only read.
-        let bytes: &'static [u8] = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
+    fn open(data: Arc<dyn AsRef<[u8]> + Send + Sync>, index: u32, matrix: [f32; 4], variations: &[rustybuzz::Variation]) -> Option<Arc<LoadedFace>> {
+        let slice = (*data).as_ref();
+        // SAFETY: the bytes belong to `data` (a file mapping or memory of
+        // the program), which `_data` keeps alive for as long as `face`
+        // exists, and which never moves or changes.
+        let bytes: &'static [u8] = unsafe { core::slice::from_raw_parts(slice.as_ptr(), slice.len()) };
         let mut face = rustybuzz::Face::from_slice(bytes, index)?;
         if !variations.is_empty() {
             face.set_variations(variations);
@@ -58,9 +65,10 @@ impl LoadedFace {
 
 /// Font files are mapped once and stay mapped: a page uses few of them, and
 /// uses them again and again.
+#[cfg(feature = "std")]
 fn mapped_file(path: &Path) -> Option<Arc<memmap2::Mmap>> {
     static FILES: Mutex<Option<HashMap<PathBuf, Arc<memmap2::Mmap>>>> = Mutex::new(None);
-    let mut files = FILES.lock().ok()?;
+    let mut files = FILES.lock();
     let files = files.get_or_insert_with(HashMap::new);
     if let Some(found) = files.get(path) {
         return Some(found.clone());
@@ -83,9 +91,10 @@ struct Candidate {
 
 enum Source {
     /// A font of the set that libfontconfig sorted, and its character set.
+    #[cfg(feature = "std")]
     Fontconfig { font: *mut fc::Pattern, charset: *const fc::CharSet },
-    /// A face that the directory scan found.
-    File { path: PathBuf, index: u32, slant: bool },
+    /// A face that the directory scan found, or one in memory.
+    Known(scan::Face),
 }
 
 /// The fonts for one request, best first.
@@ -94,6 +103,7 @@ pub struct Chain {
     /// Which candidate draws a character; None when no font has it.
     by_char: Mutex<HashMap<char, Option<usize>>>,
     /// What the candidates of libfontconfig point into.
+    #[cfg(feature = "std")]
     fontconfig: Option<fc::Sorted>,
 }
 
@@ -109,14 +119,15 @@ impl Chain {
         candidate
             .loaded
             .get_or_init(|| match &candidate.source {
+                #[cfg(feature = "std")]
                 Source::Fontconfig { font, .. } => {
                     let prepared = self.fontconfig.as_ref()?.prepare(*font)?;
-                    LoadedFace::open(&prepared.path, prepared.index, prepared.matrix, &prepared.variations)
+                    LoadedFace::open(mapped_file(&prepared.path)?, prepared.index, prepared.matrix, &prepared.variations)
                 }
-                Source::File { path, index, slant } => {
+                Source::Known(face) => {
                     // The slant FreeType and fontconfig use for a font without an italic face.
-                    let matrix = if *slant { [1.0, 0.2, 0.0, 1.0] } else { [1.0, 0.0, 0.0, 1.0] };
-                    LoadedFace::open(path, *index, matrix, &[])
+                    let matrix = if face.slant { [1.0, 0.2, 0.0, 1.0] } else { [1.0, 0.0, 0.0, 1.0] };
+                    LoadedFace::open(face.data()?, face.index, matrix, &[])
                 }
             })
             .clone()
@@ -130,12 +141,12 @@ impl Chain {
     /// The first font of the chain that has a glyph for `c`, with its place
     /// in the chain.
     pub fn face_for(&self, c: char) -> Option<(usize, Arc<LoadedFace>)> {
-        let known = self.by_char.lock().ok()?.get(&c).copied();
+        let known = self.by_char.lock().get(&c).copied();
         let index = match known {
             Some(index) => index,
             None => {
                 let index = (0..self.candidates.len()).find(|&index| self.has(index, c));
-                self.by_char.lock().ok()?.insert(c, index);
+                self.by_char.lock().insert(c, index);
                 index
             }
         }?;
@@ -144,6 +155,7 @@ impl Chain {
 
     fn has(&self, index: usize, c: char) -> bool {
         // libfontconfig knows without opening the file.
+        #[cfg(feature = "std")]
         if let (Source::Fontconfig { charset, .. }, Some(sorted)) = (&self.candidates[index].source, &self.fontconfig) {
             if !sorted.has_char(*charset, c) {
                 return false;
@@ -155,11 +167,12 @@ impl Chain {
 
 /// The chain for a request.  Chains are kept: making one costs a few
 /// milliseconds, and a page asks for the same fonts all the time.
+static CHAINS: Mutex<Option<HashMap<FontRequest, Arc<Chain>>>> = Mutex::new(None);
+
 pub fn chain(request: &FontRequest) -> Arc<Chain> {
-    static CHAINS: Mutex<Option<HashMap<FontRequest, Arc<Chain>>>> = Mutex::new(None);
     // A page that makes up font names without end must not fill the memory.
     const MOST: usize = 64;
-    let mut chains = CHAINS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut chains = CHAINS.lock();
     let chains = chains.get_or_insert_with(HashMap::new);
     if let Some(found) = chains.get(request) {
         return found.clone();
@@ -173,6 +186,7 @@ pub fn chain(request: &FontRequest) -> Arc<Chain> {
 }
 
 fn make_chain(request: &FontRequest) -> Chain {
+    #[cfg(feature = "std")]
     if let Some(sorted) = fc::library().and_then(|library| library.sort(request)) {
         let candidates = sorted
             .fonts()
@@ -181,14 +195,27 @@ fn make_chain(request: &FontRequest) -> Chain {
             .collect();
         return Chain { candidates, by_char: Mutex::new(HashMap::new()), fontconfig: Some(sorted) };
     }
-    let candidates = scan::chain(request)
-        .into_iter()
-        .map(|(path, index, slant)| Candidate { source: Source::File { path, index, slant }, loaded: OnceLock::new() })
-        .collect();
-    Chain { candidates, by_char: Mutex::new(HashMap::new()), fontconfig: None }
+    let candidates = scan::chain(request).into_iter().map(|face| Candidate { source: Source::Known(face), loaded: OnceLock::new() }).collect();
+    Chain {
+        candidates,
+        by_char: Mutex::new(HashMap::new()),
+        #[cfg(feature = "std")]
+        fontconfig: None,
+    }
+}
+
+/// Adds the fonts of a font file (or collection) in memory, which must stay
+/// there and unchanged for as long as the program runs.  Requests asked for
+/// later can use them.  Returns how many faces were found.
+pub fn add_static(data: &'static [u8]) -> usize {
+    let added = scan::add(Arc::new(data));
+    // Chains made before do not know the new faces.
+    CHAINS.lock().take();
+    added
 }
 
 /// libfontconfig, used through the few functions declared here.
+#[cfg(feature = "std")]
 mod fc {
     use super::FontRequest;
     use std::ffi::{CStr, CString, c_char, c_double, c_int, c_uchar};
@@ -305,10 +332,10 @@ mod fc {
                 (self.pattern_add_integer)(pattern, c"weight".as_ptr(), (self.weight_from_opentype)(request.weight as c_int));
                 (self.pattern_add_integer)(pattern, c"slant".as_ptr(), if request.italic { SLANT_ITALIC } else { 0 });
                 // The rules of the system, then the language of the user and the other defaults.
-                (self.config_substitute)(std::ptr::null_mut(), pattern, MATCH_PATTERN);
+                (self.config_substitute)(core::ptr::null_mut(), pattern, MATCH_PATTERN);
                 (self.default_substitute)(pattern);
                 let mut result: c_int = 0;
-                let set = (self.font_sort)(std::ptr::null_mut(), pattern, 0, std::ptr::null_mut(), &mut result);
+                let set = (self.font_sort)(core::ptr::null_mut(), pattern, 0, core::ptr::null_mut(), &mut result);
                 if set.is_null() {
                     (self.pattern_destroy)(pattern);
                     return None;
@@ -340,7 +367,7 @@ mod fc {
             // SAFETY: `set` is a valid FcFontSet until `self` is dropped.
             unsafe {
                 let set = &*self.set;
-                let fonts = std::slice::from_raw_parts(set.fonts, set.nfont.max(0) as usize);
+                let fonts = core::slice::from_raw_parts(set.fonts, set.nfont.max(0) as usize);
                 fonts
                     .iter()
                     .filter_map(|&font| {
@@ -358,7 +385,7 @@ mod fc {
                         if index >> 16 != 0 && variable == 0 {
                             return None;
                         }
-                        let mut charset: *mut CharSet = std::ptr::null_mut();
+                        let mut charset: *mut CharSet = core::ptr::null_mut();
                         if (library.pattern_get_charset)(font, c"charset".as_ptr(), 0, &mut charset) != RESULT_MATCH {
                             return None;
                         }
@@ -381,12 +408,12 @@ mod fc {
             let _one = CALLS.lock().ok()?;
             // SAFETY: `font` is a font of `set`; the pattern made here is destroyed here.
             unsafe {
-                let prepared = (library.font_render_prepare)(std::ptr::null_mut(), self.pattern, font);
+                let prepared = (library.font_render_prepare)(core::ptr::null_mut(), self.pattern, font);
                 if prepared.is_null() {
                     return None;
                 }
                 let string = |name: &CStr| {
-                    let mut value: *mut c_uchar = std::ptr::null_mut();
+                    let mut value: *mut c_uchar = core::ptr::null_mut();
                     if (library.pattern_get_string)(prepared, name.as_ptr(), 0, &mut value) != RESULT_MATCH || value.is_null() {
                         return None;
                     }
@@ -396,7 +423,7 @@ mod fc {
                 let mut index: c_int = 0;
                 (library.pattern_get_integer)(prepared, c"index".as_ptr(), 0, &mut index);
                 let mut matrix = [1.0, 0.0, 0.0, 1.0];
-                let mut found: *mut Matrix = std::ptr::null_mut();
+                let mut found: *mut Matrix = core::ptr::null_mut();
                 if (library.pattern_get_matrix)(prepared, c"matrix".as_ptr(), 0, &mut found) == RESULT_MATCH && !found.is_null() {
                     let m = &*found;
                     matrix = [m.xx as f32, m.xy as f32, m.yx as f32, m.yy as f32];
@@ -429,20 +456,48 @@ mod fc {
     }
 }
 
-/// Fonts found by reading the font directories, for a system without
-/// libfontconfig.
+/// The fonts that are known without libfontconfig: those of the usual
+/// directories (with std) and those in memory.
 mod scan {
     use super::FontRequest;
-    use std::path::PathBuf;
-    use std::sync::OnceLock;
+    use crate::prelude::*;
+    use crate::sync::Mutex;
 
-    fn database() -> &'static fontdb::Database {
-        static DATABASE: OnceLock<fontdb::Database> = OnceLock::new();
-        DATABASE.get_or_init(|| {
-            let mut database = fontdb::Database::new();
-            database.load_system_fonts();
-            database
-        })
+    /// A face of a known font.
+    pub struct Face {
+        source: fontdb::Source,
+        pub index: u32,
+        /// Drawn slanted: an italic was asked for, and the face is not one.
+        pub slant: bool,
+    }
+
+    impl Face {
+        /// The bytes of the font, from memory or a file mapping.
+        pub fn data(&self) -> Option<Arc<dyn AsRef<[u8]> + Send + Sync>> {
+            match &self.source {
+                fontdb::Source::Binary(data) => Some(data.clone()),
+                #[cfg(feature = "std")]
+                fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => Some(super::mapped_file(path)?),
+            }
+        }
+    }
+
+    /// Made at the first request (that reads the font directories) or when
+    /// a font in memory is added.
+    static DATABASE: Mutex<Option<fontdb::Database>> = Mutex::new(None);
+
+    fn new_database() -> fontdb::Database {
+        #[allow(unused_mut)]
+        let mut database = fontdb::Database::new();
+        #[cfg(feature = "std")]
+        database.load_system_fonts();
+        database
+    }
+
+    pub fn add(data: Arc<dyn AsRef<[u8]> + Send + Sync>) -> usize {
+        let mut database = DATABASE.lock();
+        let database = database.get_or_insert_with(new_database);
+        database.load_font_source(fontdb::Source::Binary(data)).len()
     }
 
     /// What a generic name means when nothing on the system says so: common
@@ -457,11 +512,11 @@ mod scan {
         })
     }
 
-    /// (file, index of the face, whether to slant it), best first: the
-    /// families of the request, then every other font, the most similar
-    /// in style first.
-    pub fn chain(request: &FontRequest) -> Vec<(PathBuf, u32, bool)> {
-        let database = database();
+    /// The faces to use, best first: the families of the request, then every
+    /// other font, the most similar in style first.
+    pub fn chain(request: &FontRequest) -> Vec<Face> {
+        let mut database = DATABASE.lock();
+        let database = database.get_or_insert_with(new_database);
         let style = if request.italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
         let mut ids = Vec::new();
         let mut push = |name: &str| {
@@ -499,16 +554,12 @@ mod scan {
         ids.iter()
             .filter_map(|&id| {
                 let face = database.face(id)?;
-                let path = match &face.source {
-                    fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => path.clone(),
-                    fontdb::Source::Binary(_) => return None,
-                };
-                Some((path, face.index, request.italic && face.style == fontdb::Style::Normal))
+                Some(Face { source: face.source.clone(), index: face.index, slant: request.italic && face.style == fontdb::Style::Normal })
             })
             .collect()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "std"))]
     mod tests {
         use super::*;
 
@@ -517,8 +568,27 @@ mod scan {
             let request = FontRequest { families: vec!["No Such Family".into(), "sans-serif".into()], weight: 400, italic: false };
             let found = chain(&request);
             assert!(!found.is_empty(), "this system has fonts in the usual directories");
-            assert!(found[0].0.exists());
+            assert!(found[0].data().is_some());
         }
+    }
+}
+
+/// For tests of a build without std, which only knows fonts in memory: the
+/// fonts that fontconfig names for Latin, Japanese, Hebrew and Arabic text,
+/// read into memory.  With std, the fonts of the system are used as they are.
+#[cfg(test)]
+pub fn for_tests() {
+    #[cfg(not(feature = "std"))]
+    {
+        static ADDED: std::sync::Once = std::sync::Once::new();
+        ADDED.call_once(|| {
+            for pattern in ["sans-serif", "sans-serif:lang=ja", "sans-serif:lang=he", "sans-serif:lang=ar"] {
+                let found = std::process::Command::new("fc-match").args(["--format=%{file}", pattern]).output().expect("fc-match runs");
+                let path = String::from_utf8(found.stdout).unwrap();
+                let data: &'static [u8] = std::fs::read(&path).expect("the font file").leak();
+                assert!(add_static(data) > 0, "{path}");
+            }
+        });
     }
 }
 
@@ -528,6 +598,7 @@ mod tests {
 
     #[test]
     fn a_chain_has_latin_and_japanese() {
+        for_tests();
         let request = FontRequest { families: vec!["sans-serif".into()], weight: 400, italic: false };
         let chain = chain(&request);
         assert!(chain.primary().is_some());

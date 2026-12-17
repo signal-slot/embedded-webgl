@@ -9,22 +9,46 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+default = ["std"]
+# With the standard library: the fonts of the system, the `image` crate's
+# formats, colour profiles.
+std = [
+    "tiny-skia/std", "rustybuzz/std", "unicode-bidi/std",
+    "dep:memmap2", "dep:libloading", "fontdb/std", "fontdb/fs", "fontdb/memmap", "dep:image", "dep:moxcms",
+]
+# Without it (Zephyr: core and alloc only): the fonts the program hands over
+# in memory (ewgfx_fonts_add), PNG and JPEG by smaller crates, no colour
+# profiles, and the locks of the program (ewgfx_platform_mutex_*).  Turned
+# on together with `std`, `std` is used.  docs/zephyr.md, "Canvas 2D と画像".
+embedded = [
+    "tiny-skia/no-std-float", "dep:num-traits", "dep:hashbrown",
+    "dep:zune-png", "dep:zune-jpeg", "dep:zune-core", "dep:jpeg-encoder",
+]
+
 [dependencies]
-# Drawing.  Without its PNG support: images go through the `image` crate.
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# Drawing.  Without its PNG support: images go through the decoders below.
+tiny-skia = { version = "0.12", default-features = false, features = ["simd"] }
 # Text: finding the fonts of the system, shaping, glyph outlines.
-rustybuzz = "0.20"
+rustybuzz = { version = "0.20", default-features = false }
 unicode-script = "0.5"
 # The order of text that mixes writing directions (Arabic, Hebrew).
-unicode-bidi = { version = "0.3", default-features = false, features = ["std", "hardcoded-data"] }
-memmap2 = "0.9"
+unicode-bidi = { version = "0.3", default-features = false, features = ["hardcoded-data"] }
+# Without libfontconfig, or without std: the fonts that are known.
+fontdb = { version = "0.23", default-features = false }
 # libfontconfig, loaded when the system has it, says which fonts to use.
-libloading = "0.8"
-# Without libfontconfig: the font files of the usual directories.
-fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap"] }
+libloading = { version = "0.8", optional = true }
+memmap2 = { version = "0.9", optional = true }
 # Image files.  Only the formats a page may use.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 # Colour profiles of images (already a dependency of `image`).
-moxcms = "0.8"
+moxcms = { version = "0.8", optional = true }
+# Without std: PNG and JPEG, the maths of f64 and f32, the hash map.
+zune-png = { version = "0.5", default-features = false, optional = true }
+zune-jpeg = { version = "0.5", default-features = false, features = ["neon"], optional = true }
+zune-core = { version = "0.5", default-features = false, optional = true }
+jpeg-encoder = { version = "0.6", default-features = false, optional = true }
+num-traits = { version = "0.2", default-features = false, features = ["libm"], optional = true }
+hashbrown = { version = "0.15", optional = true }
 
 [workspace]

@@ -1,5 +1,7 @@
 // CSS colours as Canvas 2D takes them and reports them.
 
+use crate::prelude::*;
+
 /// A colour that is not premultiplied.  The alpha has 16 bits, as in the Qt
 /// adapter: "0.5" must be reported as 0.5 and not as 0.502 (128 / 255).
 #[derive(Clone, Copy, PartialEq, Debug)]

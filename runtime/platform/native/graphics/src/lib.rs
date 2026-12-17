@@ -24,6 +24,9 @@
 // - Glyphs are outlines in one colour: an emoji is drawn from an outline
 //   font, not in colour.  A family without a bold face is not made bold.
 // - WebP files are written without loss, whatever the quality.
+// - Built without std (the feature `embedded`, for Zephyr): only the fonts
+//   handed over in memory, only PNG and JPEG, and no colour profiles
+//   (docs/zephyr.md, "Canvas 2D と画像").
 //
 // This file is the C interface, which ewgl_graphics.h declares and
 // documents.  Keep the two in step.  Rules for every function:
@@ -35,23 +38,66 @@
 // - Nothing unwinds into C++: a panic (a bug here or in a decoder) ends the
 //   call with the result that means failure.
 
+#![cfg_attr(not(any(feature = "std", test)), no_std)]
+
+#[cfg(not(any(feature = "std", feature = "embedded")))]
+compile_error!("ewgl-graphics needs the feature `std` or the feature `embedded`");
+
+extern crate alloc;
+
 mod canvas;
 mod color;
 mod fonts;
 mod image;
 mod path;
+mod sync;
 mod text;
+
+/// What every module uses: std's prelude, which a build without std lacks,
+/// and there the maths of floats that only std has as methods.
+pub(crate) mod prelude {
+    pub use alloc::boxed::Box;
+    pub use alloc::string::{String, ToString};
+    pub use alloc::sync::Arc;
+    pub use alloc::vec::Vec;
+    pub use alloc::{format, vec};
+    #[cfg(not(feature = "std"))]
+    pub use num_traits::Float;
+    #[cfg(not(feature = "std"))]
+    pub use crate::RemEuclid;
+}
+
+/// f64::rem_euclid, which core does not have.
+#[cfg(not(feature = "std"))]
+pub trait RemEuclid {
+    fn rem_euclid(self, divisor: Self) -> Self;
+}
+
+#[cfg(not(feature = "std"))]
+impl RemEuclid for f64 {
+    fn rem_euclid(self, divisor: f64) -> f64 {
+        // As std defines it.
+        let rest = self % divisor;
+        if rest < 0.0 { rest + divisor.abs() } else { rest }
+    }
+}
 
 use canvas::{Canvas, Gradient, ImageSource, IntBox};
 use image::Bitmap;
 use path::{CanvasPath, Matrix};
-use std::ffi::{CStr, c_char};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use core::ffi::{CStr, c_char};
+use prelude::*;
 
-/// Runs `body`; `failed` is the result when it panics.
+/// Runs `body`; `failed` is the result when it panics.  Without std a panic
+/// aborts the program instead (the program's panic handler).
+#[cfg(feature = "std")]
 fn guard<T>(failed: T, body: impl FnOnce() -> T) -> T {
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or(failed)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(failed)
+}
+
+#[cfg(not(feature = "std"))]
+fn guard<T>(_failed: T, body: impl FnOnce() -> T) -> T {
+    body()
 }
 
 /// Memory that this library allocated and the caller frees with ewgfx_bytes_free().
@@ -62,7 +108,7 @@ pub struct Bytes {
 }
 
 impl Bytes {
-    const EMPTY: Bytes = Bytes { data: std::ptr::null_mut(), size: 0 };
+    const EMPTY: Bytes = Bytes { data: core::ptr::null_mut(), size: 0 };
 
     fn from(data: Vec<u8>) -> Bytes {
         let data = Box::into_raw(data.into_boxed_slice());
@@ -74,7 +120,7 @@ impl Bytes {
 pub unsafe extern "C" fn ewgfx_bytes_free(bytes: Bytes) {
     if !bytes.data.is_null() {
         // SAFETY: made by Bytes::from, and freed once.
-        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes.data, bytes.size)) });
+        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(bytes.data, bytes.size)) });
     }
 }
 
@@ -84,7 +130,7 @@ unsafe fn text<'a>(data: *const c_char, length: usize) -> &'a str {
         return "";
     }
     // SAFETY: the caller gives `length` readable bytes.
-    std::str::from_utf8(unsafe { std::slice::from_raw_parts(data.cast(), length) }).unwrap_or("")
+    core::str::from_utf8(unsafe { core::slice::from_raw_parts(data.cast(), length) }).unwrap_or("")
 }
 
 /// The name of a property or of a format: a C string literal.
@@ -98,7 +144,7 @@ unsafe fn bytes<'a>(data: *const u8, size: usize) -> &'a [u8] {
         return &[];
     }
     // SAFETY: the caller gives `size` readable bytes.
-    unsafe { std::slice::from_raw_parts(data, size) }
+    unsafe { core::slice::from_raw_parts(data, size) }
 }
 
 /// (x, y, width, height) at `rect`, or the whole image when `rect` is null.
@@ -112,14 +158,14 @@ unsafe fn rect_or_whole(rect: *const i32, width: i64, height: i64) -> IntBox {
 }
 
 fn bitmap_out(bitmap: Option<Bitmap>) -> *mut Bitmap {
-    bitmap.map_or(std::ptr::null_mut(), |bitmap| Box::into_raw(Box::new(bitmap)))
+    bitmap.map_or(core::ptr::null_mut(), |bitmap| Box::into_raw(Box::new(bitmap)))
 }
 
 // ----------------------------------------------------------------- canvases
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ewgfx_canvas_new(width: i32, height: i32) -> *mut Canvas {
-    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(Canvas::new(width as i64, height as i64))))
+    guard(core::ptr::null_mut(), || Box::into_raw(Box::new(Canvas::new(width as i64, height as i64))))
 }
 
 #[unsafe(no_mangle)]
@@ -185,7 +231,7 @@ pub unsafe extern "C" fn ewgfx_canvas_set_gradient(canvas: *mut Canvas, stroke: 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_canvas_set_line_dash(canvas: *mut Canvas, values: *const f64, count: usize) -> bool {
-    let values = if values.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(values, count) } };
+    let values = if values.is_null() { &[] } else { unsafe { core::slice::from_raw_parts(values, count) } };
     let canvas = unsafe { &mut *canvas };
     guard(false, || canvas.set_line_dash(values))
 }
@@ -195,7 +241,7 @@ pub unsafe extern "C" fn ewgfx_canvas_set_line_dash(canvas: *mut Canvas, values:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_path_new(copy: *const CanvasPath) -> *mut CanvasPath {
     let copy = unsafe { copy.as_ref() };
-    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(copy.cloned().unwrap_or_default())))
+    guard(core::ptr::null_mut(), || Box::into_raw(Box::new(copy.cloned().unwrap_or_default())))
 }
 
 #[unsafe(no_mangle)]
@@ -261,7 +307,7 @@ pub unsafe extern "C" fn ewgfx_canvas_rect(canvas: *mut Canvas, mode: i32, x: f6
 pub unsafe extern "C" fn ewgfx_canvas_draw_canvas(canvas: *mut Canvas, source: *const Canvas, rects: *const [f64; 8]) {
     let rects = unsafe { &*rects };
     // A canvas may be drawn onto itself; then there is one reference only.
-    if std::ptr::eq(canvas, source) {
+    if core::ptr::eq(canvas, source) {
         let canvas = unsafe { &mut *canvas };
         return guard((), || canvas.draw_image(ImageSource::Itself, rects));
     }
@@ -340,6 +386,17 @@ pub unsafe extern "C" fn ewgfx_canvas_text(canvas: *mut Canvas, stroke: bool, st
     guard((), || canvas.text(stroke, string, x, y, max_width))
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ewgfx_fonts_add(data: *const u8, size: usize) -> usize {
+    if data.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller gives `size` bytes that stay readable and unchanged
+    // until the program ends.
+    let data: &'static [u8] = unsafe { core::slice::from_raw_parts(data, size) };
+    guard(0, || fonts::add_static(data))
+}
+
 // ---------------------------------------------------------------- gradients
 
 #[unsafe(no_mangle)]
@@ -385,7 +442,7 @@ pub unsafe extern "C" fn ewgfx_bitmap_decode(data: *const u8, size: usize, error
 pub unsafe extern "C" fn ewgfx_bitmap_from_pixels(data: *const u8, size: usize, width: i32, height: i32, flip_y: bool, rect: *const i32) -> *mut Bitmap {
     let (data, width, height) = (unsafe { bytes(data, size) }, width as i64, height as i64);
     if !canvas::size_allowed(width, height) || (data.len() as i64) < width * height * 4 {
-        return std::ptr::null_mut();
+        return core::ptr::null_mut();
     }
     let part = unsafe { rect_or_whole(rect, width, height) };
     bitmap_out(guard(None, || Bitmap::cropped(data, width, height, &part, flip_y, |pixel| pixel)))
@@ -394,7 +451,7 @@ pub unsafe extern "C" fn ewgfx_bitmap_from_pixels(data: *const u8, size: usize, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_bitmap_from_canvas(canvas: *const Canvas, flip_y: bool, rect: *const i32) -> *mut Bitmap {
     let canvas = unsafe { &*canvas };
-    let (Some(pixels), (width, height)) = (canvas.pixels(), canvas.size()) else { return std::ptr::null_mut() };
+    let (Some(pixels), (width, height)) = (canvas.pixels(), canvas.size()) else { return core::ptr::null_mut() };
     let part = unsafe { rect_or_whole(rect, width, height) };
     bitmap_out(guard(None, || Bitmap::cropped(pixels, width, height, &part, flip_y, canvas::unpremultiply)))
 }
@@ -427,12 +484,12 @@ pub unsafe extern "C" fn ewgfx_bitmap_height(bitmap: *const Bitmap) -> i32 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_bitmap_straight_alpha(bitmap: *const Bitmap) -> bool {
-    unsafe { &*bitmap }.straight_alpha.load(std::sync::atomic::Ordering::Relaxed)
+    unsafe { &*bitmap }.straight_alpha.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgfx_bitmap_set_straight_alpha(bitmap: *const Bitmap, straight: bool) {
-    unsafe { &*bitmap }.straight_alpha.store(straight, std::sync::atomic::Ordering::Relaxed)
+    unsafe { &*bitmap }.straight_alpha.store(straight, core::sync::atomic::Ordering::Relaxed)
 }
 
 #[unsafe(no_mangle)]

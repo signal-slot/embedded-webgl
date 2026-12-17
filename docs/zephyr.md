@@ -21,6 +21,27 @@ V8 は JIT（実行時に機械語を作るコンパイラ）付きでビルド�
 
 **YakoGL** は、OS の GPU ドライバなしで GPU を直接動かす、自社の OpenGL ES と EGL の実装である。
 
+### Canvas 2D と画像
+
+`slint-three` では、ページとワーカーが Canvas 2D（`OffscreenCanvas` と `<canvas>` の `getContext('2d')`）、`createImageBitmap`、`<img>` を使える。
+Linux と同じ Rust のクレート（`runtime/platform/native/graphics`）を、std なしで（機能 `embedded`）ビルドして使う。
+プログラムは Rust の静的ライブラリを一つしか持てないので、このクレートは `slint-three` の Rust のライブラリ（`zephyr/slint-three/rust`）に入る。
+C++ の側（`runtime/platform/native/nativegraphics.cpp`）は、`zephyr/runtime.cmake` の `ewgl_zephyr_graphics()` が加える。
+ほかのアプリケーションには、まだ入っていない。
+
+std なしのビルドは、Linux のビルドと次の点が違う。
+
+- **フォント**：ファイルシステムがないので、フォントのファイルはイメージに入れる。`-DEWGL_ZEPHYR_FONTS=<ファイル>;<ファイル>` で渡し、プログラムが起動時に `ewgfx_fonts_add()` でクレートに渡す。どのフォントを使うかは、fontconfig の代わりに、ファミリーの名前と一般名（`sans-serif` なら Noto Sans、DejaVu Sans など）で決める。渡さなければ、文字は何も描かれない（CMake が警告を出す）。
+- **画像の形式**：PNG と JPEG だけを読む（zune-png と zune-jpeg）。GIF と WebP は読めず、WebP では書き出せない。JPEG の EXIF の向きは、Linux と同じく反映する。
+- **色の空間**：画像の ICC プロファイルは使わない。色はファイルの値のまま読む。
+- **ロック**：スピンロックではなく、プログラムの `std::mutex` を使う（`ewgfx_platform_mutex_*`）。優先度の高いスレッドが回り続けると、同じ CPU にいるロックの持ち主が動けなくなるからである。
+
+二つのビルドの読み方が同じであることは、両方の機能を有効にした `cargo test --all-features` が、同じ PNG と JPEG の結果を比べて確かめる。
+Mapbox GL JS は、地図の記号の画像と、漢字のラベル（`localIdeographFontFamily`）に Canvas 2D を使う。
+AM62P の Streets では、これがないとワーカーでエラーが出て（`Cannot read properties of null (reading 'width')`）、ページは 1 分の実行で 7 フレームしか描かなかった。
+Canvas 2D を入れると、8.8 秒で最初の表示を終え、その後も描き続けた（7 節の「Canvas 2D と Streets」）。
+日本語の文字には、Noto Sans CJK のような CJK のフォントが要る。Noto Sans CJK の Regular（約 20 MB）は、そのまま RAM の上のイメージに載る。
+
 ## 2. ビルドに要るもの
 
 | もの | 内容 |
@@ -606,16 +627,21 @@ Raspberry Pi 4 では、YakoGL の main が Mapbox GL JS の線のプログラ�
   AM62P で動かしている地図（`src/map.js` と `zephyr/map-quick/style.json`、7 枚のレイヤー）は、同時に生きているオブジェクトが最も多いときで、バッファ 66、テクスチャ 18、頂点配列 26、プログラム 7 だった（2026-12-17、開発機で create と delete の呼び出しを数えた）。
   Mapbox Streets（`streets-v12`、134 枚のレイヤー）を、同じ 1024x600 で東京の中心に出すと、最初に読み終えた時点（ズーム 15）でバッファ 1252、テクスチャ 32、頂点配列 235 だった（2026-12-17、開発機、ネットワークからスタイルとタイルを読んだ）。
   さらにズーム 16、別の場所、ズーム 13、ズーム 17 で傾き 60 度と動かすと、バッファ 6457、テクスチャ 178、頂点配列 1255、プログラム 42 まで増えた。画面から外れたタイルも、Mapbox GL JS がキャッシュに残すからである。
-  バッファは最初の表示だけで 512 の 2.4 倍なので、今の YakoGL では Streets のようなスタイルは、最初の表示でバッファが足りなくなり、タイルの一部が描かれない（ボードでは試していない）。
-  テクスチャと頂点配列とプログラムは収まる。YakoGL の担当に、この数を渡した。
+  バッファは最初の表示だけで 512 の 2.4 倍なので、YakoGL はバッファについて 512 を超えた分をヒープに置くようにした（PR #29186、YakoGL 本体 9d4626a5b7）。
+  AM62P で、ページのファイルの塊に入れた Streets のタイルを東京で出すと（下の「Canvas 2D と Streets」）、生きているバッファが 574 まで増え、GL のエラーはなかった（2026-12-17、2 回）。
+  これより前の YakoGL 本体（16116ded90）では、同じ地図で `glGenBuffers` が `GL_OUT_OF_MEMORY` を出した。
 - **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
 - **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が V8 のページの置き場と malloc の領域の大きさを決める（「V8 のページの置き場」）。
   RAM を増やすと、YakoGL の GPU 用の 48 MB の別名が、YakoGL のボード層が決めるカーネルのアドレス空間（256 MB）に入らなくなる。起動してすぐ `insufficient virtual address space` で止まる。そのため、このスニペットはアドレス空間も 512 MB にする（YakoGL の issue #29104）。
   malloc の領域が 36 MB のままだと、`slint-three` はページを始めたところで malloc が尽きた。成功した実行の malloc の最大は 33 MB で、領域の 36 MB より小さかった。V8 が位置を揃えて取るブロックの間に使えない隙間ができるためで、AM62P の地図で同じことを確かめ、ページの置き場を設けた（「V8 のページの置き場」）。
 - **メモリ不足の知らせ**：C++ の `operator new` が malloc からメモリを得られないと、例外を受ける所がないので、Zephyr SDK の C++ ライブラリはメッセージなしで `abort()` を呼ぶ。Raspberry Pi 4 で上の malloc 不足を調べたとき、`abort()` の呼び出し元をたどって、これが分かった。`zephyr/out-of-memory.cpp` は、そのときに `out of memory:` で始まる行と malloc の使用量を出してから止める。`zephyr/runtime.cmake` を使うアプリケーションには自動で入る。
-- **メモリ**：AM62P の A53 側の区画は 344 MB で、イメージはそのうち約 277 MB を占める。128 MB が V8 のページの置き場、64 MB が malloc の領域である。
+- **メモリ**：AM62P の A53 側の区画は 344 MB で、`slint-three` のイメージはそのうち約 280 MB を占める（フォントを入れると、その分だけ増える。Noto Sans と Noto Sans CJK で約 302 MB）。104 MB が V8 のページの置き場、24 MB が V8 の機械語の区画、64 MB が malloc の領域である。
 - **終了後の異常終了**：`three-hello` で、`main()` が 0 を返した数秒後に、V8 のワーカースレッドが `abort()` を呼ぶことがあった。およそ 170 回の実行で 1 回だけ起き、原因はまだ分かっていない。
   メッセージは何も出なかった。V8 の検査の失敗ならメッセージが出るので、当時はメッセージを出せなかった abseil の致命的エラーか、C++ の例外による終了が疑わしい。
   呼び出し元を知るための診断（`zephyr/fatal-trace.c`）を入れてある。
   その後、診断を入れた版で 120 回、メモリ不足の知らせ（上記）も入れた 2026-12-16 の版で 200 回動かしたが、一度も起きていない。
 - **影**：5 節のとおり、YakoGL のコンパイラが three.js の影のシェーダを拒否する。
+- **Canvas 2D と Streets**：AM62P で Streets を出すと（2026-12-17、YakoGL 本体 9d4626a5b7、JIT あり、2 回）、最初の表示まで 8.8 秒かかり、その後は毎秒 1.6〜2.6 フレーム、1 フレームの描画は 380〜550 ms だった。
+  記号と文字を描く `symbol` のプログラムはリンクに失敗する。
+  YakoGL のシェーダーのコンパイラは varying の名前を 32 バイトの欄に入れ、Mapbox GL JS の `v_gamma_scale_size_fade_opacity` はちょうど 32 バイトで、切り詰められたかどうかを区別できないからである（YakoGL のメッセージは task #47 を挙げる）。
+  そのため、記号とラベルはまだ描かれない。絵はカメラで確かめていない。

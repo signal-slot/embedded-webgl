@@ -1,5 +1,6 @@
 // The path of a context or of a Path2D, built by the path methods of Canvas 2D.
 
+use crate::prelude::*;
 use tiny_skia::{PathBuilder, Transform};
 
 /// A 2D affine matrix [a, b, c, d, e, f] with doubles, as script gives it:
@@ -141,7 +142,7 @@ impl CanvasPath {
                 if rx < 0.0 || ry < 0.0 {
                     return false;
                 }
-                let turn = std::f64::consts::TAU;
+                let turn = core::f64::consts::TAU;
                 let sweep = if !ccw {
                     if to - from >= turn { turn } else { (to - from).rem_euclid(turn) }
                 } else if from - to >= turn {
@@ -166,7 +167,7 @@ impl CanvasPath {
         self.segments.push(if self.is_empty() { Segment::Move(x, y) } else { Segment::Line(x, y) });
         // Cubic curves of at most a quarter turn each: the error is below
         // 0.03% of the radius.
-        let pieces = (sweep.abs() / std::f64::consts::FRAC_PI_2 - 1e-9).ceil().max(0.0) as usize;
+        let pieces = (sweep.abs() / core::f64::consts::FRAC_PI_2 - 1e-9).ceil().max(0.0) as usize;
         if pieces == 0 {
             return;
         }

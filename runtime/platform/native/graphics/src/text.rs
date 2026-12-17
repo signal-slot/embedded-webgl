@@ -6,7 +6,7 @@
 
 use crate::color::format_general;
 use crate::fonts::{self, FontRequest, LoadedFace};
-use std::sync::Arc;
+use crate::prelude::*;
 use tiny_skia::{PathBuilder, Transform};
 use unicode_script::{Script, UnicodeScript};
 
@@ -312,6 +312,7 @@ mod tests {
 
     #[test]
     fn a_line_has_measures_and_outlines() {
+        crate::fonts::for_tests();
         let font = Font { size: 48.0, ..Font::default() };
         let line = layout(&font, "A");
         let ink = line.ink.expect("ink");
@@ -319,7 +320,9 @@ mod tests {
         assert!(ink.iter().all(|v| v.fract() == 0.0), "{ink:?}");
         assert!(line.font_ascent > 30.0 && line.font_descent > 5.0);
         assert!(line.outlines.is_some());
-        assert!((layout(&font, "AA").width - 2.0 * line.width).abs() < 1.0);
+        // Advances add up.  Not "AA": some fonts (DejaVu Sans) kern that pair.
+        let h = layout(&font, "H").width;
+        assert!((layout(&font, "HH").width - 2.0 * h).abs() < 1.0);
         let empty = layout(&font, "");
         assert!(empty.width == 0.0 && empty.ink.is_none() && empty.outlines.is_none());
         let space = layout(&font, " ");
@@ -329,6 +332,7 @@ mod tests {
 
     #[test]
     fn runs_are_in_the_order_they_are_drawn() {
+        crate::fonts::for_tests();
         let chain = fonts::chain(&Font::default().request);
         let primary = chain.primary().expect("a font");
         let order = |text: &str| -> Vec<(String, bool)> {

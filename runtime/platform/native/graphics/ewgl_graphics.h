@@ -16,6 +16,11 @@
  * - Pixels are rows of RGBA, 8 bits each, top row first.  Those of a canvas
  *   are premultiplied; those of a bitmap and of ImageData are not.
  * - The functions do not throw and do not call back.
+ *
+ * Built without std (the crate's feature `embedded`, for Zephyr), the library
+ * needs the four ewgfx_platform_mutex_* functions at the end of this file
+ * from the program, and has only the fonts that ewgfx_fonts_add() hands
+ * over.
  */
 #ifndef EWGL_GRAPHICS_H
 #define EWGL_GRAPHICS_H
@@ -128,6 +133,14 @@ void ewgfx_canvas_measure_text(const ewgfx_canvas *canvas, const char *text, siz
  * page gave none. */
 void ewgfx_canvas_text(ewgfx_canvas *canvas, bool stroke, const char *text, size_t length, double x, double y, const double *max_width);
 
+/* A font file (TrueType, OpenType or a collection) in memory, which stays
+ * there, unchanged, until the program ends.  Text drawn later can use its
+ * faces, as the families it asks for and for characters that those lack.
+ * For a system without font files (Zephyr).  Where libfontconfig is used,
+ * only the fonts it names are used.  Returns how many faces were found (0:
+ * not a font). */
+size_t ewgfx_fonts_add(const uint8_t *data, size_t size);
+
 /* ---- gradients ---- */
 
 /* values: x0, y0, x1, y1 (linear) or x0, y0, r0, x1, y1, r1 (radial) */
@@ -165,6 +178,16 @@ const uint8_t *ewgfx_bitmap_pixels(const ewgfx_bitmap *bitmap, size_t *size);
  * written. */
 bool ewgfx_encode(const uint8_t *data, size_t size, int32_t width, int32_t height, bool premultiplied, const char *format, double quality,
                   ewgfx_bytes *out);
+
+/* ---- what the program gives a build without std ---- */
+
+/* A lock that one thread at a time holds, like std::mutex: made unlocked,
+ * locked and unlocked by the same thread, freed when nobody holds it.  _new
+ * returns null when there is no memory. */
+void *ewgfx_platform_mutex_new(void);
+void ewgfx_platform_mutex_free(void *mutex);
+void ewgfx_platform_mutex_lock(void *mutex);
+void ewgfx_platform_mutex_unlock(void *mutex);
 
 #ifdef __cplusplus
 }

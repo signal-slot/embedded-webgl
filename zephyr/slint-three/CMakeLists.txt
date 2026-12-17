@@ -27,6 +27,7 @@ ewgl_zephyr_runtime(
     platform/native/threadfactory.cpp
     platform/native/eglscenesurface.cpp
   PRELUDE src/main.cpp)
+ewgl_zephyr_graphics()
 
 # The page and its library.  By default the scene of three-gl, here as large
 # as the WebGLView.  With -DSLINT_THREE_LIBRARY=mapbox a map (src/map.js)
@@ -71,6 +72,7 @@ set(rust_dir "${CMAKE_CURRENT_SOURCE_DIR}/rust")
 set(cargo_dir "${CMAKE_CURRENT_BINARY_DIR}/rust")
 set(ui_library "${cargo_dir}/target/aarch64-unknown-none/release/libslint_three_ui.a")
 configure_file("${rust_dir}/Cargo.toml.in" "${cargo_dir}/Cargo.toml" @ONLY)
+file(GLOB graphics_sources CONFIGURE_DEPENDS "${REPO}/runtime/platform/native/graphics/Cargo.toml" "${REPO}/runtime/platform/native/graphics/src/*.rs")
 configure_file("${rust_dir}/Cargo.lock" "${cargo_dir}/Cargo.lock" COPYONLY)
 add_custom_command(
   OUTPUT "${ui_library}"
@@ -79,7 +81,7 @@ add_custom_command(
     "APP_SLINT=${CMAKE_CURRENT_SOURCE_DIR}/ui/app.slint"
     "EWGL_SLINT_DIR=${REPO}/bindings/rust/slint"
     ${CARGO} build --release --locked -Z build-std=core,alloc --target aarch64-unknown-none --manifest-path "${cargo_dir}/Cargo.toml"
-  DEPENDS "${cargo_dir}/Cargo.toml" "${rust_dir}/Cargo.lock" "${rust_dir}/build.rs" "${rust_dir}/src/lib.rs"
+  DEPENDS "${cargo_dir}/Cargo.toml" "${rust_dir}/Cargo.lock" "${rust_dir}/build.rs" "${rust_dir}/src/lib.rs" ${graphics_sources}
     "${CMAKE_CURRENT_SOURCE_DIR}/ui/app.slint" "${REPO}/bindings/rust/slint/webgl.slint"
   WORKING_DIRECTORY "${cargo_dir}"
   VERBATIM)

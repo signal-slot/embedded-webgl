@@ -8,8 +8,9 @@
 use crate::color::Rgba;
 use crate::image::Bitmap;
 use crate::path::{CanvasPath, Matrix, OP_RECT};
+use crate::prelude::*;
+use crate::sync::Mutex;
 use crate::text::{self, Font};
-use std::sync::{Arc, Mutex};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Pattern, Pixmap, PixmapRef, Point,
     RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
@@ -118,16 +119,14 @@ impl Gradient {
     }
 
     pub fn add_stop(&self, offset: f64, color: Rgba) {
-        if let Ok(mut stops) = self.stops.lock() {
-            stops.push((offset, color));
-        }
+        self.stops.lock().push((offset, color));
     }
 
     /// None when the gradient paints nothing: without stops, or when its two
     /// points or circles are the same, as Canvas says.
     fn shader(&self, opacity: f32, transform: Transform) -> Option<Shader<'static>> {
         let v = &self.v;
-        let mut stops = self.stops.lock().ok()?.clone();
+        let mut stops = self.stops.lock().clone();
         // Stops at the same offset stay in the order they were added.
         stops.sort_by(|a, b| a.0.total_cmp(&b.0));
         let stops: Vec<GradientStop> = stops.iter().map(|(offset, color)| GradientStop::new(*offset as f32, color.to_skia(opacity))).collect();

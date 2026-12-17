@@ -11,12 +11,15 @@
 // (EglSceneSurface).
 
 #include "../../board-screen.h"
+#include "../../fonts.h"
 #include "../../v8/page-pool.h"
 #include "host.h"
 #include "input.h"
 #include "platform/native/eglscenesurface.h"
 #include "platform/native/eventloop.h"
 #include "platform/native/localdata.h"
+#include "platform/native/graphics/ewgl_graphics.h"
+#include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
 
 #include <GLES3/gl3.h>
@@ -359,7 +362,14 @@ int run()
     options.environment.screenWidth = int(windowWidth);
     options.environment.screenHeight = int(windowHeight);
     options.environment.platform = "Zephyr";
-    Host host(Platform{loop, &http, &threads, &surface}, options);
+    // Canvas 2D and images, with the fonts of the image.  Made before the
+    // Host and its workers, and outlives them.
+    size_t fonts = 0, faces = 0;
+    for (const EwglFont *font = ewgl_fonts; font->data; ++font, ++fonts)
+        faces += ewgfx_fonts_add(font->data, font->size);
+    std::printf("slint-three: %zu font files, %zu faces\n", fonts, faces);
+    NativeGraphics graphics;
+    Host host(Platform{loop, &http, &threads, &surface, &graphics}, options);
     host.onConsole = [](LogLevel, const std::string &text) { std::printf("slint-three: %s\n", text.c_str()); };
     int uncaught = 0;
     host.onUncaught = [&](const JsError &error) {

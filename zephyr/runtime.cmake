@@ -102,6 +102,46 @@ function(ewgl_zephyr_runtime)
   zephyr_linker_sources(TEXT_SECTIONS "${REPO}/zephyr/map-hello/malloc_hook.ld")
 endfunction()
 
+# Canvas 2D and images (OffscreenCanvas, createImageBitmap, <img>): the C++
+# half, runtime/platform/native/nativegraphics.cpp, and fonts for its text.
+# The other half is the Rust crate runtime/platform/native/graphics with its
+# feature `embedded` (no std), which the application's one Rust static
+# library must depend on: a program can hold only one.  The application
+# makes an ewgl::NativeGraphics for its Platform and hands the fonts to the
+# crate with ewgfx_fonts_add() (ewgl_fonts, zephyr/fonts.h).
+#
+# There is no file system, so the fonts are bytes in the image, from
+# EWGL_ZEPHYR_FONTS: font files (TrueType, OpenType, collections).  Without
+# them text draws nothing.  For Japanese text, a CJK font is about 20 MB of
+# RAM (Noto Sans CJK).
+set(EWGL_ZEPHYR_FONTS "" CACHE STRING "Font files for Canvas 2D text (a list of paths)")
+
+function(ewgl_zephyr_graphics)
+  target_sources(app PRIVATE "${REPO}/runtime/platform/native/nativegraphics.cpp")
+  set_property(SOURCE "${REPO}/runtime/platform/native/nativegraphics.cpp" APPEND PROPERTY COMPILE_OPTIONS
+    -include "${REPO}/zephyr/v8/toolchain/zephyr-prelude.h")
+  if(NOT EWGL_ZEPHYR_FONTS)
+    message(WARNING "EWGL_ZEPHYR_FONTS is empty: Canvas 2D text draws nothing")
+  endif()
+  # ewgl_fonts: a table of (data, size), ended by a null entry (fonts.h).
+  set(fonts_s "${CMAKE_CURRENT_BINARY_DIR}/fonts.S")
+  set(content "/* Made by zephyr/runtime.cmake from EWGL_ZEPHYR_FONTS. */\n")
+  set(table "")
+  set(index 0)
+  foreach(font IN LISTS EWGL_ZEPHYR_FONTS)
+    if(NOT EXISTS "${font}")
+      message(FATAL_ERROR "EWGL_ZEPHYR_FONTS: no file ${font}")
+    endif()
+    string(APPEND content "\t.section .rodata.ewgl_font${index}, \"a\"\n\t.balign 16\newgl_font${index}:\n\t.incbin \"${font}\"\newgl_font${index}_end:\n")
+    string(APPEND table "\t.quad ewgl_font${index}, ewgl_font${index}_end - ewgl_font${index}\n")
+    set_property(SOURCE "${fonts_s}" APPEND PROPERTY OBJECT_DEPENDS "${font}")
+    math(EXPR index "${index} + 1")
+  endforeach()
+  string(APPEND content "\t.section .rodata.ewgl_fonts, \"a\"\n\t.balign 8\n\t.global ewgl_fonts\newgl_fonts:\n${table}\t.quad 0, 0\n")
+  file(CONFIGURE OUTPUT "${fonts_s}" CONTENT "${content}" @ONLY)
+  target_sources(app PRIVATE "${fonts_s}")
+endfunction()
+
 # On a fatal error, also prints the addresses of code on the faulting
 # thread's stack (fatal-trace.c): what called abort().
 function(ewgl_zephyr_fatal_trace)

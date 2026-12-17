@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <new>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -549,3 +550,26 @@ void NativeGraphics::install(Host &host)
 }
 
 } // namespace ewgl
+
+// The locks of the graphics library when it is built without std (its
+// feature `embedded`, for Zephyr; graphics/src/sync.rs).  The build with std
+// does not use them.
+extern "C" void *ewgfx_platform_mutex_new(void)
+{
+    return new (std::nothrow) std::mutex;
+}
+
+extern "C" void ewgfx_platform_mutex_free(void *mutex)
+{
+    delete static_cast<std::mutex *>(mutex);
+}
+
+extern "C" void ewgfx_platform_mutex_lock(void *mutex)
+{
+    static_cast<std::mutex *>(mutex)->lock();
+}
+
+extern "C" void ewgfx_platform_mutex_unlock(void *mutex)
+{
+    static_cast<std::mutex *>(mutex)->unlock();
+}

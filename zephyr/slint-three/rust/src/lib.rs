@@ -1,10 +1,15 @@
 //! The Slint window of slint-three, for src/main.cpp: Slint without std, with
 //! its FemtoVG renderer on the OpenGL ES context that main.cpp made and makes
-//! current.  All functions are for one thread.
+//! current.  All functions are for one thread.  The library also carries
+//! the runtime's graphics crate (Canvas 2D, images): a program holds only
+//! one Rust static library.
 
 #![no_std]
 
 extern crate alloc;
+// Canvas 2D and images: only its C functions (ewgfx_*), which main.cpp's
+// runtime calls.
+extern crate ewgl_graphics;
 
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
