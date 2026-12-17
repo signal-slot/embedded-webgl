@@ -407,7 +407,10 @@ int run()
             uiFrame.uiMs = float(second.ui / second.frames);
             sys_memory_stats memory{};
             malloc_runtime_stats_get(&memory);
-            std::printf("slint-three: %.1f windows per second, malloc %zu MB in use\n", double(uiFrame.framesPerSecond), memory.allocated_bytes >> 20);
+            v8_page_pool_stats pool{};
+            v8_page_pool_get_stats(&pool);
+            std::printf("slint-three: %.1f windows per second, malloc %zu MB in use, V8's page pool %zu of %zu MB\n", double(uiFrame.framesPerSecond),
+                        memory.allocated_bytes >> 20, pool.in_use >> 20, pool.size >> 20);
             second.print("a frame");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();

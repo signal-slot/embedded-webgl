@@ -48,6 +48,11 @@ set(SLINT_THREE_SCENE "" CACHE FILEPATH "The script that draws (empty: the one o
 if(SLINT_THREE_SCENE)
   set(page_scene "${SLINT_THREE_SCENE}")
 endif()
+# More files for the page, a list: each is answered at
+# https://local-data.invalid/<its file name> (page-pack.cmake), for a page
+# that brings its own style, tiles and glyphs.
+set(SLINT_THREE_FILES "" CACHE STRING "More files for the page (a list of paths)")
+list(APPEND page_files ${SLINT_THREE_FILES})
 include(../page-pack.cmake)
 ewgl_page_pack("${page_scene}" LIBRARY "${SLINT_THREE_LIBRARY}" FILES ${page_files})
 set(SLINT_THREE_ACCESS_TOKEN_FILE "" CACHE FILEPATH "For Mapbox GL JS: a file with MAPBOX_ACCESS_TOKEN=...")

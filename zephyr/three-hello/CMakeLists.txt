@@ -36,10 +36,12 @@ add_custom_command(
   VERBATIM)
 
 # The scripts and the block, as bytes in the image.
+# The test the image runs, in the harness's form (tests/runtime/lib/harness.js).
+set(THREE_HELLO_TEST "${REPO}/tests/three/null-gl.js" CACHE FILEPATH "The test script the image runs")
 set(embedded_files
   HARNESS_JS "${REPO}/tests/runtime/lib/harness.js"
   NULL_GL_JS "${REPO}/tests/runtime/lib/null-gl.js"
-  TEST_JS "${REPO}/tests/three/null-gl.js"
+  TEST_JS "${THREE_HELLO_TEST}"
   THREE_PACK "${three_pack}")
 while(embedded_files)
   list(POP_FRONT embedded_files name path)
