@@ -12,9 +12,15 @@ struct v8_page_pool_stats {
 	size_t in_use;   /* bytes in V8's blocks now */
 	size_t peak;     /* the most bytes in use at once */
 	unsigned missed; /* blocks malloc's heap served because the pool was full */
+	unsigned pressure; /* times the pool asked the heaps to collect (below) */
 };
 
 void v8_page_pool_get_stats(struct v8_page_pool_stats *stats);
+
+/* Called, from any thread and inside V8's allocation, when the pool fills
+ * (application.c says when).  The runtime sets it to ewgl::Engine::
+ * memoryPressure() (runtime/engine/v8/engine_v8.cpp). */
+void v8_page_pool_set_pressure_handler(void (*handler)(void));
 
 #ifdef __cplusplus
 }

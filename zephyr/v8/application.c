@@ -83,6 +83,27 @@ static uint16_t pool_block[POOL_UNITS];
 static struct k_spinlock pool_lock;
 static struct v8_page_pool_stats pool_stats = {.size = sizeof(pool)};
 
+/* The heaps' own limits do not know that they share the pool (the page's
+ * heap and each worker's), so a heap can keep its garbage while the pool
+ * fills.  The handler asks each heap to collect its garbage
+ * (ewgl::Engine::memoryPressure()): once when the pool's use goes above
+ * three quarters, again only after it went below half, and while blocks
+ * come from malloc because the pool is full, at most every 100 ms. */
+#define POOL_PRESSURE_HIGH ((sizeof(pool) / 4u) * 3u)
+#define POOL_PRESSURE_LOW  (sizeof(pool) / 2u)
+#define POOL_FULL_REPEAT_MS 100
+static void (*pool_pressure_handler)(void);
+static bool pool_pressure_raised;
+static int64_t pool_full_told_ms = -POOL_FULL_REPEAT_MS;
+
+void v8_page_pool_set_pressure_handler(void (*handler)(void))
+{
+	k_spinlock_key_t key = k_spin_lock(&pool_lock);
+
+	pool_pressure_handler = handler;
+	k_spin_unlock(&pool_lock, key);
+}
+
 /* The first unit of a free run of `units` whose address is a multiple of
  * `alignment`, or -1. */
 static int pool_find(size_t units, size_t alignment)
@@ -126,7 +147,30 @@ static void *pool_allocate(size_t size, size_t alignment)
 	} else {
 		pool_stats.missed += 1;
 	}
+	/* Decided under the lock, told after it: the handler may take locks of
+	 * its own. */
+	bool tell = false;
+
+	if (block == NULL) {
+		const int64_t now = k_uptime_get();
+
+		if (now - pool_full_told_ms >= POOL_FULL_REPEAT_MS) {
+			pool_full_told_ms = now;
+			tell = true;
+		}
+	} else if (!pool_pressure_raised && pool_stats.in_use > POOL_PRESSURE_HIGH) {
+		pool_pressure_raised = true;
+		tell = true;
+	}
+	void (*handler)(void) = tell ? pool_pressure_handler : NULL;
+
+	if (handler != NULL) {
+		pool_stats.pressure += 1;
+	}
 	k_spin_unlock(&pool_lock, key);
+	if (handler != NULL) {
+		handler();
+	}
 	return block;
 }
 
@@ -147,6 +191,9 @@ static bool pool_free(void *address)
 		pool_block[unit] = 0;
 	}
 	pool_stats.in_use -= units * POOL_UNIT;
+	if (pool_stats.in_use < POOL_PRESSURE_LOW) {
+		pool_pressure_raised = false;
+	}
 	k_spin_unlock(&pool_lock, key);
 	return true;
 }
@@ -177,6 +224,11 @@ static bool pool_free(void *address)
 void v8_page_pool_get_stats(struct v8_page_pool_stats *stats)
 {
 	*stats = (struct v8_page_pool_stats){0};
+}
+
+void v8_page_pool_set_pressure_handler(void (*handler)(void))
+{
+	ARG_UNUSED(handler);
 }
 
 #endif

@@ -488,7 +488,7 @@ int run()
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
-        std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed);
+        std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
     if (problem == 0 && (surface.frames() == 0 || uncaught))
         problem = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK

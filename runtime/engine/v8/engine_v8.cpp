@@ -7,6 +7,7 @@
 #include <v8-profiler.h>
 #include <v8.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -139,6 +140,15 @@ private:
 
 Platform *platform = nullptr;
 
+// Engine::memoryPressure(): how often it was called.  Each engine compares it
+// with what it saw last at the end of each task.
+std::atomic<unsigned> memoryPressureCalls{0};
+
+#if defined(__ZEPHYR__)
+// zephyr/v8/application.c: the page pool calls this when it fills.
+extern "C" void v8_page_pool_set_pressure_handler(void (*handler)(void));
+#endif
+
 // Gives ICU its data as a mapping of the file: the pages it reads come in as
 // it reads them and are the file's, not memory of the process.  V8 reads the
 // whole file (11 MB) into memory it allocates, which is most of a cold start
@@ -190,6 +200,13 @@ void initializeV8(const EngineOptions &options)
         platform = new Platform;
         v8::V8::InitializePlatform(platform);
         v8::V8::Initialize();
+#if defined(__ZEPHYR__)
+        // The page, and each worker, has a heap of its own, and V8 gives each
+        // limits as if it alone had the memory, but their pages share one pool.
+        // Without this a heap keeps its garbage while the pool runs out, and V8
+        // stops the program when malloc cannot give the next page either.
+        v8_page_pool_set_pressure_handler([] { Engine::memoryPressure(); });
+#endif
     });
 }
 
@@ -393,6 +410,8 @@ struct Engine::Private {
     // Set to false when the isolate goes away, so that Values that outlive
     // the engine do not touch it.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    // memoryPressureCalls when this engine last collected for it.
+    unsigned memoryPressureSeen = memoryPressureCalls.load(std::memory_order_relaxed);
     std::vector<std::unique_ptr<NativeFunction>> functions;
 
     struct Rejection {
@@ -1013,9 +1032,23 @@ void Engine::setImportHook(const Value &function)
         m_d->importHook.Reset();
 }
 
+void Engine::memoryPressure()
+{
+    memoryPressureCalls.fetch_add(1, std::memory_order_relaxed);
+}
+
 void Engine::runMicrotasks()
 {
     Private::Scope scope(m_d.get());
+    // Pressure is noticed inside an allocation, maybe on another thread, where
+    // no collection can start; the end of a task is the first point on this
+    // engine's own thread.  Critical, then back to none: V8 would otherwise
+    // keep its limits low for the rest of the run.
+    if (const unsigned calls = memoryPressureCalls.load(std::memory_order_relaxed); calls != m_d->memoryPressureSeen) {
+        m_d->memoryPressureSeen = calls;
+        m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kCritical);
+        m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kNone);
+    }
     // Reporting a rejection may run script (the `unhandledrejection` event),
     // which may queue microtasks: those run before this returns as well.
     for (int round = 0; round < 100; ++round) {
