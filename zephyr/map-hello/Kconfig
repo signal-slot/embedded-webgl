@@ -1,0 +1,6 @@
+mainmenu "A Mapbox GL JS map through Qt for Zephyr"
+
+# V8 settings (code area, page pool).
+rsource "../Kconfig.v8"
+
+source "Kconfig.zephyr"

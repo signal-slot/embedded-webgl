@@ -1,0 +1,84 @@
+arm64: the deoptimizer keeps sp aligned while it builds the output frames
+
+The deoptimizer's entry set sp to the top of the caller's frame and then
+claimed the output frames one by one.  Neither that top nor a frame needs
+to be a multiple of 16 bytes, so sp was often only 8-byte aligned until the
+last frame was claimed.  V8 runs JavaScript in user mode elsewhere, where
+interrupts do not use its stack.  On Zephyr it runs in the kernel's mode,
+and an interrupt, or the trap of the copy's first FP instruction, saves the
+registers on this stack: with the stack alignment check on, that store
+faults, the store of the fault faults too, and the CPU never leaves the
+exception vector.  The Verdin AM62P lost a CPU this way, with its
+interrupts masked, when a Mapbox GL JS worker deoptimized (docs/zephyr.md, "割り込みと V8 のスタック").
+
+sp now moves once, to below all output frames, and each frame is copied to
+its place.
+diff --git a/src/builtins/arm64/builtins-arm64.cc b/src/builtins/arm64/builtins-arm64.cc
+--- a/src/builtins/arm64/builtins-arm64.cc
++++ b/src/builtins/arm64/builtins-arm64.cc
+@@ -5502,31 +5502,52 @@
+   }
+   __ Pop(x4, padreg);  // Restore deoptimizer object (class Deoptimizer).
+ 
+-  {
+-    UseScratchRegisterScope temps(masm);
+-    Register scratch = temps.AcquireX();
+-    __ Ldr(scratch, MemOperand(x4, Deoptimizer::caller_frame_top_offset()));
+-    __ Mov(sp, scratch);
+-  }
+-
+   // Replace the current (input) frame with the output frames.
+-  Label outer_push_loop, outer_loop_header;
++  //
++  // sp moves once, to below all output frames, and then each frame is
++  // copied to its place.  Neither the top of the caller's frame nor a single
++  // output frame needs to be a multiple of 16 bytes, so setting sp to the
++  // former and then claiming the frames one by one leaves sp unaligned in
++  // between.  That is harmless where JavaScript runs in user mode, but on
++  // Zephyr it runs in the kernel's mode, and an interrupt saves the
++  // registers on this stack: with sp unaligned, that store faults, and so
++  // does the store of the fault.
++  Label outer_push_loop, outer_loop_header, size_loop, size_loop_header;
+   __ Ldrsw(x1, MemOperand(x4, Deoptimizer::output_count_offset()));
+   __ Ldr(x0, MemOperand(x4, Deoptimizer::output_offset()));
+   __ Add(x1, x0, Operand(x1, LSL, kSystemPointerSizeLog2));
+-  __ B(&outer_loop_header);
+ 
+-  __ Bind(&outer_push_loop);
+   Register current_frame = x2;
+   Register frame_size = x3;
++  Register frames_size = x5;
++  Register frame_top = x6;
++  __ Mov(frames_size, 0);
++  __ Mov(current_frame, x0);
++  __ B(&size_loop_header);
++  __ Bind(&size_loop);
++  __ Ldr(x3, MemOperand(current_frame, kSystemPointerSize, PostIndex));
++  __ Ldr(x3, MemOperand(x3, FrameDescription::frame_size_offset()));
++  __ Add(frames_size, frames_size, x3);
++  __ Bind(&size_loop_header);
++  __ Cmp(current_frame, x1);
++  __ B(lt, &size_loop);
++
++  // The first output frame goes right below the caller's frame, the next
++  // below it, and so on.
++  __ Ldr(frame_top, MemOperand(x4, Deoptimizer::caller_frame_top_offset()));
++  __ Sub(sp, frame_top, frames_size);
++  __ AssertSpAligned();
++  __ B(&outer_loop_header);
++
++  __ Bind(&outer_push_loop);
+   __ Ldr(current_frame, MemOperand(x0, kSystemPointerSize, PostIndex));
+   __ Ldr(x3, MemOperand(current_frame, FrameDescription::frame_size_offset()));
++  __ Sub(frame_top, frame_top, x3);
+   __ Lsr(frame_size, x3, kSystemPointerSizeLog2);
+-  __ Claim(frame_size, kXRegSize, /*assume_sp_aligned=*/false);
+ 
+   __ Add(x7, current_frame, FrameDescription::frame_content_offset());
+-  __ SlotAddress(x6, 0);
+-  __ CopyDoubleWords(x6, x7, frame_size);
++  __ Mov(x5, frame_top);
++  __ CopyDoubleWords(x5, x7, frame_size);
+ 
+   __ Bind(&outer_loop_header);
+   __ Cmp(x0, x1);

@@ -1,0 +1,91 @@
+Zephyr: the code range from the application's code area
+
+v8_zephyr_set_code_memory() changed the kernel's mapping of the block while
+other threads ran: k_mem_update_flags() unmaps the range and maps it again,
+and splits the 2 MB block entries at its ends without break-before-make.
+The Arm architecture does not allow that while other CPUs may use the
+mapping (docs/zephyr.md, "JIT の機械語を置くメモリ").
+
+V8 now says which block is the code range (kNoAccessWillJitLater, which other
+platforms turn into kNoAccess) and takes it from v8_zephyr_allocate_code().
+The application keeps those blocks in an area it mapped when the image
+started, so making one executable only clears a bit in its entries.
+
+diff --git a/src/base/page-allocator.cc b/src/base/page-allocator.cc
+--- a/src/base/page-allocator.cc
++++ b/src/base/page-allocator.cc
+@@ -44,10 +44,12 @@
+ 
+ void* PageAllocator::AllocatePages(void* hint, size_t size, size_t alignment,
+                                    PageAllocator::Permission access) {
+-#if !V8_HAS_PTHREAD_JIT_WRITE_PROTECT && !V8_HAS_BECORE_JIT_WRITE_PROTECT
++#if !V8_HAS_PTHREAD_JIT_WRITE_PROTECT && !V8_HAS_BECORE_JIT_WRITE_PROTECT && \
++    !V8_OS_ZEPHYR
+   // kNoAccessWillJitLater is only used on Apple Silicon. Map it to regular
+   // kNoAccess on other platforms, so code doesn't have to handle both enum
+-  // values.
++  // values.  On Zephyr it says which block is the code range
++  // (platform-zephyr.cc).
+   if (access == PageAllocator::kNoAccessWillJitLater) {
+     access = PageAllocator::kNoAccess;
+   }
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -99,10 +99,12 @@
+ // gives them: a block is cleared when it is allocated and when it is
+ // decommitted.
+ //
+-// A block for code (V8's code range) becomes executable as a whole, and stays
+-// writable: that is how V8 uses its code pages on Linux too, where the CPU
+-// has no cheaper protection.  The application changes the mapping
+-// (zephyr-application.h).
++// A block for code (V8's code range, which V8 asks for as
++// kNoAccessWillJitLater) comes from the application's code area.  It becomes
++// executable as a whole, and stays writable: that is how V8 uses its code
++// pages on Linux too, where the CPU has no cheaper protection.  The area was
++// mapped when the image started, so this changes a bit in its page table
++// entries and nothing else (zephyr-application.h).
+ 
+ namespace {
+ 
+@@ -138,7 +140,10 @@
+   DCHECK_EQ(0, alignment % AllocatePageSize());
+   // Shared memory would need a second mapping of the same pages.
+   if (handle.has_value()) return nullptr;
+-  void* result = v8_zephyr_allocate(size, alignment);
++  const bool for_code =
++      access == MemoryPermission::kNoAccessWillJitLater || IsForCode(access);
++  void* result = for_code ? v8_zephyr_allocate_code(size, alignment)
++                          : v8_zephyr_allocate(size, alignment);
+   if (result == nullptr) return nullptr;
+   memset(result, 0, size);
+   {
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+--- a/src/base/platform/zephyr-application.h
++++ b/src/base/platform/zephyr-application.h
+@@ -46,13 +46,19 @@
+ // decides where they come from.
+ void* v8_zephyr_allocate(size_t size, size_t alignment);
+ 
+-// Gives back a block of v8_zephyr_allocate().
++// The same for a block where machine code may run later (V8's code range):
++// it comes from memory whose page table entries need no change but the one
++// v8_zephyr_set_code_memory() makes.  NULL when there is none.
++void* v8_zephyr_allocate_code(size_t size, size_t alignment);
++
++// Gives back a block of v8_zephyr_allocate() or v8_zephyr_allocate_code().
+ void v8_zephyr_free(void* address);
+ 
+-// Lets machine code run in a block of v8_zephyr_allocate() (the block stays
+-// readable and writable), or makes it ordinary memory again.  The address and
+-// the size are multiples of 4096.  False when that cannot be done: V8 then
+-// works only with --jitless.
++// Lets machine code run in a block of v8_zephyr_allocate_code() (the block
++// stays readable and writable), or makes it ordinary memory again.  The
++// address and the size are multiples of 4096.  Other threads may be running
++// meanwhile, also in memory next to the block.  False when that cannot be
++// done: V8 then works only with --jitless.
+ bool v8_zephyr_set_code_memory(void* address, size_t size, bool executable);
+ 
+ #ifdef __cplusplus

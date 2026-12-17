@@ -1,0 +1,6 @@
+mainmenu "A MapboxGLMap in a Qt Quick window"
+
+# V8 settings (code area, page pool).
+rsource "../Kconfig.v8"
+
+source "Kconfig.zephyr"

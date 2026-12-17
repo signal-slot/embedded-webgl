@@ -193,18 +193,141 @@ void *v8_zephyr_allocate(size_t size, size_t alignment)
 	return aligned_alloc(alignment, size);
 }
 
+/* The code area: where V8's code ranges come from (patch 0010).
+ *
+ * Zephyr's own mappings are writable or executable, never both, and V8 writes
+ * into its code pages while code of the same pages runs (it patches a call, or
+ * another thread compiles).  So a code range must be readable, writable and
+ * executable in the kernel: the bit that forbids execution there (PXN) is
+ * cleared in its page table entries.  Nothing else in the image becomes
+ * executable.
+ *
+ * The entries are made once, before the other CPUs start (code_area_map).
+ * After that, a code range is made executable and back by changing PXN in
+ * entries that stay valid: the Arm architecture allows that while other CPUs
+ * use the mapping.  Changing the mapping itself is not safe then:
+ * k_mem_update_flags() unmaps the range and maps it again, and it splits the
+ * 2 MB block entries at the ends of the range without break-before-make, so
+ * the memory of other threads next to it can be unmapped for a moment, and
+ * the architecture does not allow such a change while other CPUs may use
+ * the mapping.
+ *
+ * The area is in units of 2 MB at a multiple of 2 MB, so no entry of a code
+ * range also maps memory of another block.  V8 takes one code range of 8 MB
+ * (Engine::create) for each isolate: the window and each worker. */
+#if defined(CONFIG_EWGL_V8_CODE_AREA_MB) && CONFIG_EWGL_V8_CODE_AREA_MB > 0
+
+#define CODE_UNIT  (2u * 1024u * 1024u)
+#define CODE_UNITS (CONFIG_EWGL_V8_CODE_AREA_MB / 2u)
+BUILD_ASSERT(CONFIG_EWGL_V8_CODE_AREA_MB % 2 == 0, "The code area is in units of 2 MB.");
+
+static uint8_t code_area[CODE_UNITS * CODE_UNIT] __aligned(CODE_UNIT);
+/* For each unit: 0 when free, else the units of the block it is the first
+ * of, or CODE_UNIT_INSIDE for the other units of a block. */
+#define CODE_UNIT_INSIDE UINT16_MAX
+static uint16_t code_block[CODE_UNITS];
+static struct k_spinlock code_lock;
+/* False when the area could not be mapped: V8 then gets no code range. */
+static bool code_area_ready;
+
+static void *code_allocate(size_t size, size_t alignment)
+{
+	const size_t units = DIV_ROUND_UP(size, CODE_UNIT);
+	const size_t step = DIV_ROUND_UP(MAX(alignment, CODE_UNIT), CODE_UNIT);
+	void *block = NULL;
+
+	if (!code_area_ready || units == 0 || units > CODE_UNITS) {
+		return NULL;
+	}
+	k_spinlock_key_t key = k_spin_lock(&code_lock);
+
+	/* code_area is at a multiple of CODE_UNIT, so a unit whose number is a
+	 * multiple of `step` is at a multiple of the alignment. */
+	for (size_t first = 0; first + units <= CODE_UNITS; first += step) {
+		size_t unit = first;
+
+		while (unit < first + units && code_block[unit] == 0) {
+			++unit;
+		}
+		if (unit == first + units) {
+			code_block[first] = (uint16_t)units;
+			for (unit = first + 1; unit < first + units; ++unit) {
+				code_block[unit] = CODE_UNIT_INSIDE;
+			}
+			block = code_area + first * CODE_UNIT;
+			break;
+		}
+	}
+	k_spin_unlock(&code_lock, key);
+	return block;
+}
+
+static bool code_free(void *address)
+{
+	const uintptr_t offset = (uintptr_t)address - (uintptr_t)code_area;
+
+	if ((uintptr_t)address < (uintptr_t)code_area || offset >= sizeof(code_area)) {
+		return false;
+	}
+	const size_t first = offset / CODE_UNIT;
+	k_spinlock_key_t key = k_spin_lock(&code_lock);
+	const size_t units = code_block[first];
+
+	__ASSERT(offset % CODE_UNIT == 0 && units != 0 && units != CODE_UNIT_INSIDE,
+		 "not the start of a block of the code area");
+	for (size_t unit = first; unit < first + units; ++unit) {
+		code_block[unit] = 0;
+	}
+	k_spin_unlock(&code_lock, key);
+	return true;
+}
+
+static bool in_code_area(const void *address, size_t size)
+{
+	const uintptr_t begin = (uintptr_t)address;
+
+	return begin >= (uintptr_t)code_area && size <= sizeof(code_area) &&
+	       begin - (uintptr_t)code_area <= sizeof(code_area) - size;
+}
+
+#else
+
+#define code_area_ready false
+
+static void *code_allocate(size_t size, size_t alignment)
+{
+	ARG_UNUSED(size);
+	ARG_UNUSED(alignment);
+	return NULL;
+}
+
+static bool code_free(void *address)
+{
+	ARG_UNUSED(address);
+	return false;
+}
+
+static bool in_code_area(const void *address, size_t size)
+{
+	ARG_UNUSED(address);
+	ARG_UNUSED(size);
+	return false;
+}
+
+#endif
+
+void *v8_zephyr_allocate_code(size_t size, size_t alignment)
+{
+	return code_allocate(size, alignment);
+}
+
 void v8_zephyr_free(void *address)
 {
-	if (!pool_free(address)) {
+	if (!pool_free(address) && !code_free(address)) {
 		free(address);
 	}
 }
 
-/* Zephyr's own mappings are writable or executable, never both, and V8 writes
- * into its code pages while code of the same pages runs (it patches a call, or
- * another thread compiles).  So the range first gets page table entries of its
- * own, as ordinary data, and then the bit that forbids execution in the kernel
- * (PXN) is cleared in them.  Nothing else in the image becomes executable. */
 #define DESC_VALID      BIT64(0)
 #define DESC_TABLE      BIT64(1) /* at levels 0 to 2: the next table, not a block */
 #define DESC_PXN        BIT64(53)
@@ -237,33 +360,62 @@ static uint64_t *page_entry(uintptr_t address, size_t *mapped)
 	}
 }
 
+/* True when each entry that maps [begin, end) maps nothing outside it. */
+static bool entries_inside(uintptr_t begin, uintptr_t end)
+{
+	size_t mapped;
+
+	for (uintptr_t at = begin; at < end; at += mapped) {
+		const uint64_t *entry = page_entry(at, &mapped);
+
+		if (entry == NULL || (at & (mapped - 1)) != 0 || mapped > end - at) {
+			return false;
+		}
+	}
+	return true;
+}
+
+#if defined(CONFIG_EWGL_V8_CODE_AREA_MB) && CONFIG_EWGL_V8_CODE_AREA_MB > 0
+/* Gives the code area entries of its own, as ordinary data.  This runs at
+ * POST_KERNEL, before the kernel starts the other CPUs (z_smp_init() comes
+ * after the APPLICATION level), so nothing else uses the mapping while it
+ * changes. */
+static int code_area_map(void)
+{
+	/* With user mode, each memory domain can have tables of its own. */
+	if (IS_ENABLED(CONFIG_USERSPACE)) {
+		return 0;
+	}
+	if (k_mem_update_flags(code_area, sizeof(code_area), K_MEM_PERM_RW | K_MEM_CACHE_WB) != 0) {
+		printk("v8: the code area could not be mapped; V8 gets no code range\n");
+		return 0;
+	}
+	if (!entries_inside((uintptr_t)code_area, (uintptr_t)code_area + sizeof(code_area))) {
+		printk("v8: the code area shares page table entries; V8 gets no code range\n");
+		return 0;
+	}
+	code_area_ready = true;
+	return 0;
+}
+SYS_INIT(code_area_map, POST_KERNEL, 0);
+#endif
+
 bool v8_zephyr_set_code_memory(void *address, size_t size, bool executable)
 {
 	const uintptr_t end = (uintptr_t)address + size;
 	size_t mapped;
 
-	/* With user mode, each memory domain can have tables of its own. */
-	if (IS_ENABLED(CONFIG_USERSPACE)) {
+	if (!code_area_ready || !in_code_area(address, size) || !entries_inside((uintptr_t)address, end)) {
 		return false;
 	}
-	if (k_mem_update_flags(address, size, K_MEM_PERM_RW | K_MEM_CACHE_WB) != 0) {
-		return false;
-	}
-	if (!executable) {
-		return true;
-	}
-	/* Every entry is checked before one is changed, so that a refusal leaves
-	 * no part of the range executable. */
 	for (uintptr_t at = (uintptr_t)address; at < end; at += mapped) {
-		const uint64_t *entry = page_entry(at, &mapped);
+		uint64_t *entry = page_entry(at, &mapped);
 
-		/* An entry that maps more than the range would open the rest too. */
-		if (entry == NULL || (at & (mapped - 1)) != 0 || mapped > end - at) {
-			return false;
+		if (executable) {
+			*entry &= ~DESC_PXN;
+		} else {
+			*entry |= DESC_PXN;
 		}
-	}
-	for (uintptr_t at = (uintptr_t)address; at < end; at += mapped) {
-		*page_entry(at, &mapped) &= ~DESC_PXN;
 	}
 	__asm__ volatile("dsb ishst; tlbi vmalle1is; dsb ish; isb" : : : "memory");
 	return true;
