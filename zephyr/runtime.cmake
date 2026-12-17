@@ -42,6 +42,8 @@ function(ewgl_zephyr_runtime)
   target_sources(app PRIVATE "${REPO}/zephyr/v8/application.c")
   # An out-of-memory in C++ says so in the log (out-of-memory.cpp).
   target_sources(app PRIVATE "${REPO}/zephyr/out-of-memory.cpp")
+  # The CPUs' clock, when the board asks for one (cpu-clock.c).
+  target_sources(app PRIVATE "${REPO}/zephyr/cpu-clock.c")
 
   # The Web API scripts, as in ../CMakeLists.txt.
   file(GLOB webapi_scripts CONFIGURE_DEPENDS "${REPO}/runtime/webapi/js/*.js")

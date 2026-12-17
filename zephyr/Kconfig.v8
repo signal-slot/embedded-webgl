@@ -24,3 +24,21 @@ config EWGL_V8_CODE_AREA_MB
 	  so that making a range executable changes only a bit in them while
 	  other CPUs run.  A multiple of 2 MB.  When the area is full, an
 	  isolate cannot start.  0: no area, and V8 must run with --jitless.
+
+# Not V8's, but every application of the runtime has it (zephyr/cpu-clock.c).
+config EWGL_CPU_CLOCK_HZ
+	int "Clock of the application CPUs, in Hz, asked of a TI K3 device manager"
+	default 0
+	help
+	  0 leaves the clock as the boot loader set it.  Otherwise, before
+	  main(), the image asks the device manager (TISCI, node dmsc) to run
+	  the cores at this frequency, and prints what they then run at.  Use
+	  only a frequency the SoC's speed grade allows: the one the board's
+	  Linux runs at.
+
+config EWGL_CPU_CLOCK_TISCI_DEVICE
+	int "TISCI device of the first application CPU"
+	default 0
+	help
+	  The cores are this device and the ones after it.  Linux's device
+	  tree gives them: the clocks of /cpus/cpu@0.
