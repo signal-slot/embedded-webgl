@@ -10,11 +10,18 @@
 #include <zephyr/kernel.h>
 #include <zephyr/arch/arm64/lib_helpers.h>
 #include <zephyr/kernel/mm.h>
+#include <zephyr/kernel/internal/mm.h> /* K_MEM_PHYS_ADDR */
 
 #include <stdbool.h>
 #include <stdlib.h>
 
 #include "page-pool.h"
+
+/* The defines V8 was built with (v8_generate_external_defines_header):
+ * V8_COMPRESS_POINTERS says that its heap needs a cage (below). */
+#if __has_include("v8-gn.h")
+#include "v8-gn.h"
+#endif
 
 #if !defined(CONFIG_THREAD_STACK_INFO)
 #error "V8 needs CONFIG_THREAD_STACK_INFO to find the stack of a thread."
@@ -75,7 +82,31 @@ int64_t v8_zephyr_memory_bytes(void)
 #define POOL_UNIT  (256u * 1024u) /* V8's heap page on 64-bit Arm */
 #define POOL_UNITS (CONFIG_EWGL_V8_PAGE_POOL_MB * 4u)
 
-static uint8_t pool[POOL_UNITS * POOL_UNIT] __aligned(POOL_UNIT);
+#if defined(V8_COMPRESS_POINTERS)
+/* With pointer compression V8's heap keeps its pointers as 32-bit offsets
+ * from the base of a cage: 4 GB of addresses at a multiple of 4 GB
+ * (V8's patch 0012).  RAM is not there on every board (the Verdin AM62P's
+ * starts at 2 GB), so the pool is mapped a second time at CAGE_BASE, and its
+ * blocks are handed out at those addresses.  Every block V8 asks for comes
+ * from the pool, whatever its size: V8 could not point to an object outside
+ * the cage.  The pool is at a multiple of 2 MB, so that the second mapping
+ * takes few page tables (one entry for each 2 MB). */
+#define CAGE_BASE  ((uintptr_t)4 << 30)
+#define POOL_ALIGN (2u * 1024u * 1024u)
+BUILD_ASSERT(CONFIG_ARM64_VA_BITS > 32, "The cage is at 4 GB of addresses.");
+BUILD_ASSERT(CONFIG_EWGL_V8_PAGE_POOL_MB % 2 == 0, "The cage is mapped in units of 2 MB.");
+#else
+#define POOL_ALIGN POOL_UNIT
+#endif
+
+static uint8_t pool[POOL_UNITS * POOL_UNIT] __aligned(POOL_ALIGN);
+#if defined(V8_COMPRESS_POINTERS)
+/* The pool where V8 sees it: in the cage, once cage_map() mapped it. */
+#define POOL_BASE ((uint8_t *)CAGE_BASE)
+static bool cage_ready;
+#else
+#define POOL_BASE pool
+#endif
 /* For each unit: 0 when free, else the units of the block it is the first
  * of, or UNIT_INSIDE for the other units of a block. */
 #define UNIT_INSIDE UINT16_MAX
@@ -109,7 +140,7 @@ void v8_page_pool_set_pressure_handler(void (*handler)(void))
 static int pool_find(size_t units, size_t alignment)
 {
 	for (size_t first = 0; first + units <= POOL_UNITS;) {
-		if ((((uintptr_t)pool + first * POOL_UNIT) & (alignment - 1)) != 0) {
+		if ((((uintptr_t)POOL_BASE + first * POOL_UNIT) & (alignment - 1)) != 0) {
 			++first;
 			continue;
 		}
@@ -129,11 +160,35 @@ static int pool_find(size_t units, size_t alignment)
 	return -1;
 }
 
-static void *pool_allocate(size_t size, size_t alignment)
+/* True when the `units` units from `first` on are free. */
+static bool pool_free_run(size_t first, size_t units)
 {
-	const size_t units = DIV_ROUND_UP(size, POOL_UNIT);
+	for (size_t unit = first; unit < first + units; ++unit) {
+		if (pool_block[unit] != 0) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* A block of `units` units at `first` if `at` is not NULL (and NULL when
+ * they are not free), anywhere at a multiple of `alignment` otherwise. */
+static void *pool_allocate_units(size_t units, size_t alignment, const void *at)
+{
 	k_spinlock_key_t key = k_spin_lock(&pool_lock);
-	const int first = pool_find(units, MAX(alignment, POOL_UNIT));
+	int first = -1;
+
+	if (at != NULL) {
+		const size_t offset = (uintptr_t)at - (uintptr_t)POOL_BASE;
+
+		if ((uintptr_t)at >= (uintptr_t)POOL_BASE && offset % POOL_UNIT == 0 &&
+		    units <= POOL_UNITS && offset / POOL_UNIT <= POOL_UNITS - units &&
+		    pool_free_run(offset / POOL_UNIT, units)) {
+			first = (int)(offset / POOL_UNIT);
+		}
+	} else {
+		first = pool_find(units, MAX(alignment, POOL_UNIT));
+	}
 	void *block = NULL;
 
 	if (first >= 0) {
@@ -143,7 +198,7 @@ static void *pool_allocate(size_t size, size_t alignment)
 		}
 		pool_stats.in_use += units * POOL_UNIT;
 		pool_stats.peak = MAX(pool_stats.peak, pool_stats.in_use);
-		block = pool + (size_t)first * POOL_UNIT;
+		block = POOL_BASE + (size_t)first * POOL_UNIT;
 	} else {
 		pool_stats.missed += 1;
 	}
@@ -174,11 +229,21 @@ static void *pool_allocate(size_t size, size_t alignment)
 	return block;
 }
 
+static void *pool_allocate(size_t size, size_t alignment)
+{
+	return pool_allocate_units(DIV_ROUND_UP(size, POOL_UNIT), alignment, NULL);
+}
+
+static void *pool_allocate_at(void *address, size_t size)
+{
+	return pool_allocate_units(DIV_ROUND_UP(size, POOL_UNIT), POOL_UNIT, address);
+}
+
 static bool pool_free(void *address)
 {
-	const uintptr_t offset = (uintptr_t)address - (uintptr_t)pool;
+	const uintptr_t offset = (uintptr_t)address - (uintptr_t)POOL_BASE;
 
-	if ((uintptr_t)address < (uintptr_t)pool || offset >= sizeof(pool)) {
+	if ((uintptr_t)address < (uintptr_t)POOL_BASE || offset >= sizeof(pool)) {
 		return false;
 	}
 	const size_t first = offset / POOL_UNIT;
@@ -215,6 +280,13 @@ static void *pool_allocate(size_t size, size_t alignment)
 	return NULL;
 }
 
+static void *pool_allocate_at(void *address, size_t size)
+{
+	ARG_UNUSED(address);
+	ARG_UNUSED(size);
+	return NULL;
+}
+
 static bool pool_free(void *address)
 {
 	ARG_UNUSED(address);
@@ -233,8 +305,17 @@ void v8_page_pool_set_pressure_handler(void (*handler)(void))
 
 #endif
 
+#if defined(V8_COMPRESS_POINTERS) && !(defined(CONFIG_EWGL_V8_PAGE_POOL_MB) && CONFIG_EWGL_V8_PAGE_POOL_MB > 0)
+#error "V8 with pointer compression needs CONFIG_EWGL_V8_PAGE_POOL_MB: its cage is the pool."
+#endif
+
 void *v8_zephyr_allocate(size_t size, size_t alignment)
 {
+#if defined(V8_COMPRESS_POINTERS)
+	/* Only the pool is in the cage.  When it is full, V8 collects garbage
+	 * or stops: a block from malloc would be out of its reach. */
+	return cage_ready ? pool_allocate(size, alignment) : NULL;
+#else
 	if (size >= 256u * 1024u || alignment >= 256u * 1024u) {
 		void *block = pool_allocate(size, alignment);
 
@@ -243,6 +324,7 @@ void *v8_zephyr_allocate(size_t size, size_t alignment)
 		}
 	}
 	return aligned_alloc(alignment, size);
+#endif
 }
 
 /* The code area: where V8's code ranges come from (patch 0010).
@@ -368,6 +450,29 @@ static bool in_code_area(const void *address, size_t size)
 
 #endif
 
+void *v8_zephyr_allocate_at(void *address, size_t size)
+{
+	return pool_allocate_at(address, size);
+}
+
+uintptr_t v8_zephyr_cage_base(void)
+{
+#if defined(V8_COMPRESS_POINTERS)
+	return cage_ready ? CAGE_BASE : 0;
+#else
+	return 0;
+#endif
+}
+
+size_t v8_code_area_bytes(void)
+{
+#if defined(CONFIG_EWGL_V8_CODE_AREA_MB) && CONFIG_EWGL_V8_CODE_AREA_MB > 0
+	return code_area_ready ? sizeof(code_area) : 0;
+#else
+	return 0;
+#endif
+}
+
 void *v8_zephyr_allocate_code(size_t size, size_t alignment)
 {
 	return code_allocate(size, alignment);
@@ -450,6 +555,46 @@ static int code_area_map(void)
 	return 0;
 }
 SYS_INIT(code_area_map, POST_KERNEL, 0);
+#endif
+
+#if defined(V8_COMPRESS_POINTERS)
+/* The kernel's mapping function for an architecture
+ * (kernel/include/kernel_arch_interface.h, which is not a public header). */
+void arch_mem_map(void *virt, uintptr_t phys, size_t size, uint32_t flags);
+
+/* Maps the pool a second time, at CAGE_BASE.  Like code_area_map(), this runs
+ * before the other CPUs start, so nothing else uses the tables meanwhile.
+ * The memory keeps its first mapping too, with the same attributes, which the
+ * Arm architecture allows. */
+static int cage_map(void)
+{
+	if (IS_ENABLED(CONFIG_USERSPACE)) {
+		printk("v8: no cage for pointer compression with user mode\n");
+		return 0;
+	}
+	arch_mem_map((void *)CAGE_BASE, K_MEM_PHYS_ADDR((uintptr_t)pool), sizeof(pool),
+		     K_MEM_PERM_RW | K_MEM_CACHE_WB);
+	size_t mapped;
+
+	if (page_entry(CAGE_BASE, &mapped) == NULL ||
+	    page_entry(CAGE_BASE + sizeof(pool) - 1, &mapped) == NULL) {
+		printk("v8: the cage for pointer compression is not mapped\n");
+		return 0;
+	}
+	/* The same memory at both addresses. */
+	volatile uint32_t *first = (volatile uint32_t *)pool;
+	volatile uint32_t *seen = (volatile uint32_t *)CAGE_BASE;
+
+	*first = 0x76386367u;
+	if (*seen != 0x76386367u) {
+		printk("v8: the cage for pointer compression shows other memory\n");
+		return 0;
+	}
+	*first = 0;
+	cage_ready = true;
+	return 0;
+}
+SYS_INIT(cage_map, POST_KERNEL, 0);
 #endif
 
 bool v8_zephyr_set_code_memory(void *address, size_t size, bool executable)

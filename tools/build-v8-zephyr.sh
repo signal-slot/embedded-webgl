@@ -15,6 +15,9 @@
 #   V8_ZEPHYR_BOARD         optional: the board whose flags are taken
 #                           (qemu_cortex_a53/qemu_cortex_a53/smp)
 #   V8_ZEPHYR_OUT           optional: the build directory
+#   V8_ZEPHYR_POINTER_COMPRESSION
+#                           optional: 1 for V8 with pointer compression, in
+#                           out/zephyr-arm64-pc by default (patch 0012)
 #   V8_ZEPHYR_JOBS          optional: how many compilers ninja runs at once
 #
 # The flags are those of zephyr/v8-hello configured for the board: V8 must
@@ -25,7 +28,12 @@ set -eu
 board="${V8_ZEPHYR_BOARD:-qemu_cortex_a53/qemu_cortex_a53/smp}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 v8="$repo/third_party/v8-build/v8"
-out="${V8_ZEPHYR_OUT:-$v8/out/zephyr-arm64}"
+compression="${V8_ZEPHYR_POINTER_COMPRESSION:-0}"
+case "$compression" in
+0) out="${V8_ZEPHYR_OUT:-$v8/out/zephyr-arm64}" ;;
+1) out="${V8_ZEPHYR_OUT:-$v8/out/zephyr-arm64-pc}" ;;
+*) echo "build-v8-zephyr.sh: V8_ZEPHYR_POINTER_COMPRESSION is 0 or 1" >&2; exit 2 ;;
+esac
 [ -d "$v8/include" ] || { echo "build-v8-zephyr.sh: no V8 checkout in $v8 (run tools/build-v8.sh first)" >&2; exit 2; }
 toolchain_bin="$ZEPHYR_SDK_INSTALL_DIR/gnu/aarch64-zephyr-elf/bin"
 [ -x "$toolchain_bin/aarch64-zephyr-elf-g++" ] || { echo "build-v8-zephyr.sh: no aarch64-zephyr-elf-g++ in $toolchain_bin" >&2; exit 2; }
@@ -124,9 +132,8 @@ v8_jitless = false
 v8_enable_turbofan = true
 v8_enable_maglev = true
 v8_enable_webassembly = false
-# Pointer compression and the sandbox reserve 4 GB or more of addresses; on
-# Zephyr a reservation is real memory.
-v8_enable_pointer_compression = false
+# The sandbox reserves far more than 4 GB of addresses; on Zephyr a
+# reservation is real memory.
 v8_enable_sandbox = false
 # The same for the cage of the C++ heap (cppgc).
 cppgc_enable_caged_heap = false
@@ -147,6 +154,25 @@ v8_use_zlib = false
 # v8-gn.h: the application sees the defines the library was built with.
 v8_generate_external_defines_header = true
 ARGS
+if [ "$compression" = 1 ]; then
+    cat >> "$out/args.gn" <<'ARGS'
+# Pointers in the heap are 32-bit offsets from the base of a cage of 4 GB of
+# addresses, which the application maps (patch 0012): a smaller heap, and
+# less memory to read and write.
+v8_enable_pointer_compression = true
+# The start of the cage is the read-only heap's alone, and every byte of it
+# is real memory on Zephyr: 2 MB, not 16.
+v8_contiguous_compressed_ro_space_size_mb = 2
+# With a shared cage V8 would bring PartitionAlloc, which only its own shell
+# (d8) uses and which does not build for Zephyr.
+v8_enable_partition_alloc = false
+ARGS
+else
+    cat >> "$out/args.gn" <<'ARGS'
+# The heap's pointers are whole addresses: no cage to map.
+v8_enable_pointer_compression = false
+ARGS
+fi
 cd "$v8"
 buildtools/linux64/gn gen "$out"
 third_party/ninja/ninja -C "$out" ${V8_ZEPHYR_JOBS:+-j "$V8_ZEPHYR_JOBS"} v8_monolith

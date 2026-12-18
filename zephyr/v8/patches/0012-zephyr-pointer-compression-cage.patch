@@ -1,0 +1,218 @@
+Zephyr: a pointer compression cage the application gives
+
+With pointer compression, V8 keeps its heap's pointers as 32-bit offsets
+from the base of a cage: 4 GB of addresses at a multiple of 4 GB, which it
+reserves at start.  Zephyr reserves no address space, and the memory of
+V8's blocks comes from the application (patch 0009), whose RAM is not at a
+multiple of 4 GB on every board (the Verdin AM62P's starts at 2 GB).
+
+The application now maps the memory of those blocks inside 4 GB of
+addresses of its choosing and says where (v8_zephyr_cage_base()).  The
+cage is that window; its pages still come from the platform's allocator,
+that is from the application, because the cage's own allocator would hand
+out addresses with no memory behind them.  The read-only heap must start
+at the cage's base: OS::Allocate passes a hint to v8_zephyr_allocate_at()
+and takes the block there when it is free.
+
+Two more things reserve address space with pointer compression, and on
+Zephyr a reservation is real memory:
+
+- The tables of external and C++ heap pointers (512 MB each).  Without
+  the sandbox, objects keep their external pointers themselves; the
+  second table holds only the objects that wrap objects of a C++ heap
+  (cppgc), which an embedder may not have at all.
+  V8_SMALL_POINTER_TABLES makes each 2 MB (262144 entries).  It is in
+  v8-gn.h, because v8-internal.h reads the tables too.
+- The read-only space (16 MB by default).  The build makes it 2 MB
+  (v8_contiguous_compressed_ro_space_size_mb), and a check in globals.h
+  that a code range holds a red zone of that size now says so for
+  Zephyr's small code ranges.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 40a45e4c..b963f5b6 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1055,6 +1055,7 @@ external_v8_defines = [
+   "V8_ENABLE_MEMORY_ACCOUNTING_CHECKS",
+   "V8_COMPRESS_POINTERS",
+   "V8_COMPRESS_POINTERS_IN_SHARED_CAGE",
++  "V8_SMALL_POINTER_TABLES",
+   "V8_31BIT_SMIS_ON_64BIT_ARCH",
+   "V8_COMPRESS_ZONES",
+   "V8_ENABLE_SANDBOX",
+@@ -1101,6 +1102,13 @@ if (v8_enable_pointer_compression) {
+     enabled_external_v8_defines += [ "V8_COMPRESS_POINTERS_IN_SHARED_CAGE" ]
+   }
+ }
++if (v8_zephyr) {
++  # Zephyr cannot reserve address space without memory: the tables of
++  # external and C++ heap pointers are whole memory, for each isolate.  For
++  # every toolchain, as V8_SMALL_JS_DISPATCH_TABLE; and in v8-gn.h, because
++  # v8-internal.h reads the tables too.
++  enabled_external_v8_defines += [ "V8_SMALL_POINTER_TABLES" ]
++}
+ if (v8_enable_pointer_compression || v8_enable_31bit_smis_on_64bit_arch) {
+   enabled_external_v8_defines += [ "V8_31BIT_SMIS_ON_64BIT_ARCH" ]
+ }
+diff --git a/include/v8-internal.h b/include/v8-internal.h
+index 22a0ab55..8017d03c 100644
+--- a/include/v8-internal.h
++++ b/include/v8-internal.h
+@@ -344,6 +344,14 @@ constexpr uint32_t kExternalPointerIndexShift = 7;
+ // (https://browserbench.org/JetStream/).
+ constexpr size_t kExternalPointerTableReservationSize = 128 * MB;
+ constexpr uint32_t kExternalPointerIndexShift = 8;
++#elif defined(V8_SMALL_POINTER_TABLES)
++// Zephyr cannot reserve address space without memory: the whole reservation
++// is taken from the heap, for each table of each isolate.  2 MB hold 262144
++// entries.  Without the sandbox, objects keep external pointers themselves;
++// the table of C++ heap pointers, the same size, holds only the objects that
++// wrap objects of a C++ heap (cppgc).
++constexpr size_t kExternalPointerTableReservationSize = 2 * MB;
++constexpr uint32_t kExternalPointerIndexShift = 14;
+ #else
+ constexpr size_t kExternalPointerTableReservationSize = 512 * MB;
+ constexpr uint32_t kExternalPointerIndexShift = 6;
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+index b67efa6a..afaea0e5 100644
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -142,8 +142,17 @@ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+   if (handle.has_value()) return nullptr;
+   const bool for_code =
+       access == MemoryPermission::kNoAccessWillJitLater || IsForCode(access);
+-  void* result = for_code ? v8_zephyr_allocate_code(size, alignment)
+-                          : v8_zephyr_allocate(size, alignment);
++  // A hint is a wish; at the start of the pointer compression cage it must
++  // be met (IsolateGroup::Initialize).
++  void* result = nullptr;
++  if (hint != nullptr && !for_code &&
++      reinterpret_cast<uintptr_t>(hint) % alignment == 0) {
++    result = v8_zephyr_allocate_at(hint, size);
++  }
++  if (result == nullptr) {
++    result = for_code ? v8_zephyr_allocate_code(size, alignment)
++                      : v8_zephyr_allocate(size, alignment);
++  }
+   if (result == nullptr) return nullptr;
+   memset(result, 0, size);
+   {
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+index 6bd031c5..4444bf68 100644
+--- a/src/base/platform/zephyr-application.h
++++ b/src/base/platform/zephyr-application.h
+@@ -51,7 +51,20 @@ void* v8_zephyr_allocate(size_t size, size_t alignment);
+ // v8_zephyr_set_code_memory() makes.  NULL when there is none.
+ void* v8_zephyr_allocate_code(size_t size, size_t alignment);
+ 
+-// Gives back a block of v8_zephyr_allocate() or v8_zephyr_allocate_code().
++// The same at `address` exactly (a multiple of 4096), or NULL when the
++// memory there is not free.  V8 asks this for the start of its pointer
++// compression cage (v8_zephyr_cage_base()), where its read-only heap must be.
++void* v8_zephyr_allocate_at(void* address, size_t size);
++
++// With pointer compression: the start, at a multiple of 4 GB, of the 4 GB of
++// addresses that every block of v8_zephyr_allocate() lies in.  V8's heap
++// keeps its pointers as offsets from there.  Zephyr reserves no address
++// space, so the application maps the memory of these blocks there.  0 when it
++// has none: V8 then stops.
++uintptr_t v8_zephyr_cage_base(void);
++
++// Gives back a block of v8_zephyr_allocate(), v8_zephyr_allocate_at() or
++// v8_zephyr_allocate_code().
+ void v8_zephyr_free(void* address);
+ 
+ // Lets machine code run in a block of v8_zephyr_allocate_code() (the block
+diff --git a/src/common/globals.h b/src/common/globals.h
+index 62423b45..17d7f01a 100644
+--- a/src/common/globals.h
++++ b/src/common/globals.h
+@@ -827,7 +827,16 @@ constexpr size_t kContiguousReadOnlyReservationSize =
+ // Bound the worst case consumption of contiguous RO space across the various
+ // cages/regions.
+ static_assert(kMinimumTrustedRangeSize >= 512 * MB);
++#if V8_OS_ZEPHYR
++// On Zephyr a code range is real memory and may be as small as 4 MB; the
++// build makes the read-only reservation smaller still
++// (v8_contiguous_compressed_ro_space_size_mb), so that a red zone still
++// leaves room in a code range (CodeRange::InitReservation()).
++static_assert(!kPlatformRequiresCodeRange ||
++              kMinimumCodeRangeSize > kContiguousReadOnlyReservationSize);
++#else
+ static_assert(!kPlatformRequiresCodeRange || kMinimumCodeRangeSize >= 64 * MB);
++#endif
+ 
+ // In this configuration we only allocate RO objects in the first
+ // `kContiguousReadOnlyReservationSize` of the shared data cage. We also create
+diff --git a/src/init/isolate-group.cc b/src/init/isolate-group.cc
+index 21f4929f..cc859bdf 100644
+--- a/src/init/isolate-group.cc
++++ b/src/init/isolate-group.cc
+@@ -14,6 +14,11 @@
+ #include "src/compiler-dispatcher/optimizing-compile-dispatcher.h"
+ #include "src/execution/isolate.h"
+ #include "src/heap/code-range.h"
++#if V8_OS_ZEPHYR
++#include "src/base/lazy-instance.h"
++#include "src/base/page-allocator.h"
++#include "src/base/platform/zephyr-application.h"
++#endif
+ #include "src/heap/memory-pool.h"
+ #include "src/heap/read-only-heap.h"
+ #include "src/heap/read-only-spaces.h"
+@@ -205,10 +210,47 @@ void IsolateGroup::Initialize(bool process_wide, Sandbox* sandbox) {
+   }
+ }
+ #elif defined(V8_COMPRESS_POINTERS)
++#if V8_OS_ZEPHYR
++namespace {
++// The allocator of the cage's reservation on Zephyr: the platform's, except
++// that the application's window is not V8's to give back.  IsolateGroup's
++// destructor frees the reservation; the blocks inside the window are freed
++// one by one before that.
++class CageWindowAllocator final : public base::PageAllocator {
++ public:
++  bool FreePages(void* address, size_t size) override {
++    if (reinterpret_cast<Address>(address) == v8_zephyr_cage_base()) {
++      return true;
++    }
++    return base::PageAllocator::FreePages(address, size);
++  }
++};
++}  // namespace
++#endif  // V8_OS_ZEPHYR
++
+ void IsolateGroup::Initialize(bool process_wide) {
+   DCHECK(!reservation_.IsReserved());
+   process_wide_ = process_wide;
+   PtrComprCageReservationParams params;
++#if V8_OS_ZEPHYR
++  // Zephyr reserves no address space (OS::CanReserveAddressSpace()).  The
++  // application maps the memory of V8's blocks inside 4 GB of addresses of
++  // its choosing; the cage is those addresses.  The pages still come from
++  // the platform's allocator, that is from the application: the cage's own
++  // allocator would hand out addresses with no memory behind them.
++  static base::LeakyObject<CageWindowAllocator> window_allocator;
++  page_allocator_ = params.page_allocator;
++  params.page_allocator = window_allocator.get();
++  const Address window = v8_zephyr_cage_base();
++  if (window == kNullAddress ||
++      !reservation_.InitReservation(
++          params, base::AddressRegion(window, params.reservation_size))) {
++    V8::FatalProcessOutOfMemory(
++        nullptr,
++        "The application gives no addresses for the pointer compression "
++        "cage (v8_zephyr_cage_base)");
++  }
++#else
+   if (!reservation_.InitReservation(params)) {
+     V8::FatalProcessOutOfMemory(
+         nullptr,
+@@ -216,6 +258,7 @@ void IsolateGroup::Initialize(bool process_wide) {
+         "pointer compression cage");
+   }
+   page_allocator_ = reservation_.page_allocator();
++#endif  // V8_OS_ZEPHYR
+ 
+ #if CONTIGUOUS_COMPRESSED_READ_ONLY_SPACE_BOOL
+   void* cage_base = reinterpret_cast<void*>(reservation_.base());

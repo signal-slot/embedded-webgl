@@ -147,6 +147,9 @@ std::atomic<unsigned> memoryPressureCalls{0};
 #if defined(__ZEPHYR__)
 // zephyr/v8/application.c: the page pool calls this when it fills.
 extern "C" void v8_page_pool_set_pressure_handler(void (*handler)(void));
+// zephyr/v8/application.c: the bytes of the memory for machine code (all of
+// V8's code ranges), 0 when there is none.
+extern "C" size_t v8_code_area_bytes(void);
 #endif
 
 // Gives ICU its data as a mapping of the file: the pages it reads come in as
@@ -754,8 +757,19 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     params.array_buffer_allocator_shared = allocator;
     size_t codeBytes = options.codeBytes;
 #if defined(__ZEPHYR__)
+    // V8 would ask for 256 MB, which on Zephyr is real memory.
+#if defined(V8_COMPRESS_POINTERS)
+    // With pointer compression the isolates of a process share one code
+    // range, which the first of them makes (Heap::SetUp): the page and its
+    // workers all compile into it, so it takes the whole code area.  With
+    // 8 MB the map's code did not fit; V8 collected garbage again and again
+    // to drop code, and the page's script took 2 to 3 times as long.
     if (!codeBytes)
-        codeBytes = size_t(8) << 20; // V8 would ask for 256 MB
+        codeBytes = v8_code_area_bytes();
+#endif
+    // Without, each isolate has a code range of its own.
+    if (!codeBytes)
+        codeBytes = size_t(8) << 20;
 #endif
     if (codeBytes)
         params.constraints.set_code_range_size_in_bytes(codeBytes);
