@@ -25,7 +25,7 @@ ewgl_zephyr_runtime(
   SOURCES
     platform/native/eventloop.cpp
     platform/native/threadfactory.cpp
-    platform/native/eglscenesurface.cpp
+    platform/native/eglsurface.cpp
   PRELUDE src/main.cpp)
 ewgl_zephyr_graphics()
 # Times every WebGL call of the page, and prints each second how much of

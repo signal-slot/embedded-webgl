@@ -83,7 +83,34 @@ EglScene EglScene::current()
 EglSurface::EglSurface(EventLoop &loop, EglScene scene)
     : m_loop(loop), m_scene(scene), m_egl(std::make_unique<Egl>()), m_queue(std::make_unique<GlQueue>())
 {
-    m_queue->setPoll([this] { return publishDrawn(); });
+    m_queue->setPoll([this] {
+        bool again = publishDrawn();
+        if (m_glThreadScene) {
+            again = m_glThreadScene() || again;
+            // The queue runs the page's calls in the page's context.
+            if (m_context && eglGetCurrentContext() != m_context)
+                makeCurrent(m_context);
+        }
+        return again;
+    });
+}
+
+void EglSurface::runOnGlThread(const std::function<void()> &task)
+{
+    m_queue->run(task, "runOnGlThread");
+}
+
+void EglSurface::setScene(EglScene scene)
+{
+    m_queue->run([&] {
+        m_scene = scene;
+        m_sceneOnGlThread = true;
+    }, "setScene");
+}
+
+void EglSurface::setGlThreadScene(std::function<bool()> scene)
+{
+    m_queue->run([&] { m_glThreadScene = std::move(scene); }, "setGlThreadScene");
 }
 
 EglSurface::~EglSurface()
@@ -112,7 +139,7 @@ EglSurface::~EglSurface()
         }
         if (m_display) {
             eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            if (m_sharer)
+            if (m_sharer && !m_sceneOnGlThread)
                 eglDestroyContext(m_display, m_sharer);
             if (m_pbuffer)
                 eglDestroySurface(m_display, m_pbuffer);
@@ -194,7 +221,15 @@ bool EglSurface::ensureSharer()
     m_config = config;
     // WebGL 2 is OpenGL ES 3.0 (docs/architecture.md, D6).
     const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
-    const EGLContext sharer = eglCreateContext(m_display, config, m_scene.context ? m_scene.context : EGL_NO_CONTEXT, version);
+    // The scene's context keeps the textures when it is on the GL thread: a
+    // driver that takes the calls of one thread may also have few contexts
+    // (YakoGL has two by default).
+    const EGLContext sharer = m_sceneOnGlThread ? m_scene.context
+                                                : eglCreateContext(m_display, config, m_scene.context ? m_scene.context : EGL_NO_CONTEXT, version);
+    const auto dropSharer = [&] {
+        if (!m_sceneOnGlThread)
+            eglDestroyContext(m_display, sharer);
+    };
     if (sharer == EGL_NO_CONTEXT) {
         m_error = eglError(m_scene.context ? "eglCreateContext (OpenGL ES 3, sharing with the scene)" : "eglCreateContext (OpenGL ES 3)");
         return false;
@@ -206,19 +241,19 @@ bool EglSurface::ensureSharer()
         m_pbuffer = config ? eglCreatePbufferSurface(m_display, config, size) : EGL_NO_SURFACE;
         if (!m_pbuffer) {
             m_error = "the EGL context cannot be current without a surface, and no surface could be made for it";
-            eglDestroyContext(m_display, sharer);
+            dropSharer();
             return false;
         }
     }
     if (!makeCurrent(sharer)) {
         m_error = eglError("eglMakeCurrent");
-        eglDestroyContext(m_display, sharer);
+        dropSharer();
         return false;
     }
     if (const char *missing = m_egl->load()) {
         m_error = std::string("the OpenGL ES driver has no ") + missing;
         eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroyContext(m_display, sharer);
+        dropSharer();
         return false;
     }
     m_sharer = sharer;
@@ -335,7 +370,8 @@ unsigned EglSurface::drawingTexture(int width, int height, bool alpha)
     // A buffer nobody uses: not the one the scene shows, not the ones that
     // wait for it, and none the GPU is still drawing.  Mostly there are three
     // or four; a GPU that is behind by several frames gets more, up to a
-    // limit, and then this thread does wait.
+    // limit, and then this thread does wait.  With setMaximumBuffers() it
+    // waits at that number, as long as it takes.
     const auto drawing = [this](int index) {
         return std::any_of(m_pending.begin(), m_pending.end(), [index](const Pending &pending) { return pending.index == index; });
     };
@@ -348,7 +384,7 @@ unsigned EglSurface::drawingTexture(int width, int height, bool alpha)
             if (i != m_shown && !waiting(i) && !drawing(i))
                 index = i;
         }
-        if (index < 0 && (m_buffers.size() < 8 || attempt > 0)) {
+        if (index < 0 && (m_maximumBuffers > 0 ? m_buffers.size() < m_maximumBuffers : m_buffers.size() < 8 || attempt > 0)) {
             m_buffers.push_back(Buffer());
             index = int(m_buffers.size()) - 1;
         }
@@ -406,6 +442,7 @@ void EglSurface::present(unsigned texture, int, int)
         if (!m_context || m_drawing < 0 || m_buffers[size_t(m_drawing)].texture != texture)
             return;
         index = std::exchange(m_drawing, -1);
+        m_buffers[size_t(index)].number = ++m_presented;
         m_pending.push_back({index, nullptr});
     }
     // The scene samples the texture from another context, and must not before
@@ -433,6 +470,7 @@ void EglSurface::presentShared(unsigned texture, int, int, void *sync)
         std::lock_guard lock(m_mutex);
         if (m_context && m_drawing >= 0 && m_buffers[size_t(m_drawing)].texture == texture) {
             // The frame has its sync already: the GL thread hands it over when the sync is signaled.
+            m_buffers[size_t(m_drawing)].number = ++m_presented;
             m_pending.push_back({std::exchange(m_drawing, -1), sync});
             sync = nullptr;
         }
@@ -506,6 +544,8 @@ EglSurface::Frame EglSurface::take()
             update();
         // The buffers replaced before this frame are out of the scene now.
         m_retiredFree = true;
+        // The one it showed before is free (drawingTexture()).
+        m_drawn.notify_all();
         // A frame that waited for this one to be taken can be drawn now.
         if (std::exchange(m_held, false))
             post([this] { runFrame(); });
@@ -513,7 +553,7 @@ EglSurface::Frame EglSurface::take()
     if (m_shown < 0)
         return {};
     const Buffer &buffer = m_buffers[size_t(m_shown)];
-    return {buffer.texture, buffer.width, buffer.height};
+    return {buffer.texture, buffer.width, buffer.height, buffer.number};
 }
 
 EglSurface::Image EglSurface::grab()

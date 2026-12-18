@@ -74,6 +74,25 @@ public:
     // Why createGlContext() failed last.
     const std::string &error() const { return m_error; }
 
+    // For a driver that takes the OpenGL ES calls of one thread only
+    // (YakoGL): the scene is drawn on the GL thread too.
+    //
+    // Runs `task` on the GL thread and waits for it: there the application
+    // makes the scene's display and context before the surface knows them.
+    void runOnGlThread(const std::function<void()> &task);
+    // The scene the page's context shares its textures with, made on the GL
+    // thread (runOnGlThread()).  Before the first context.  The scene's
+    // context must outlive the surface: it keeps the page's frames, in place
+    // of a context of the surface's own.
+    void setScene(EglScene scene);
+    // Called on the GL thread when it has run what the page queued, and while
+    // it has nothing to run: the application draws the scene there if it is
+    // time (take(), sceneRendered()).  It may make any context current; the
+    // surface makes the page's current again afterwards.  While it returns
+    // true it is called again within a millisecond (GlQueue::setPoll()).
+    // nullptr takes it away before what it uses goes.
+    void setGlThreadScene(std::function<bool()> scene);
+
     // Called when the scene should render: a frame is ready to be taken, or
     // the page waits for the scene's next frame.  From any thread; set it
     // before the first context is made and do not change it afterwards.
@@ -87,14 +106,23 @@ public:
     struct Frame {
         unsigned texture = 0;
         int width = 0, height = 0;
+        unsigned number = 0; // of the page's frames, counted from 1
     };
     Frame take();
+    // The frames the page presented so far.  Any thread.
+    unsigned frames() const { return m_presented; }
 
     // The scene rendered a frame: the page's animation frame that waits for
     // it runs.  Any thread.
     void sceneRendered();
     // Whether the scene renders; when it does not, a timer runs the frames, slowly.
     void setSceneVisible(bool visible) { m_sceneVisible = visible; }
+    // At most this many textures for the page's frames, for a GPU with little
+    // memory; the page waits when all are in use.  Four keep the page, the GL
+    // thread and the GPU each on a frame of their own while the scene shows a
+    // fourth.  0 (the default): about eight, more when the GPU is far behind.
+    // Before the first context.
+    void setMaximumBuffers(size_t buffers) { m_maximumBuffers = buffers; }
     // At most this many animation frames per second; 0 follows the scene, or
     // 60 per second when there is no scene.
     void setMaximumFrameRate(int framesPerSecond) { m_frameInterval = framesPerSecond > 0 ? 1000.0 / framesPerSecond : 0; }
@@ -112,6 +140,7 @@ private:
         unsigned texture = 0;
         int width = 0, height = 0;
         bool alpha = true;
+        unsigned number = 0; // of the frame in it (Frame::number)
     };
     // A frame the GPU is still drawing.  The sync is null until the GL thread
     // has reached the frame's end.
@@ -133,7 +162,9 @@ private:
     void update() const { if (onUpdate) onUpdate(); }
 
     EventLoop &m_loop;
-    const EglScene m_scene;
+    EglScene m_scene; // set at the start (setScene()), then only read
+    std::function<bool()> m_glThreadScene; // the GL thread's
+    bool m_sceneOnGlThread = false; // setScene(); the GL thread's
     std::unique_ptr<Egl> m_egl;
     void *m_display = nullptr;  // EGLDisplay
     void *m_config = nullptr;   // EGLConfig
@@ -145,6 +176,7 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // the page's thread only
     std::function<void()> m_frame;
     std::atomic<bool> m_frameWaiting{false}, m_sceneVisible{true};
+    std::atomic<unsigned> m_presented{0}; // frames; written on the page's thread only
     std::atomic<double> m_frameInterval{0}; // ms between frames, 0 when the scene paces them
     unsigned m_fallbackGeneration = 0;      // of the timer that runs frames while the scene does not
     std::chrono::steady_clock::time_point m_frameBegan{}; // the last frame; the epoch before the first
@@ -161,6 +193,7 @@ private:
     int m_shown = -1; // the buffer the scene uses
     std::vector<Buffer> m_retired; // replaced after a change of size; the scene may still use them
     bool m_retiredFree = false;
+    size_t m_maximumBuffers = 0; // setMaximumBuffers(); 0 when there is no fixed limit
 };
 
 } // namespace ewgl

@@ -21,6 +21,19 @@ config SLINT_THREE_WINDOW_BUFFERS
 	  With three, eglSwapBuffers() returns while the GPU still draws the
 	  window.  See THREE_GL_WINDOW_BUFFERS of ../three-gl.
 
+config SLINT_THREE_PAGE_FRAMES
+	int "Textures for the page's frames"
+	default 4
+	range 3 8
+	help
+	  The page draws each frame into a texture, and Slint shows it
+	  (EglSurface::setMaximumBuffers()).  With four, the page's script, the
+	  GL thread and the GPU each work on a frame of their own while Slint
+	  shows a fourth.  With three, the GL thread and the GPU take one frame
+	  after the other, and the page's script still runs beside them.  Each
+	  is width x height x 4 bytes of GPU memory (as much again on the V3D,
+	  for the tiled copy Slint samples).
+
 config SLINT_THREE_RUN_FOREVER
 	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
 

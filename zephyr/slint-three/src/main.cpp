@@ -5,17 +5,18 @@
 // Slint (../rust/src/lib.rs, ../ui/app.slint) draws the window with that
 // texture in its WebGLView.
 //
-// Everything runs on the main thread, for YakoGL takes the calls of one thread
-// only.  A frame is: the page's animation frame, the Slint window with the
-// page's newest frame, the swap.  The page and Slint each have a context
-// (EglSceneSurface).
+// YakoGL takes the calls of one thread only.  The page (V8) runs on the main
+// thread and writes its OpenGL ES calls for the GL thread of EglSurface,
+// which runs them on another core; the GL thread also draws the Slint window,
+// with the page's newest frame, at the screen's rate.  The page and Slint each
+// have a context; the page's frames are textures of both.
 
 #include "../../board-screen.h"
 #include "../../fonts.h"
 #include "../../v8/page-pool.h"
 #include "host.h"
 #include "input.h"
-#include "platform/native/eglscenesurface.h"
+#include "platform/native/eglsurface.h"
 #include "platform/native/eventloop.h"
 #include "platform/native/localdata.h"
 #include "platform/native/graphics/ewgl_graphics.h"
@@ -27,6 +28,7 @@
 #include <zephyr/sys/mem_stats.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <cstdint>
@@ -82,29 +84,26 @@ double now()
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// Where the time of a frame goes, in ms.
+// Where the time of a window goes on the GL thread, in ms.
 struct Times {
-    double page = 0;    // the page's animation frame, with the change to its context
-    double toScene = 0; // the change to Slint's context
+    double toScene = 0; // the change to Slint's context, and taking the page's frame
     double ui = 0;      // Slint
     double swap = 0;    // the swap and board_show()
-    double toPage = 0;  // the change to the page's context
-    unsigned frames = 0;
+    unsigned frames = 0;        // windows
+    unsigned newPageFrames = 0; // windows with a frame of the page the one before did not have
 
     void print(const char *what) const
     {
         const double n = std::max(frames, 1u);
-        std::printf("slint-three: %s: page %.1f ms, to Slint's context %.1f, Slint %.1f, swap %.1f, to the page's context %.1f\n",
-                    what, page / n, toScene / n, ui / n, swap / n, toPage / n);
+        std::printf("slint-three: %s: to Slint's context %.1f ms, Slint %.1f, swap %.1f\n", what, toScene / n, ui / n, swap / n);
     }
     void add(const Times &other)
     {
-        page += other.page;
         toScene += other.toScene;
         ui += other.ui;
         swap += other.swap;
-        toPage += other.toPage;
         frames += other.frames;
+        newPageFrames += other.newPageFrames;
     }
 };
 
@@ -161,15 +160,14 @@ private:
 // Reads back the page's part of the window that Slint just drew, and checks
 // that it is one frame of src/check.js: red = 40 + frame % 200, green = 255 -
 // red, blue = 128.  Two frames' colours in one window mean that Slint sampled
-// the page's texture while the GPU still wrote it.  And the frame must be the
-// newest one the page finished: EglSceneSurface gives Slint that one, so an
-// older one means that Slint read the texture before the page's frame was
-// in it.
+// the page's texture while the GPU still wrote it.  And the colour must be
+// the one of the frame EglSurface gave (EglSurface::Frame::number): another
+// means that Slint read the texture before that frame was in it.
 class PixelCheck {
 public:
-    // `pageFrames`: how many frames the page had finished when Slint's
-    // context took the newest one (EglSceneSurface::frames()).
-    void read(Ui *ui, unsigned pageFrames)
+    // `pageFrame`: the number of the page's frame in the window, from 1;
+    // 0 before the first.
+    void read(Ui *ui, unsigned pageFrame)
     {
         if (++m_windows % every != 0)
             return;
@@ -216,12 +214,12 @@ public:
         if (mixed)
             ++m_mixed;
         // check.js counts its frames from 0.
-        if (first >= 0 && pageFrames > 0) {
-            const int expected = 40 + int((pageFrames - 1) % 200);
+        if (first >= 0 && pageFrame > 0) {
+            const int expected = 40 + int((pageFrame - 1) % 200);
             if (std::abs(first - expected) > tolerance) {
                 const int behind = (expected - first + 200) % 200;
                 if (m_old < 5)
-                    std::printf("slint-three: pixel check: window %u shows the frame %d before the newest\n", m_windows, behind);
+                    std::printf("slint-three: pixel check: window %u shows the frame %d before the one it was given\n", m_windows, behind);
                 ++m_old;
             }
         }
@@ -260,25 +258,45 @@ int run()
 {
     using namespace ewgl;
 
-    BoardScreen screen;
-    if (const std::string problem = screen.open("slint-three", windowWidth, windowHeight, CONFIG_SLINT_THREE_WINDOW_BUFFERS); !problem.empty()) {
-        std::printf("slint-three: %s\n", problem.c_str());
-        return -EIO;
-    }
-    std::printf("slint-three: a window of %ux%u, %zu buffer(s)\n", unsigned(windowWidth), unsigned(windowHeight), screen.partCount);
+    // The page's thread (this one) runs V8.  The surface's GL thread runs the
+    // page's OpenGL ES calls, and everything else that calls EGL or OpenGL ES:
+    // the screen, Slint and the windows.
+    NativeEventLoop loop;
+    EglSurface surface(loop);
 
-    // Slint's context, and its window.
-    const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
-    const EGLContext uiContext = eglCreateContext(screen.display, screen.config, EGL_NO_CONTEXT, version);
-    if (!uiContext || !eglMakeCurrent(screen.display, screen.surfaces[0], screen.surfaces[0], uiContext)) {
-        std::printf("slint-three: %s\n", BoardScreen::eglFailure("making Slint's context").c_str());
+    BoardScreen screen;
+    EGLContext uiContext = EGL_NO_CONTEXT;
+    Ui *ui = nullptr;
+    std::string failure;
+    const double start = now();
+    surface.runOnGlThread([&] {
+        if (std::string problem = screen.open("slint-three", windowWidth, windowHeight, CONFIG_SLINT_THREE_WINDOW_BUFFERS); !problem.empty()) {
+            failure = std::move(problem);
+            return;
+        }
+        std::printf("slint-three: a window of %ux%u, %zu buffer(s)\n", unsigned(windowWidth), unsigned(windowHeight), screen.partCount);
+        // Slint's context, and its window.
+        const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
+        uiContext = eglCreateContext(screen.display, screen.config, EGL_NO_CONTEXT, version);
+        if (!uiContext || !eglMakeCurrent(screen.display, screen.surfaces[0], screen.surfaces[0], uiContext)) {
+            failure = BoardScreen::eglFailure("making Slint's context");
+            return;
+        }
+        ui = ui_open([](const char *name) { return reinterpret_cast<const void *>(eglGetProcAddress(name)); }, windowWidth, windowHeight);
+        if (!ui) {
+            failure = "ui_open() failed";
+            return;
+        }
+        ui_set_page_name(ui, EWGL_PAGE_NAME, sizeof(EWGL_PAGE_NAME) - 1);
+    });
+    if (!failure.empty()) {
+        std::printf("slint-three: %s\n", failure.c_str());
         return -EIO;
     }
-    double start = now();
-    Ui *const ui = ui_open([](const char *name) { return reinterpret_cast<const void *>(eglGetProcAddress(name)); }, windowWidth, windowHeight);
-    if (!ui)
-        return -EIO;
-    ui_set_page_name(ui, EWGL_PAGE_NAME, sizeof(EWGL_PAGE_NAME) - 1);
+    // The page's context shares its textures with Slint's.
+    surface.setScene({screen.display, uiContext});
+    // The textures of the page's frames take GPU memory (Kconfig).
+    surface.setMaximumBuffers(CONFIG_SLINT_THREE_PAGE_FRAMES);
 
     LocalData files;
     if (const std::string problem = files.open(reinterpret_cast<const uint8_t *>(ewgl_page_pack), ewgl_page_pack_size); !problem.empty()) {
@@ -287,21 +305,20 @@ int run()
     }
     LocalData::installed() = &files;
 
-    NativeEventLoop loop;
     // There is no network: the page and its workers (Mapbox GL JS has some)
     // get the block's files, and every other request fails.
     OfflineLocalDataHttpClient http(loop);
     NativeThreadFactory threads([](EventLoop &workerLoop) -> std::unique_ptr<HttpClient> { return std::make_unique<OfflineLocalDataHttpClient>(workerLoop); });
-    EglSceneSurface surface({screen.display, screen.config, uiContext});
 
-    // Draws the window and shows it.  With three buffers the swap returns
-    // while the GPU still draws the window, and the one before is shown: Slint
-    // draws a frame each time here, so every window has a next one.
+    // On the GL thread: draws the window with the page's frame and shows it.
+    // With three buffers the swap returns while the GPU still draws the
+    // window, and the one before is shown.
     size_t part = 0, waiting = screen.partCount;
     unsigned shown = 0;
-    int problem = 0;
+    std::atomic<int> problem{0};
     Times second, total;
     UiFrame uiFrame = {};
+    unsigned lastPageFrame = 0;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
     PixelCheck pixelCheck;
 #endif
@@ -314,7 +331,17 @@ int run()
             const double before = std::exchange(t, now());
             return t - before;
         };
-        const EglSceneSurface::Frame page = surface.enterScene(screen.surfaces[part]);
+        if (!eglMakeCurrent(screen.display, screen.surfaces[part], screen.surfaces[part], uiContext)) {
+            std::printf("slint-three: %s\n", BoardScreen::eglFailure("eglMakeCurrent (Slint's context)").c_str());
+            problem = -EIO;
+            return;
+        }
+        // Each frame of the page once, in their order; the page's next one
+        // may run now (EglSurface paces it by the windows).
+        const EglSurface::Frame page = surface.take();
+        surface.sceneRendered();
+        if (page.number != std::exchange(lastPageFrame, page.number))
+            ++second.newPageFrames;
         second.toScene += lap();
         uiFrame.time = t - start;
         uiFrame.texture = page.texture;
@@ -323,7 +350,7 @@ int run()
         if (ui_render(ui, &uiFrame))
             problem = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
-        pixelCheck.read(ui, surface.frames()); // the page does no work while Slint draws
+        pixelCheck.read(ui, page.number);
 #endif
         second.ui += lap();
         if (!eglSwapBuffers(screen.display, screen.surfaces[part])) {
@@ -340,15 +367,15 @@ int run()
 #ifdef CONFIG_YAKOGL_GPU_V3D
         gpuJobs.collect();
 #endif
-        surface.leaveScene();
-        surface.activate();
-        second.toPage += lap();
+        ++second.frames;
     };
 
     // The first window has no page yet, and gives the size of the WebGLView.
-    drawWindow();
     float viewWidth = 0, viewHeight = 0;
-    ui_view_size(ui, &viewWidth, &viewHeight);
+    surface.runOnGlThread([&] {
+        drawWindow();
+        ui_view_size(ui, &viewWidth, &viewHeight);
+    });
     std::printf("slint-three: the Slint window (%.0f ms), the page in it %.0fx%.0f\n", now() - start, double(viewWidth), double(viewHeight));
     if (problem || viewWidth < 1 || viewHeight < 1)
         return -EIO;
@@ -376,9 +403,10 @@ int run()
     Host host(Platform{loop, &http, &threads, &surface, &graphics}, options);
     host.onConsole = [](LogLevel, const std::string &text) { std::printf("slint-three: %s\n", text.c_str()); };
     int uncaught = 0;
-#ifdef SLINT_THREE_MEASURE_WEBGL
-    // The page's animation frames: the time in its callbacks, and of that
-    // the time inside WebGL calls (the binding and YakoGL, on this thread).
+
+    // The page's animation frames, on the page's thread: the time in its
+    // callbacks, and of that the time inside WebGL calls (the binding, and
+    // writing the calls for the GL thread).
     struct PageFrames {
         int frames = 0;
         double script = 0;
@@ -394,18 +422,32 @@ int run()
         {
             if (frames == 0)
                 return;
+#ifdef SLINT_THREE_MEASURE_WEBGL
             const double gl = double(glNanoseconds) / 1e6;
             std::printf("slint-three: %s: %d page frames, script %.1f ms a frame, of it in WebGL calls %.1f ms (%.0f%%, %llu calls)\n", what, frames,
                         script / frames, gl / frames, script > 0 ? gl * 100 / script : 0.0, (unsigned long long)(glCalls / uint64_t(frames)));
+#else
+            std::printf("slint-three: %s: %d page frames, script %.1f ms a frame\n", what, frames, script / frames);
+#endif
         }
     } pageSecond, pageTotal;
+    std::atomic<float> pageMs{0}; // the page's script time a frame, for Slint to show
+    double pageSecondBegan = now();
     host.onFrame = [&](double, double script, double) {
         ++pageSecond.frames;
         pageSecond.script += script;
+#ifdef SLINT_THREE_MEASURE_WEBGL
         pageSecond.glNanoseconds += host.webgl.nanoseconds;
         pageSecond.glCalls += host.webgl.count;
-    };
 #endif
+        if (const double ended = now(); ended - pageSecondBegan >= 1000) {
+            pageMs = float(pageSecond.script / pageSecond.frames);
+            pageSecond.print("the page in the last second");
+            pageTotal.add(pageSecond);
+            pageSecond = {};
+            pageSecondBegan = ended;
+        }
+    };
     host.onUncaught = [&](const JsError &error) {
         std::printf("slint-three: uncaught: %s\n%s\n", error.message.c_str(), error.stack.c_str());
         ++uncaught;
@@ -416,6 +458,7 @@ int run()
         if (!module) {
             std::printf("slint-three: %s: %s\n%s\n", EWGL_PAGE_MODULE, module.error().message.c_str(), module.error().stack.c_str());
             problem = -ENOEXEC;
+            loop.quit();
             return;
         }
         host.engine().global().set(EWGL_PAGE_GLOBAL, *module);
@@ -425,77 +468,83 @@ int run()
             host.engine().global().set("MAPBOX_ACCESS_TOKEN", host.engine().string(token));
         if (const auto evaluated = host.evaluate(std::string_view(ewgl_page, size_t(ewgl_page_size)), "scene.js"); !evaluated) {
             std::printf("slint-three: scene.js: %s\n%s\n", evaluated.error().message.c_str(), evaluated.error().stack.c_str());
+            // A page without its context says only that it has none.
+            if (!surface.error().empty())
+                std::printf("slint-three: the page's OpenGL ES context: %s\n", surface.error().c_str());
             problem = -ENOEXEC;
+            loop.quit();
         }
     });
 
-    // Slint's own parts move all the time, so the window is drawn at the
-    // screen's rate whether the page has a new frame or not.
-    double secondBegan = now();
-    std::function<void()> frame = [&] {
+    // Slint's own parts move all the time, so the GL thread draws the window
+    // at the screen's rate whether the page has a new frame or not: between
+    // the page's calls, and while it waits for them.
+    double nextWindow = now(), secondBegan = now();
+    bool quitting = false;
+    surface.setGlThreadScene([&] {
+        if (quitting)
+            return false;
         const double began = now();
-        surface.runPageFrame();
-        second.page += now() - began;
+        if (began < nextWindow)
+            return true;
+        // A window that is late does not make the next ones come sooner.
+        nextWindow = std::max(nextWindow + frameInterval, began);
         drawWindow();
-        ++second.frames;
-        board_watchdog_feed();
-
         if (float width = 0, height = 0; ui_view_size(ui, &width, &height), width != viewWidth || height != viewHeight) {
             viewWidth = width;
             viewHeight = height;
-            input::resize(host, double(width), double(height), 1);
+            loop.postFromAnyThread([&host, width, height] { input::resize(host, double(width), double(height), 1); });
         }
-        if (const double elapsed = now() - secondBegan; elapsed >= 1000) {
+        // The second ends before its lines are printed: printing takes some
+        // milliseconds of the next one.
+        if (const double ended = now(), elapsed = ended - secondBegan; elapsed >= 1000) {
             uiFrame.framesPerSecond = float(second.frames * 1000 / elapsed);
-            uiFrame.pageMs = float(second.page / second.frames);
+            uiFrame.pageMs = pageMs;
             uiFrame.uiMs = float(second.ui / second.frames);
             sys_memory_stats memory{};
             malloc_runtime_stats_get(&memory);
             v8_page_pool_stats pool{};
             v8_page_pool_get_stats(&pool);
-            std::printf("slint-three: %.1f windows per second, malloc %zu MB in use, V8's page pool %zu of %zu MB\n", double(uiFrame.framesPerSecond),
-                        memory.allocated_bytes >> 20, pool.in_use >> 20, pool.size >> 20);
-            second.print("a frame");
-#ifdef SLINT_THREE_MEASURE_WEBGL
-            pageSecond.print("in the last second");
-            pageTotal.add(pageSecond);
-            pageSecond = {};
-#endif
+            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use, V8's page pool %zu of %zu MB\n",
+                        double(uiFrame.framesPerSecond), second.newPageFrames * 1000 / elapsed, memory.allocated_bytes >> 20, pool.in_use >> 20, pool.size >> 20);
+            second.print("a window");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();
 #endif
             total.add(second);
             second = {};
-            secondBegan = now();
+            secondBegan = ended;
         }
-        if (problem)
-            loop.quit();
-        else
-            loop.postFromAnyThread(frame, std::max(0.0, frameInterval - (now() - began)));
-    };
-    loop.postFromAnyThread(frame);
+        if (problem) {
+            quitting = true;
+            loop.postFromAnyThread([&loop] { loop.quit(); });
+        }
+        return true;
+    });
 
 #ifndef CONFIG_SLINT_THREE_RUN_FOREVER
     loop.postDelayed(CONFIG_YAKOGL_BOARD_ANIMATE_S * 1000.0, [&] { loop.quit(); });
 #endif
     loop.run();
+    // What the scene uses goes with this function.
+    surface.setGlThreadScene(nullptr);
 
     std::printf("slint-three: %u windows shown, %u frames of the page, %d uncaught errors\n", shown, surface.frames(), uncaught);
-    total.print("over the run, a frame");
-#ifdef SLINT_THREE_MEASURE_WEBGL
-    pageTotal.print("over the run");
-#endif
+    total.print("over the run, a window");
+    pageTotal.add(pageSecond);
+    pageTotal.print("the page over the run");
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
         std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
-    if (problem == 0 && (surface.frames() == 0 || uncaught))
-        problem = -EIO;
+    int result = problem;
+    if (result == 0 && (surface.frames() == 0 || uncaught))
+        result = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
-    if (!pixelCheck.print() && problem == 0)
-        problem = -EIO;
+    if (!pixelCheck.print() && result == 0)
+        result = -EIO;
 #endif
-    return problem;
+    return result;
 }
 
 } // namespace

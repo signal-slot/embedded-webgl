@@ -417,9 +417,28 @@ cmake -GNinja -B build-zephyr/slint-three -S zephyr/slint-three -DBOARD=verdin_a
 ninja -C build-zephyr/slint-three
 ```
 
-Slint とページは、1 本のスレッドで交互に描く。
-YakoGL が OpenGL ES の呼び出しを 1 スレッドに限るので、Linux 版のように専用のスレッドを使えないためである。
-ページは自分のコンテキストでテクスチャに描き、Slint がそのテクスチャを部品の絵として描く（`runtime/platform/native/eglscenesurface.h`）。
+ページの JavaScript は main スレッドで動き、OpenGL ES の呼び出しは命令の列に書き込んで GL のスレッドに渡す（[glthread.md](glthread.md)）。
+YakoGL は OpenGL ES と EGL の呼び出しを 1 つのスレッドに限るので、画面、Slint のコンテキスト、Slint の描画も GL のスレッドで行う。
+GL のスレッドは、ページの呼び出しの合間に、画面の速さ（毎秒 60 回）で Slint の画面を描く。
+ページは自分のコンテキストでテクスチャに描き、Slint がそのテクスチャを部品の絵として描く（`runtime/platform/native/eglsurface.h`）。
+フレームのテクスチャは既定で 4 枚で、ページのスクリプト、GL のスレッド、GPU がそれぞれ別のフレームを扱う（`CONFIG_SLINT_THREE_PAGE_FRAMES`）。
+Raspberry Pi 4 では、GPU のメモリ（48 MB）に 4 枚目が入らないので 3 枚にする。
+
+2026-12-18 に、Verdin AM62P で Mapbox Streets（英語）を、2026-12-16 までの方式（Slint とページを main スレッドで交互に描く）と交互に 2 回ずつ動かした。
+YakoGL は #29237 を含むものである。
+
+| | 交互に描く方式 | GL のスレッド |
+| --- | --- | --- |
+| Slint の画面（毎秒） | 29.2、29.5 | 60.0、60.0 |
+| 地図の新しいフレーム（毎秒） | 29.2、29.5 | 31.5、31.4 |
+| ページの 1 フレームのスクリプト | 33.7、34.1 ms | 25.4、25.3 ms |
+| そのうち WebGL の呼び出し | 12.2、12.3 ms | 3.1、3.1 ms |
+
+Slint の計器は、地図の重さによらず毎秒 60 回動くようになった。
+地図は、スクリプトが 1 フレームに 22 ms ほどかかるので、まだ毎秒 60 フレームに届かない。
+1 フレームの区切りは画面の更新に合わせるので、22〜25 ms のフレームは 2 回の更新ごと（毎秒 30）になる。
+GL のスレッドの方式で、画素の検査（`src/check.js`）は AM62P と Raspberry Pi 4 で合格した。
+Raspberry Pi 4 では、負荷の試験（`src/load.js`）もすべての段階を通った。
 
 ![Verdin AM62P のパネルに出た Slint の画面と、その中の three.js](images/zephyr-am62p-slint-three.jpg)
 
