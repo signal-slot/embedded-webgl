@@ -191,9 +191,15 @@ void initializeV8(const EngineOptions &options)
         // A page with two workers has three heaps.  V8 lets the young
         // generation of each grow to 3 x 16 MB, and with Mapbox GL JS they do:
         // about 190 MB of heap for 70 MB of objects.  With 2 MB semi-spaces
-        // the same map takes about 80 MB of heap (docs/quick.md).  The
-        // embedder's flags come after and win.
-        static const char defaults[] = "--max-semi-space-size=2";
+        // the same map takes about 80 MB of heap (docs/quick.md).
+        // A property access that has seen more than 4 kinds of object is
+        // megamorphic: each time it looks the property up in a global cache.
+        // Mapbox GL JS has many such sites (its uniforms, for one, are about
+        // ten classes).  With up to 16 kinds tracked, the optimizing compiler
+        // checks them inline instead.  On the Verdin AM62P the script of
+        // the Streets map took 6% less time (docs/zephyr.md).  The embedder's
+        // flags come after and win.
+        static const char defaults[] = "--max-semi-space-size=2 --max-valid-polymorphic-map-count=16";
         v8::V8::SetFlagsFromString(defaults, sizeof defaults - 1);
         if (!options.flags.empty())
             v8::V8::SetFlagsFromString(options.flags.c_str(), options.flags.size());
