@@ -26,6 +26,11 @@ constexpr size_t batchSize = 64 * 1024, handOver = 16 * 1024, alignment = 16;
 constexpr size_t keptBatches = 2 * 1024 * 1024;
 // Batches the GL thread may have waiting before the calling thread waits.
 constexpr size_t maxReady = 8;
+// A buffer upload larger than this goes in pieces of this size, each in a
+// batch of its own (docs/glthread.md, 2.2): what the uploads hold in the
+// queue stays within about maxReady pieces however large they are, and no
+// block larger than a piece is asked of malloc.
+constexpr size_t uploadPiece = 256 * 1024;
 // Names: made this many at a time, and again when fewer than half are left;
 // per kind (buffers, textures, framebuffers, renderbuffers, vertex arrays).
 // A page makes buffers and textures by the hundred but only a few of the
@@ -276,7 +281,6 @@ EWGL_COPY(DeleteFramebuffers, 1, NamesBytes)
 EWGL_COPY(DeleteRenderbuffers, 1, NamesBytes)
 EWGL_COPY(DeleteTextures, 1, NamesBytes)
 EWGL_COPY(DeleteVertexArrays, 1, NamesBytes)
-EWGL_COPY(BufferSubData, 3, SubDataBytes)
 EWGL_COPY(DrawBuffers, 1, DrawBuffersBytes)
 EWGL_COPY(InvalidateFramebuffer, 2, InvalidateBytes)
 EWGL_COPY(InvalidateSubFramebuffer, 2, InvalidateSubBytes)
@@ -284,6 +288,20 @@ EWGL_COPY(BindAttribLocation, 2, StringBytes)
 EWGL_COPY(ClearBufferfv, 2, ClearBufferBytes<GLfloat>)
 EWGL_COPY(ClearBufferiv, 2, ClearBufferBytes<GLint>)
 EWGL_COPY(ClearBufferuiv, 2, ClearBufferBytes<GLuint>)
+
+// bufferSubData, in pieces of at most uploadPiece bytes.
+void bufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data)
+{
+    using Copy = CopyArgument<&Gl::BufferSubData, 3, SubDataBytes, decltype(&Gl::BufferSubData)>;
+    const auto *bytes = static_cast<const std::byte *>(data);
+    GLsizeiptr done = 0;
+    do {
+        const GLsizeiptr piece = std::min<GLsizeiptr>(size - done, GLsizeiptr(uploadPiece));
+        Copy::function(target, offset + done, piece, bytes ? bytes + done : nullptr);
+        done += piece;
+    } while (done < size);
+}
+EWGL_CHOOSE(BufferSubData, &bufferSubData)
 
 // bufferData: the size the runtime keeps for validation must be the size the
 // driver gave the buffer.  The GL thread checks; when the driver refused, it
@@ -296,7 +314,10 @@ struct BufferDataCall : Record {
 void bufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
 {
     GlQueue &queue = *GlQueue::current();
-    const size_t bytes = data && size > 0 ? size_t(size) : 0;
+    // A large upload: the store first, then its data in pieces.  The page
+    // sees the same buffer.
+    const bool pieces = data && size > 0 && size_t(size) > uploadPiece;
+    const size_t bytes = data && size > 0 && !pieces ? size_t(size) : 0;
     BufferDataCall *call = record<BufferDataCall>(queue, bytes, [](Record *r, GlQueue &q) {
         BufferDataCall *c = static_cast<BufferDataCall *>(r);
         if (q.failed())
@@ -324,6 +345,8 @@ void bufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
     if (bytes)
         memcpy(after(call), data, bytes);
     queue.written();
+    if (pieces)
+        bufferSubData(target, 0, size, data);
 }
 EWGL_CHOOSE(BufferData, &bufferData)
 
