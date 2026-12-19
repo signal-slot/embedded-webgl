@@ -448,7 +448,22 @@ three-gl: PASS
   ログのスレッドのスタックを 32 kB にしても、`CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD=0` にしても、`CONFIG_MAX_XLAT_TABLES` を 256 にしても、`CONFIG_FPU_SHARING=n` にしても、同じように止まった。
 
 イメージは、Armadillo Base OS から kexec で起動する（YakoGL の `tools/board.sh x2 run`、開発用の実行）。
-`slint-three` と Mapbox GL JS の地図は、このボードではまだ動かしていない。
+`slint-three` も同じ日に動かした（各 1 回、60 秒、ウィンドウ 1024x600、ページ 704x504、バッファ 3 枚）。
+
+| | three.js の場面 | Mapbox GL JS の地図（`src/map.js`） |
+| --- | --- | --- |
+| 判定 | 合格 | **不合格**（下） |
+| 表示したウィンドウ、ページのフレーム | 3531、3211 | 3515、3249 |
+| 最後の 1 秒のページのフレーム | 59 | 59 |
+| ページの 1 フレームのスクリプト（最後の 1 秒） | 1.3 ms | 4.9 ms |
+| V8 のページの置き場の最大（72 MB のうち） | 28 MB | 63 MB |
+
+地図は速さは出ているが、線（道路）が出ない。
+YakoGL の GC7000 のシェーダーのコンパイラが、Mapbox GL JS の `line` の頂点シェーダーを断るからである（`LoadBalancingTempsUnmeasured { num_out: 13, temps: 23, temps_max: 16 }`、YakoGL の issue #29830）。
+実機で確かめた範囲を超えるレジスタの数のシェーダーを、YakoGL は GPU に渡さない。
+最初の実行は、これを合格と判定した。ページはリンクできなかったプログラムなしで描き続け、GL のエラーも例外も出ないからである。
+そこで `slint-three` と `three-gl` は、GPU のコンパイラが断ったプログラムの数（`Host::webglProgramsNotLinked`）を出し、1 つでもあれば不合格にする。
+直した後の地図の実行は「2 programs the GPU's compiler refused」で不合格になり、`three-gl` は 0 で合格した。
 
 ### GPU と JavaScript を並列に動かす
 

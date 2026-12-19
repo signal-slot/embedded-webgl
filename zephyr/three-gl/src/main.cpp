@@ -119,7 +119,7 @@ int run()
     loop.postRepeating(1000, [] { board_watchdog_feed(); });
     loop.run();
 
-    std::printf("three-gl: %u frames shown, %d uncaught errors\n", surface.frames(), uncaught);
+    std::printf("three-gl: %u frames shown, %d uncaught errors, %u programs the GPU's compiler refused\n", surface.frames(), uncaught, host.webglProgramsNotLinked);
     if (const unsigned frames = surface.frames())
         std::printf("three-gl: the page draws %s; a frame took %.1f ms to show after render() (board_show() %.1f ms of it)\n",
                     surface.direct() ? "into the window" : "into a texture", surface.presentMilliseconds() / frames, screen.showMs / frames);
@@ -127,7 +127,8 @@ int run()
         std::printf("three-gl: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
         std::printf("three-gl: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
-    if (result == 0 && (surface.frames() == 0 || uncaught))
+    // A page draws on without a program that did not link: not a pass.
+    if (result == 0 && (surface.frames() == 0 || uncaught || host.webglProgramsNotLinked))
         result = -EIO;
     return result;
 }

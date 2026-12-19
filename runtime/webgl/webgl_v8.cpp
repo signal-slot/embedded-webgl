@@ -2481,8 +2481,10 @@ void Context::inspect(Program *program)
     GLint value = 0;
     gl.GetProgramiv(program->name, GL_LINK_STATUS, &value);
     program->linked = value != 0;
-    if (!program->linked)
+    if (!program->linked) {
+        ++m.host.webglProgramsNotLinked;
         return;
+    }
     GLint count = 0, nameLength = 0;
     gl.GetProgramiv(program->name, GL_ACTIVE_ATTRIBUTES, &count);
     gl.GetProgramiv(program->name, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &nameLength);

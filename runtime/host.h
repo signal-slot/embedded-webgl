@@ -162,6 +162,12 @@ public:
         uint64_t count = 0, nanoseconds = 0;
     } webgl;
 
+    // The programs the page linked that the OpenGL ES context refused, each
+    // counted when the page first asks for its LINK_STATUS or draws with it.
+    // A page goes on without such a program (a map without its lines), so an
+    // application that checks a run looks here.
+    unsigned webglProgramsNotLinked = 0;
+
     // How long the construction took, in milliseconds: the engine, and the Web APIs.
     // Writes the memory of the engine to the log, now and then every
     // `intervalMs` milliseconds (not again when that is 0).

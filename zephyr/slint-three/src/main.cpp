@@ -529,7 +529,7 @@ int run()
     // What the scene uses goes with this function.
     surface.setGlThreadScene(nullptr);
 
-    std::printf("slint-three: %u windows shown, %u frames of the page, %d uncaught errors\n", shown, surface.frames(), uncaught);
+    std::printf("slint-three: %u windows shown, %u frames of the page, %d uncaught errors, %u programs the GPU's compiler refused\n", shown, surface.frames(), uncaught, host.webglProgramsNotLinked);
     total.print("over the run, a window");
     pageTotal.add(pageSecond);
     pageTotal.print("the page over the run");
@@ -538,7 +538,8 @@ int run()
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
         std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
     int result = problem;
-    if (result == 0 && (surface.frames() == 0 || uncaught))
+    // A page draws on without a program that did not link: not a pass.
+    if (result == 0 && (surface.frames() == 0 || uncaught || host.webglProgramsNotLinked))
         result = -EIO;
 #ifdef CONFIG_SLINT_THREE_PIXEL_CHECK
     if (!pixelCheck.print() && result == 0)
