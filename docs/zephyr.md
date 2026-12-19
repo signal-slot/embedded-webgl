@@ -423,6 +423,33 @@ three-gl: PASS
 | 提示 | 23.7 ms | 17.6 ms |
 | そのうち `board_show()` | 6.2 ms | 0.1 ms |
 
+### Armadillo-X2（i.MX 8M Plus、GC7000UL）
+
+`three-gl` の three.js の場面が、Armadillo-X2 の HDMI の画面（1920x1080）に、毎秒 60 フレームで出た（2026-12-19、1 回、60 秒）。
+画面は見ていない。確かめたのはコンソールの出力だけである。
+
+| | |
+| --- | --- |
+| three.js | r187、WebGL 2.0（OpenGL ES 3.0 YakoGL）、Vivante GC7000UL |
+| ウィンドウ | 1024x600、バッファ 3 枚、画面がその場で走査する（コピーなし） |
+| 表示したフレーム | 3536（1 秒ごとの値の中央は 59.9、最初の 1 秒は 31.8） |
+| `render()` | 1.1 ms（1 秒ごとの値で最も多いもの） |
+| GL のエラー、捕まえられなかった例外 | 0、0 |
+| V8 のページの置き場（ポインター圧縮あり） | 56 MB のうち最大 28 MB |
+| malloc | 最大 8 MB |
+
+バッファが 1 枚で、ウィンドウを画面にコピーする設定では、毎秒約 29.5 フレームだった（1 回。1 フレーム 34.6 ms のうち `board_show()` が 20.4 ms）。
+
+このイメージは、まだリポジトリだけでは作れない。次の 3 つが YakoGL の側に残っている。
+
+- YakoGL の `examples/zephyr.cmake` に Armadillo-X2 がない（YakoGL の issue #29796）。試したときは、作業用の YakoGL に、このボードを i.MX8MP のボード層に結び付け、`glmark2` のサンプルの X2 用の設定とオーバーレイを使う変更を入れた。
+- YakoGL の i.MX8MP の設定は `CONFIG_FPU_SHARING=n` で、アプリケーションの設定より後に読まれる。V8 は複数のスレッドで浮動小数点を使うので、`-DCONFIG_FPU_SHARING=y` を渡した（issue #29797）。
+- Zephyr の既定のログ（溜めて別のスレッドが出す方式）のままだと、最初の 1 行が出る前に止まる（issue #29811、原因は分かっていない）。`boards/armadillo_x2_mimx8ml8_a53.conf` は、回避策として `CONFIG_LOG_MODE_IMMEDIATE=y` にしている。
+  ログのスレッドのスタックを 32 kB にしても、`CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD=0` にしても、`CONFIG_MAX_XLAT_TABLES` を 256 にしても、`CONFIG_FPU_SHARING=n` にしても、同じように止まった。
+
+イメージは、Armadillo Base OS から kexec で起動する（YakoGL の `tools/board.sh x2 run`、開発用の実行）。
+`slint-three` と Mapbox GL JS の地図は、このボードではまだ動かしていない。
+
 ### GPU と JavaScript を並列に動かす
 
 ここまでの版では、GPU が描き終わるまで JavaScript が待ち、JavaScript の実行中は GPU が空いていた。
@@ -829,7 +856,8 @@ YakoGL の描画の段階ごとの時間で見ると、この待ちは GL の段
   バッファは最初の表示だけで 512 の 2.4 倍なので、YakoGL はバッファについて 512 を超えた分をヒープに置くようにした（PR #29186、YakoGL 本体 9d4626a5b7）。
   AM62P で、ページのファイルの塊に入れた Streets のタイルを東京で出すと（下の「Canvas 2D と Streets」）、生きているバッファが 574 まで増え、GL のエラーはなかった（2026-12-17、2 回）。
   これより前の YakoGL 本体（16116ded90）では、同じ地図で `glGenBuffers` が `GL_OUT_OF_MEMORY` を出した。
-- **Verdin iMX8MP は未対応**：YakoGL のこのボードの設定は、FPU のレジスタをスレッドごとに保存しない（`CONFIG_FPU_SHARING=n`）。V8 は複数のスレッドで浮動小数点を使うので、そのままでは動かせないと見ている。試していない。
+- **i.MX 8M Plus は Armadillo-X2 だけで、`three-gl` だけ**：上の「Armadillo-X2」のとおり、YakoGL の側の 3 つの変更を待っている。Verdin iMX8MP 向けには `three-gl` がリンクできることだけを確かめた（実機では動かしていない）。
+- **i.MX 8M Nano は未対応**：YakoGL の GC7000UL のバックエンドは、i.MX 8M Plus の GPU（rev 0x6204）でだけ作って試してある。Nano の GPU との違いは調べていない。
 - **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が V8 のページの置き場と malloc の領域の大きさを決める（「V8 のページの置き場」）。
   RAM を増やすと、YakoGL の GPU 用の 48 MB の別名が、YakoGL のボード層が決めるカーネルのアドレス空間（256 MB）に入らなくなる。起動してすぐ `insufficient virtual address space` で止まる。そのため、このスニペットはアドレス空間も 512 MB にする（YakoGL の issue #29104）。
   malloc の領域が 36 MB のままだと、`slint-three` はページを始めたところで malloc が尽きた。成功した実行の malloc の最大は 33 MB で、領域の 36 MB より小さかった。V8 が位置を揃えて取るブロックの間に使えない隙間ができるためで、AM62P の地図で同じことを確かめ、ページの置き場を設けた（「V8 のページの置き場」）。
