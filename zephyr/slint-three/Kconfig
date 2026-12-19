@@ -34,6 +34,13 @@ config SLINT_THREE_PAGE_FRAMES
 	  is width x height x 4 bytes of GPU memory (as much again on the V3D,
 	  for the tiled copy Slint samples).
 
+config SLINT_THREE_V8_FLAGS
+	string "More flags for V8, for a measurement"
+	default ""
+	help
+	  Given to V8 after the runtime's own flags, as on its command line:
+	  "--no-maglev --trace-gc".  V8 prints what it does not know.
+
 config SLINT_THREE_RUN_FOREVER
 	bool "Run until the board is reset (ignore YAKOGL_BOARD_ANIMATE_S)"
 

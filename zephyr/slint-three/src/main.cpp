@@ -383,7 +383,7 @@ int run()
 
     HostOptions options;
     // Threads have 1 MB of stack (prj.conf); V8 must stop well before.
-    options.engine.flags = "--stack-size=768";
+    options.engine.flags = "--stack-size=768 " CONFIG_SLINT_THREE_V8_FLAGS;
     options.environment.width = int(viewWidth);
     options.environment.height = int(viewHeight);
     options.environment.screenWidth = int(windowWidth);
