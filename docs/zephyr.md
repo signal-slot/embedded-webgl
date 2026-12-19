@@ -440,12 +440,16 @@ three-gl: PASS
 
 バッファが 1 枚で、ウィンドウを画面にコピーする設定では、毎秒約 29.5 フレームだった（1 回。1 フレーム 34.6 ms のうち `board_show()` が 20.4 ms）。
 
-このイメージは、まだリポジトリだけでは作れない。次の 3 つが YakoGL の側に残っている。
+このイメージは、まだリポジトリだけでは作れない。次の 2 つが YakoGL の側に残っている。
 
 - YakoGL の `examples/zephyr.cmake` に Armadillo-X2 がない（YakoGL の issue #29796）。試したときは、作業用の YakoGL に、このボードを i.MX8MP のボード層に結び付け、`glmark2` のサンプルの X2 用の設定とオーバーレイを使う変更を入れた。
 - YakoGL の i.MX8MP の設定は `CONFIG_FPU_SHARING=n` で、アプリケーションの設定より後に読まれる。V8 は複数のスレッドで浮動小数点を使うので、`-DCONFIG_FPU_SHARING=y` を渡した（issue #29797）。
-- Zephyr の既定のログ（溜めて別のスレッドが出す方式）のままだと、最初の 1 行が出る前に止まる（issue #29811、原因は分かっていない）。`boards/armadillo_x2_mimx8ml8_a53.conf` は、回避策として `CONFIG_LOG_MODE_IMMEDIATE=y` にしている。
-  ログのスレッドのスタックを 32 kB にしても、`CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD=0` にしても、`CONFIG_MAX_XLAT_TABLES` を 256 にしても、`CONFIG_FPU_SHARING=n` にしても、同じように止まった。
+
+YakoGL は 0ecbb83305 以降が要る。
+それより前は、Zephyr の既定のログ（溜めて別のスレッドが出す方式）のままだと、最初の 1 行が出る前に止まった（issue #29811）。
+YakoGL のボード層が、スレッドがまだない `PRE_KERNEL_1` で記録を書くときに `log_flush()` で眠り、スケジューラがアイドルスレッドなしで動いたためである。
+上の表の実行は、回避策として `CONFIG_LOG_MODE_IMMEDIATE=y` で行った。
+修正の後、既定のログのまま `three-gl` と `slint-three`（three.js の場面）を 1 回ずつ動かし、どちらも合格した（3537 フレーム、3531 ウィンドウ）。
 
 イメージは、Armadillo Base OS から kexec で起動する（YakoGL の `tools/board.sh x2 run`、開発用の実行）。
 `slint-three` も同じ日に動かした（各 1 回、60 秒、ウィンドウ 1024x600、ページ 704x504、バッファ 3 枚）。
