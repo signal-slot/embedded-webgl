@@ -52,6 +52,13 @@ config SLINT_THREE_PIXEL_CHECK
 	  and fails the run if it holds more than one frame's colour: Slint
 	  then read the page's texture while the GPU still wrote it.
 
+config SLINT_THREE_SHOW_THREAD
+	bool "Show the window on a thread of its own"
+	help
+	  For a board whose board_show() waits for the screen's next refresh
+	  (i.MX 8M Plus).  The GL thread then runs the page's OpenGL ES calls
+	  during that wait.  Needs three window buffers.
+
 rsource "../Kconfig.v8"
 
 source "Kconfig.zephyr"

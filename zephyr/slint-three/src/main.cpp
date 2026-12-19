@@ -331,6 +331,12 @@ int run()
             const double before = std::exchange(t, now());
             return t - before;
         };
+        // The part drawn into now was on the screen until the last show.  The
+        // wait counts as "to Slint's context" in the times printed: it is
+        // long only when the windows come faster than the screen takes them.
+#ifdef CONFIG_SLINT_THREE_SHOW_THREAD
+        screen.waitShown();
+#endif
         if (!eglMakeCurrent(screen.display, screen.surfaces[part], screen.surfaces[part], uiContext)) {
             std::printf("slint-three: %s\n", BoardScreen::eglFailure("eglMakeCurrent (Slint's context)").c_str());
             problem = -EIO;
@@ -360,7 +366,11 @@ int run()
         if (!screen.pipelined())
             screen.show(part);
         else if (const size_t complete = std::exchange(waiting, part); complete < screen.partCount)
+#ifdef CONFIG_SLINT_THREE_SHOW_THREAD
+            screen.showLater(complete);
+#else
             screen.show(complete);
+#endif
         part = (part + 1) % screen.partCount;
         ++shown;
         second.swap += lap();

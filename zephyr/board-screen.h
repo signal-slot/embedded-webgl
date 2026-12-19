@@ -10,9 +10,12 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
+#include <thread>
 
 // The window of the board layer and its EGL surfaces.  With several buffers it
 // is that many times as high, and each part of it is a surface.
@@ -106,4 +109,61 @@ struct BoardScreen {
         }
         board_watchdog_feed();
     }
+
+    // show() on a thread of the screen's own, for a board whose board_show()
+    // waits for the screen's next refresh (i.MX 8M Plus): the caller's thread
+    // goes on meanwhile.  One show at a time: a second one waits for the first.
+    void showLater(size_t index)
+    {
+        std::unique_lock lock(m_showMutex);
+        if (!m_showThread.joinable())
+            m_showThread = std::thread([this] { showLoop(); });
+        m_showChanged.wait(lock, [this] { return m_showAsked == none; });
+        m_showAsked = index;
+        m_showChanged.notify_all();
+    }
+    // Waits until the part given to showLater() is on the screen.  Call it
+    // before drawing into the part that was on the screen until then.
+    void waitShown()
+    {
+        std::unique_lock lock(m_showMutex);
+        m_showChanged.wait(lock, [this] { return m_showAsked == none; });
+    }
+
+    ~BoardScreen()
+    {
+        if (!m_showThread.joinable())
+            return;
+        {
+            std::lock_guard lock(m_showMutex);
+            m_showEnds = true;
+        }
+        m_showChanged.notify_all();
+        m_showThread.join();
+    }
+
+private:
+    static constexpr size_t none = SIZE_MAX;
+
+    void showLoop()
+    {
+        std::unique_lock lock(m_showMutex);
+        for (;;) {
+            m_showChanged.wait(lock, [this] { return m_showAsked != none || m_showEnds; });
+            if (m_showAsked == none)
+                return;
+            const size_t index = m_showAsked;
+            lock.unlock();
+            show(index);
+            lock.lock();
+            m_showAsked = none;
+            m_showChanged.notify_all();
+        }
+    }
+
+    std::mutex m_showMutex;
+    std::condition_variable m_showChanged;
+    size_t m_showAsked = none; // the part to show, until it is on the screen
+    bool m_showEnds = false;
+    std::thread m_showThread;
 };
