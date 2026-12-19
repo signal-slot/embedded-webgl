@@ -13,13 +13,28 @@ config EWGL_V8_PAGE_POOL_MB
 	  malloc's heap, holds V8's blocks of 256 kB or more instead.  When it is
 	  full, malloc's heap serves them as before.  0: no pool.
 
+config EWGL_V8_POINTER_COMPRESSION
+	bool "Link the V8 built with pointer compression"
+	depends on EWGL_V8_PAGE_POOL_MB > 0 && ARM64_VA_BITS > 32
+	help
+	  V8's heap keeps its pointers as 32-bit offsets from the base of a
+	  cage, 4 GB of addresses: the heap is smaller, and a Mapbox GL JS map's
+	  script took a fifth less time on the Verdin AM62P.  The application
+	  maps the page pool at the cage, at 4 GB of virtual addresses, and V8
+	  takes every block from it, also the ones smaller than 256 kB: when the
+	  pool is full, malloc's heap does not serve them.  The pool's size
+	  must be a multiple of 2 MB.  All isolates share one code range, which
+	  is the whole code area.  Needs the V8 that
+	  V8_ZEPHYR_POINTER_COMPRESSION=1 tools/build-v8-zephyr.sh builds.
+
 config EWGL_V8_CODE_AREA_MB
 	int "Memory kept for V8's machine code, in MB"
 	default 32
 	range 0 4096
 	help
 	  V8's compilers put their machine code in a code range of 8 MB for
-	  each isolate: the window, and each worker.  The code ranges come from
+	  each isolate: the window, and each worker (with pointer compression,
+	  in one range for all of them, the whole area).  The code ranges come from
 	  this area, whose page table entries are made when the image starts,
 	  so that making a range executable changes only a bit in them while
 	  other CPUs run.  A multiple of 2 MB.  When the area is full, an

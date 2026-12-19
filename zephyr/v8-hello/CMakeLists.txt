@@ -7,8 +7,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(v8_hello)
 
 # V8 built for Zephyr (tools/build-v8-zephyr.sh); without it, the skeleton.
-set(V8_ZEPHYR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/v8-build/v8" CACHE PATH "V8 checkout")
-set(V8_ZEPHYR_OUT "${V8_ZEPHYR_DIR}/out/zephyr-arm64" CACHE PATH "V8 build directory for Zephyr")
+include(../v8/out.cmake)
 
 # ../v8/application.c: what V8 asks of the application it is linked into.
 target_sources(app PRIVATE src/main.cpp ../v8/application.c)

@@ -92,7 +92,9 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
-V8 の主な設定は、JIT あり（Sparkplug、Maglev、TurboFan）、WebAssembly なし、ポインタ圧縮なし、国際化（ICU）なしである。
+V8 の主な設定は、JIT あり（Sparkplug、Maglev、TurboFan）、WebAssembly なし、国際化（ICU）なしである。
+ポインター圧縮は、なしとありの 2 つのビルドがある（下の「ポインター圧縮」）。
+実機の `slint-three` と `three-gl` は圧縮ありを使うので、`V8_ZEPHYR_POINTER_COMPRESSION=1 tools/build-v8-zephyr.sh` も実行しておく。
 出力先は `V8_ZEPHYR_OUT` で変えられる。
 
 ### JIT の機械語を置くメモリ
@@ -245,8 +247,12 @@ SMP ありでビルドした V8 は、SMP なしの Raspberry Pi 4 のイメー�
 **ポインター圧縮**は、V8 のヒープの中のポインターを、4 GB のアドレスの範囲（ケージ）の先頭からの 32 ビットの差で持つ方式である。
 ヒープが小さくなり、読み書きするメモリが減る。
 `V8_ZEPHYR_POINTER_COMPRESSION=1 tools/build-v8-zephyr.sh` で、この方式の V8 を `out/zephyr-arm64-pc` にビルドする。
-アプリケーションは `-DV8_ZEPHYR_OUT=<V8>/out/zephyr-arm64-pc` で、それをリンクする。
-`application.c` は、V8 の `v8-gn.h` の `V8_COMPRESS_POINTERS` を見て、下のやり方に切り替わる。
+アプリケーションは、Kconfig の `CONFIG_EWGL_V8_POINTER_COMPRESSION=y`（`zephyr/Kconfig.v8`）で、それをリンクする（`zephyr/v8/out.cmake`）。
+`slint-three` と `three-gl` は、AM62P と Raspberry Pi 4 のボードの設定でこれを有効にしている。
+圧縮なしで作るときは、`-DCONFIG_EWGL_V8_POINTER_COMPRESSION=n` を渡す。
+QEMU のアプリケーションと `map-quick` は圧縮なしのままである（圧縮ありでは試していない）。
+`-DV8_ZEPHYR_OUT=` で V8 を直接指定することもできる。
+その V8 が設定と違う方式なら、`application.c` がビルドを止める（V8 の `v8-gn.h` の `V8_COMPRESS_POINTERS` を見る）。
 
 V8 はケージを、4 GB の倍数の位置に予約する。
 Zephyr にはアドレスだけの予約がなく、RAM も 4 GB の倍数の位置にあるとは限らない（AM62P の RAM は 2 GB から始まる）。
@@ -513,6 +519,13 @@ YakoGL は、描画ごとの処理を減らした変更（#29266 から #29274�
 6 回とも合格し、画面の色の検査も通った。
 スクリプトは約 2 割短くなった。
 置き場の使用が増えたのは、256 kB より小さなブロックも置き場の 1 単位（256 kB）を使うからである。
+
+日本語の Streets でも、交互に 2 回ずつ動かした（2026-12-19、ボードの既定の設定のイメージと、圧縮を切ったイメージ）。
+スクリプトは 19.9、19.9 ms から 16.9、17.1 ms になり、置き場の最大は 82、83 MB から 84、84 MB になった。
+4 回とも合格し、画面の色の検査も通った。
+
+Raspberry Pi 4 の Mapbox GL JS の地図（`src/map.js`）は、既定の設定（圧縮あり）と圧縮なしで 1 回ずつ動かし、どちらも合格した。
+地図は毎秒約 58 フレームで変わらず、スクリプトは 3.0 ms から 2.8 ms に、置き場の最大は 72 MB のうち 56 MB から 62 MB になった。
 
 Raspberry Pi 4 では、Streets のファイルを入れたイメージが RAM の領域に収まらないので、負荷の試験（`src/load.js`）で比べた（各 1 回、YakoGL は同じ main）。
 どちらもすべての段階を通り、毎秒のフレームはどの段階も上限の 60 付近で変わらなかった。

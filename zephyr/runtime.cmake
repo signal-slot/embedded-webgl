@@ -8,8 +8,14 @@
 # headers, those and the PRELUDE files, get zephyr-prelude.h first.
 
 set(REPO "${CMAKE_CURRENT_LIST_DIR}/..")
-set(V8_ZEPHYR_DIR "${REPO}/third_party/v8-build/v8" CACHE PATH "V8 checkout")
-set(V8_ZEPHYR_OUT "${V8_ZEPHYR_DIR}/out/zephyr-arm64" CACHE PATH "V8 build directory for Zephyr")
+include("${CMAKE_CURRENT_LIST_DIR}/v8/out.cmake")
+if(NOT EXISTS "${V8_ZEPHYR_OUT}/obj/libv8_monolith.a")
+  if(CONFIG_EWGL_V8_POINTER_COMPRESSION)
+    message(FATAL_ERROR "No V8 in ${V8_ZEPHYR_OUT}: build it with V8_ZEPHYR_POINTER_COMPRESSION=1 tools/build-v8-zephyr.sh")
+  else()
+    message(FATAL_ERROR "No V8 in ${V8_ZEPHYR_OUT}: build it with tools/build-v8-zephyr.sh")
+  endif()
+endif()
 set(MAPBOX_GL_JS_DIR "${REPO}/third_party/mapbox-gl-js/npm/dist" CACHE PATH "The bundle's directory")
 
 # A Mapbox access token, compiled into the image: <file> has a line

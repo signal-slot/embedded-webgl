@@ -23,6 +23,15 @@
 #include "v8-gn.h"
 #endif
 
+/* The option chooses the V8 (out.cmake); a V8 given by hand must be that kind,
+ * or the image's memory is laid out for the other one. */
+#if defined(CONFIG_EWGL_V8_POINTER_COMPRESSION) && !defined(V8_COMPRESS_POINTERS)
+#error "CONFIG_EWGL_V8_POINTER_COMPRESSION=y, but the V8 of V8_ZEPHYR_OUT has no pointer compression."
+#endif
+#if !defined(CONFIG_EWGL_V8_POINTER_COMPRESSION) && defined(V8_COMPRESS_POINTERS)
+#error "The V8 of V8_ZEPHYR_OUT has pointer compression: set CONFIG_EWGL_V8_POINTER_COMPRESSION=y."
+#endif
+
 #if !defined(CONFIG_THREAD_STACK_INFO)
 #error "V8 needs CONFIG_THREAD_STACK_INFO to find the stack of a thread."
 #endif
