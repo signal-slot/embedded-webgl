@@ -145,6 +145,8 @@ Platform *platform = nullptr;
 std::atomic<unsigned> memoryPressureCalls{0};
 
 #if defined(__ZEPHYR__)
+// zephyr/out-of-memory.cpp: prints how much of malloc and of V8's page pool is in use.
+extern "C" void ewgl_print_memory(void);
 // zephyr/v8/application.c: the page pool calls this when it fills.
 extern "C" void v8_page_pool_set_pressure_handler(void (*handler)(void));
 // zephyr/v8/application.c: the bytes of the memory for machine code (all of
@@ -777,6 +779,16 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     d->isolate = v8::Isolate::Allocate();
     platform->add(d->isolate, std::make_shared<ForegroundRunner>(d->isolate, options.post, d->alive, [engine = engine.get()] { engine->runMicrotasks(); }));
     v8::Isolate::Initialize(d->isolate, params);
+    // V8 stops the process when it finds no memory.  Its own message names
+    // only the place ("Zone", "CodeRange"); this adds what asked and, on
+    // Zephyr, which of the image's memories was full.
+    d->isolate->SetOOMErrorHandler([](const char *location, const v8::OOMDetails &details) {
+        std::fprintf(stderr, "engine: V8 found no memory in %s (%s%s%s)\n", location, details.is_heap_oom ? "the JavaScript heap" : "outside the JavaScript heap",
+                     details.detail ? ", " : "", details.detail ? details.detail : "");
+#if defined(__ZEPHYR__)
+        ewgl_print_memory();
+#endif
+    });
     d->isolate->SetData(0, d);
     d->codeCacheDirectory = options.codeCacheDirectory;
     d->post = options.post;

@@ -11,6 +11,31 @@
 
 extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 
+// zephyr/v8/page-pool.h, declared here because not every image has V8's pool.
+struct v8_page_pool_stats {
+    size_t size, in_use, peak;
+    unsigned missed, pressure;
+};
+extern "C" __attribute__((weak)) void v8_page_pool_get_stats(v8_page_pool_stats *stats);
+
+// The memory of the image in one line, for a message about a stop for lack of
+// memory (runtime/engine/v8/engine_v8.cpp calls it when V8 gives up).
+extern "C" void ewgl_print_memory(void)
+{
+#ifdef CONFIG_SYS_HEAP_RUNTIME_STATS
+    sys_memory_stats stats{};
+    if (malloc_runtime_stats_get(&stats) == 0)
+        printk("memory: malloc %zu KB in use, %zu KB free, at most %zu KB in use\n", stats.allocated_bytes >> 10, stats.free_bytes >> 10,
+               stats.max_allocated_bytes >> 10);
+#endif
+    if (v8_page_pool_get_stats) {
+        v8_page_pool_stats pool{};
+        v8_page_pool_get_stats(&pool);
+        printk("memory: V8's page pool %zu of %zu KB in use, at most %zu KB, %u blocks from malloc\n", pool.in_use >> 10, pool.size >> 10, pool.peak >> 10,
+               pool.missed);
+    }
+}
+
 namespace {
 
 [[noreturn]] void outOfMemory()
