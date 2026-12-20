@@ -454,10 +454,26 @@ Mapbox GL JS の地図（`src/map.js`）は、YakoGL 305930ebbb で合格した�
   これで地図は毎秒約 43 になった（1 回、合格）。three.js の場面は毎秒 60.0 ウィンドウで合格した（1 回）。
 - 残りは `glDrawElements` の CPU の時間である。線の描画が 1 フレームに 8 回あり、1 回に約 2.4 ms かかる（GL スレッドの 1 秒のうち 764 ms）。
   線のプログラムの 16 KiB の uniform ブロックを、描画のたびに写しているためである（AM62P で直したものと同じ。Vivante 側は YakoGL の issue #30030）。
-  その修正の PR #30043（02fab4a028、まだ YakoGL の main にない）で動かすと、地図は毎秒 59.6〜59.8 フレーム、ウィンドウは毎秒 60.0 で、合格した（1 回）。
+  その修正（PR #30043）が入った YakoGL の main（81b545d259）で動かすと、地図は毎秒 59.6〜60.0 フレーム、ウィンドウは毎秒 60.0 で、合格した（1 回、断られたプログラム 0 個、GL のエラーなし）。
   GL スレッドが呼び出しを実行していた時間は、1 秒のうち 818 ms から 119〜136 ms になり、1 ms 以上かかる `glDrawElements` はなくなった。
 
 このボードの画面は見ていない（NanoKVM は、このイメージの絵を取り込めない）。
+
+Streets の地図（「Canvas 2D と Streets」のページ。タイルはページのファイルの塊に入れる）は、このボードではまだ動かない。
+起動して約 3 秒で、V8 が `Fatal process out of memory: Zone` で止まった（2026-12-20、1 回、YakoGL 81b545d259）。
+イメージが使える RAM は 256 MB で、これは Linux が kexec のために空けてある領域の大きさである。
+Streets は AM62P で、V8 のページの置き場を 104 MB まで、malloc を 58 MB まで使った。
+このボードの設定は、置き場が 72 MB、malloc の領域が 24 MB で、それでイメージは 256 MB のうち 240 MB を占める。
+
+| 256 MB の中身（Streets のイメージ） | 大きさ |
+| --- | --- |
+| V8 のページの置き場 | 72 MB |
+| V8 のコードの領域 | 24 MB |
+| malloc の領域 | 24 MB |
+| カーネルのヒープ | 8 MB |
+| YakoGL の固定の領域（描画の状態 31 MB、コンテキスト 9 MB、プログラム 4 MB、シェーダーのコンパイラ 5 MB） | 約 50 MB |
+| プログラムのコード | 25 MB |
+| 読むだけのデータ（うち Streets のタイルとフォントが約 22 MB） | 28 MB |
 
 ログについては、YakoGL は 0ecbb83305 以降が要る。
 それより前は、Zephyr の既定のログ（溜めて別のスレッドが出す方式）のままだと、最初の 1 行が出る前に止まった（issue #29811）。
@@ -933,7 +949,7 @@ YakoGL の描画の段階ごとの時間で見ると、この待ちは GL の段
   バッファは最初の表示だけで 512 の 2.4 倍なので、YakoGL はバッファについて 512 を超えた分をヒープに置くようにした（PR #29186、YakoGL 本体 9d4626a5b7）。
   AM62P で、ページのファイルの塊に入れた Streets のタイルを東京で出すと（下の「Canvas 2D と Streets」）、生きているバッファが 574 まで増え、GL のエラーはなかった（2026-12-17、2 回）。
   これより前の YakoGL 本体（16116ded90）では、同じ地図で `glGenBuffers` が `GL_OUT_OF_MEMORY` を出した。
-- **i.MX 8M Plus は Armadillo-X2 だけで、`three-gl` だけ**：上の「Armadillo-X2」のとおり、YakoGL の側の 3 つの変更を待っている。Verdin iMX8MP 向けには `three-gl` がリンクできることだけを確かめた（実機では動かしていない）。
+- **i.MX 8M Plus は Armadillo-X2 だけ**：上の「Armadillo-X2」のとおり、`three-gl`、`slint-three` の three.js の場面、Mapbox の地図（`src/map.js`）が毎秒 60 で動く。Streets の地図は RAM が足りず動かない。Verdin iMX8MP 向けには `three-gl` がリンクできることだけを確かめた（実機では動かしていない）。
 - **i.MX 8M Nano は未対応**：YakoGL の GC7000UL のバックエンドは、i.MX 8M Plus の GPU（rev 0x6204）でだけ作って試してある。Nano の GPU との違いは調べていない。
 - **Raspberry Pi 4 の RAM**：JIT 付きの V8 は、イメージを約 11 MB 大きくし、malloc も多く使う。YakoGL のボード層が与える 144 MB には入らないので、`zephyr/snippets/ewgl-v8` が `slint-three` と `three-gl` の Raspberry Pi 4 のイメージの RAM を 256 MB にし、アプリケーションの `boards/rpi_4b.conf` が V8 のページの置き場と malloc の領域の大きさを決める（「V8 のページの置き場」）。
   RAM を増やすと、YakoGL の GPU 用の 48 MB の別名が、YakoGL のボード層が決めるカーネルのアドレス空間（256 MB）に入らなくなる。起動してすぐ `insufficient virtual address space` で止まる。そのため、このスニペットはアドレス空間も 512 MB にする（YakoGL の issue #29104）。
