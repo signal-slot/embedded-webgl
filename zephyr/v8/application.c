@@ -14,6 +14,7 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "page-pool.h"
 
@@ -487,12 +488,6 @@ void *v8_zephyr_allocate_code(size_t size, size_t alignment)
 	return code_allocate(size, alignment);
 }
 
-void v8_zephyr_free(void *address)
-{
-	if (!pool_free(address) && !code_free(address)) {
-		free(address);
-	}
-}
 
 #define DESC_VALID      BIT64(0)
 #define DESC_TABLE      BIT64(1) /* at levels 0 to 2: the next table, not a block */
@@ -604,7 +599,258 @@ static int cage_map(void)
 	return 0;
 }
 SYS_INIT(cage_map, POST_KERNEL, 0);
+
+/* Reservations (V8's patch 0013): addresses that get memory only where V8
+ * commits it.
+ *
+ * V8 keeps tables that it indexes without a bounds check: the JavaScript
+ * dispatch table and the tables of external pointers.  Each isolate reserves
+ * the addresses of a whole table (4 MB and three times 2 MB here) and commits
+ * 64 kB segments of it as entries are used.  A Mapbox GL JS map uses a few
+ * hundred kB of each isolate's 10 MB.  When a reservation was plain memory,
+ * the page and its two workers held 30 MB of the pool for that.
+ *
+ * A reservation is a range of addresses above the cage.  Memory comes from
+ * the pool in its units of 256 kB: a unit is mapped into the range when V8
+ * commits a first page of that part, and it goes back to the pool when the
+ * last of its pages is decommitted.  Pages that are not committed hold zeros
+ * while their unit is mapped, so a page V8 commits always reads as zeros.
+ *
+ * Mapping and unmapping while other CPUs run is what arch_mem_map() and
+ * arch_mem_unmap() are for: they take the lock of the page tables and tell
+ * every CPU to forget its cached entries.  No entry that maps other memory
+ * changes: the ranges are at multiples of 2 MB, apart from everything else. */
+void arch_mem_unmap(void *addr, size_t size);
+
+#define RESERVE_BASE  (CAGE_BASE + ((uintptr_t)4 << 30))
+#define RESERVE_ALIGN (2u * 1024u * 1024u)
+#define RESERVE_BYTES ((size_t)256 << 20) /* of addresses */
+#define RESERVE_MAX   64
+#define RESERVE_PAGE  4096u
+#define PAGES_IN_UNIT (POOL_UNIT / RESERVE_PAGE)
+BUILD_ASSERT(CONFIG_ARM64_VA_BITS > 33, "The reservations are at 8 GB of addresses.");
+
+struct reservation {
+	uintptr_t base; /* 0: the slot is free */
+	size_t size;    /* a multiple of RESERVE_ALIGN */
+	/* For each unit of the range: its memory in the pool, or NULL. */
+	void **unit;
+	/* For each unit: how many of its pages are committed. */
+	uint8_t *unit_pages;
+	/* For each page: bit 0 of committed[page / 8] << (page % 8). */
+	uint8_t *committed;
+};
+static struct reservation reservations[RESERVE_MAX];
+static K_MUTEX_DEFINE(reserve_lock);
+
+static struct reservation *reservation_of(uintptr_t address)
+{
+	for (size_t i = 0; i < RESERVE_MAX; ++i) {
+		struct reservation *r = &reservations[i];
+
+		if (r->base != 0 && address >= r->base && address - r->base < r->size) {
+			return r;
+		}
+	}
+	return NULL;
+}
+
+void *v8_zephyr_reserve(size_t size, size_t alignment)
+{
+	if (!cage_ready || size == 0 || size > RESERVE_BYTES) {
+		return NULL;
+	}
+	size = ROUND_UP(size, RESERVE_ALIGN);
+	alignment = MAX(alignment, RESERVE_ALIGN);
+	const size_t units = size / POOL_UNIT;
+	struct reservation made = {
+		.size = size,
+		.unit = calloc(units, sizeof(void *)),
+		.unit_pages = calloc(units, 1),
+		.committed = calloc(DIV_ROUND_UP(size / RESERVE_PAGE, 8), 1),
+	};
+	struct reservation *slot = NULL;
+
+	k_mutex_lock(&reserve_lock, K_FOREVER);
+	if (made.unit != NULL && made.unit_pages != NULL && made.committed != NULL) {
+		/* Free addresses: at the start of the range, or after a reservation. */
+		for (size_t after = 0; after <= RESERVE_MAX && made.base == 0; ++after) {
+			uintptr_t base = RESERVE_BASE;
+
+			if (after > 0) {
+				const struct reservation *r = &reservations[after - 1];
+
+				if (r->base == 0) {
+					continue;
+				}
+				base = r->base + r->size;
+			}
+			base = ROUND_UP(base, alignment);
+			bool is_free = base - RESERVE_BASE <= RESERVE_BYTES - size;
+
+			for (size_t i = 0; i < RESERVE_MAX && is_free; ++i) {
+				const struct reservation *r = &reservations[i];
+
+				is_free = r->base == 0 || base >= r->base + r->size || base + size <= r->base;
+			}
+			if (is_free) {
+				made.base = base;
+			}
+		}
+		for (size_t i = 0; i < RESERVE_MAX && made.base != 0 && slot == NULL; ++i) {
+			if (reservations[i].base == 0) {
+				slot = &reservations[i];
+				*slot = made;
+			}
+		}
+	}
+	k_mutex_unlock(&reserve_lock);
+	if (slot == NULL) {
+		free(made.unit);
+		free(made.unit_pages);
+		free(made.committed);
+		return NULL;
+	}
+	return (void *)made.base;
+}
+
+/* Gives the unit `unit` of `r` back to the pool. */
+static void reservation_drop_unit(struct reservation *r, size_t unit)
+{
+	arch_mem_unmap((void *)(r->base + unit * POOL_UNIT), POOL_UNIT);
+	pool_free(r->unit[unit]);
+	r->unit[unit] = NULL;
+}
+
+bool v8_zephyr_commit(void *address, size_t size)
+{
+	bool done = true;
+
+	k_mutex_lock(&reserve_lock, K_FOREVER);
+	struct reservation *r = reservation_of((uintptr_t)address);
+
+	if (r == NULL || size > r->size - ((uintptr_t)address - r->base)) {
+		k_mutex_unlock(&reserve_lock);
+		return false;
+	}
+	const size_t first = ((uintptr_t)address - r->base) / RESERVE_PAGE;
+	const size_t last = first + DIV_ROUND_UP(size, RESERVE_PAGE);
+
+	for (size_t page = first; page < last; ++page) {
+		const size_t unit = page / PAGES_IN_UNIT;
+
+		if ((r->committed[page / 8] & BIT(page % 8)) != 0) {
+			continue;
+		}
+		if (r->unit[unit] == NULL) {
+			void *memory = pool_allocate(POOL_UNIT, POOL_UNIT);
+			void *seen = (void *)(r->base + unit * POOL_UNIT);
+
+			if (memory == NULL) {
+				done = false;
+				break;
+			}
+			arch_mem_map(seen, K_MEM_PHYS_ADDR((uintptr_t)pool + ((uintptr_t)memory - (uintptr_t)POOL_BASE)),
+				     POOL_UNIT, K_MEM_PERM_RW | K_MEM_CACHE_WB);
+			memset(seen, 0, POOL_UNIT);
+			r->unit[unit] = memory;
+		}
+		r->committed[page / 8] |= BIT(page % 8);
+		r->unit_pages[unit] += 1;
+	}
+	k_mutex_unlock(&reserve_lock);
+	return done;
+}
+
+void v8_zephyr_decommit(void *address, size_t size)
+{
+	k_mutex_lock(&reserve_lock, K_FOREVER);
+	struct reservation *r = reservation_of((uintptr_t)address);
+
+	if (r != NULL && size <= r->size - ((uintptr_t)address - r->base)) {
+		const size_t first = ((uintptr_t)address - r->base) / RESERVE_PAGE;
+		const size_t last = first + DIV_ROUND_UP(size, RESERVE_PAGE);
+
+		for (size_t page = first; page < last; ++page) {
+			const size_t unit = page / PAGES_IN_UNIT;
+
+			if ((r->committed[page / 8] & BIT(page % 8)) == 0) {
+				continue;
+			}
+			r->committed[page / 8] &= ~BIT(page % 8);
+			r->unit_pages[unit] -= 1;
+			if (r->unit_pages[unit] == 0) {
+				reservation_drop_unit(r, unit);
+			} else {
+				memset((void *)(r->base + page * RESERVE_PAGE), 0, RESERVE_PAGE);
+			}
+		}
+	}
+	k_mutex_unlock(&reserve_lock);
+}
+
+/* True when `address` was the start of a reservation, which is gone now. */
+static bool reservation_free(void *address)
+{
+	struct reservation gone = {0};
+
+	if ((uintptr_t)address < RESERVE_BASE || (uintptr_t)address - RESERVE_BASE >= RESERVE_BYTES) {
+		return false;
+	}
+	k_mutex_lock(&reserve_lock, K_FOREVER);
+	struct reservation *r = reservation_of((uintptr_t)address);
+
+	if (r != NULL && r->base == (uintptr_t)address) {
+		for (size_t unit = 0; unit < r->size / POOL_UNIT; ++unit) {
+			if (r->unit[unit] != NULL) {
+				reservation_drop_unit(r, unit);
+			}
+		}
+		gone = *r;
+		r->base = 0;
+	}
+	k_mutex_unlock(&reserve_lock);
+	free(gone.unit);
+	free(gone.unit_pages);
+	free(gone.committed);
+	return gone.base != 0;
+}
+#else
+void *v8_zephyr_reserve(size_t size, size_t alignment)
+{
+	/* Without the cage's second mapping, nothing here maps memory: V8's
+	 * reservations are whole blocks (v8_zephyr_allocate()). */
+	ARG_UNUSED(size);
+	ARG_UNUSED(alignment);
+	return NULL;
+}
+
+bool v8_zephyr_commit(void *address, size_t size)
+{
+	ARG_UNUSED(address);
+	ARG_UNUSED(size);
+	return false;
+}
+
+void v8_zephyr_decommit(void *address, size_t size)
+{
+	ARG_UNUSED(address);
+	ARG_UNUSED(size);
+}
+
+static bool reservation_free(void *address)
+{
+	ARG_UNUSED(address);
+	return false;
+}
 #endif
+
+void v8_zephyr_free(void *address)
+{
+	if (!reservation_free(address) && !pool_free(address) && !code_free(address)) {
+		free(address);
+	}
+}
 
 bool v8_zephyr_set_code_memory(void *address, size_t size, bool executable)
 {

@@ -1,0 +1,147 @@
+zephyr: addresses without memory for the blocks V8 only reserves
+
+V8 indexes its JavaScript dispatch table and its tables of external
+pointers without a bounds check.  Each isolate asks for the addresses of
+a whole table, without access, and then commits 64 kB segments of it as
+entries are used.  Zephyr's layer gave real memory for the whole block:
+with the small tables of patches 0006 and 0012 that is 4 MB and three
+times 2 MB for each isolate, of which a Mapbox GL JS map uses a few
+hundred kB.  A page with two workers held 30 MB for it.
+
+OS::Allocate() now asks the application for addresses only
+(v8_zephyr_reserve()) when V8 gives no place and asks for no access.
+OS::SetPermissions(), OS::RecommitPages() and OS::DecommitPages() put
+memory there and take it away (v8_zephyr_commit(),
+v8_zephyr_decommit()).  An application that cannot do that answers NULL,
+and the block is whole memory as before.
+
+On the Armadillo-X2 the pool's most with the map went from 63 MB to
+46 MB (one run each).
+
+diff --git a/src/base/platform/platform-zephyr.cc b/src/base/platform/platform-zephyr.cc
+index afaea0e5..1fc2ffd2 100644
+--- a/src/base/platform/platform-zephyr.cc
++++ b/src/base/platform/platform-zephyr.cc
+@@ -51,6 +51,8 @@ constexpr size_t kPageSize = 4096;
+ struct Allocation {
+   size_t size;
+   bool code;  // machine code may run in it
++  // Addresses of v8_zephyr_reserve(): memory is there where V8 committed it.
++  bool reserved;
+ };
+ using AllocationMap = std::map<void*, Allocation>;
+ LazyInstance<AllocationMap>::type allocations = LAZY_INSTANCE_INITIALIZER;
+@@ -99,6 +101,10 @@ void* OS::GetRandomMmapAddr() { return nullptr; }
+ // gives them: a block is cleared when it is allocated and when it is
+ // decommitted.
+ //
++// The exception is a block V8 asks for without a place and without access:
++// the application may give addresses only (v8_zephyr_reserve()), and memory
++// comes where V8 commits it.  V8's pointer tables are such blocks.
++//
+ // A block for code (V8's code range, which V8 asks for as
+ // kNoAccessWillJitLater) comes from the application's code area.  It becomes
+ // executable as a whole, and stays writable: that is how V8 uses its code
+@@ -114,6 +120,17 @@ bool IsForCode(OS::MemoryPermission access) {
+ }
+ 
+ // Makes the block that holds `address` executable, if it is not yet.
++// True when [address, address + size) is in a block of reserved addresses.
++bool IsReserved(void* address, size_t size) {
++  MutexGuard guard(allocations_mutex.Pointer());
++  auto it = allocations.Pointer()->upper_bound(address);
++  if (it == allocations.Pointer()->begin()) return false;
++  --it;
++  char* const begin = static_cast<char*>(it->first);
++  return it->second.reserved &&
++         static_cast<char*>(address) + size <= begin + it->second.size;
++}
++
+ bool AllowCodeAt(void* address, size_t size) {
+   MutexGuard guard(allocations_mutex.Pointer());
+   auto it = allocations.Pointer()->upper_bound(address);
+@@ -145,7 +162,15 @@ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+   // A hint is a wish; at the start of the pointer compression cage it must
+   // be met (IsolateGroup::Initialize).
+   void* result = nullptr;
+-  if (hint != nullptr && !for_code &&
++  // Addresses only, when V8 asks for no place and no access: it commits the
++  // parts it uses later (the tables it indexes without a bounds check, of
++  // which it uses a small part).  Null when the application has none.
++  bool reserved = false;
++  if (hint == nullptr && access == MemoryPermission::kNoAccess) {
++    result = v8_zephyr_reserve(size, alignment);
++    reserved = result != nullptr;
++  }
++  if (result == nullptr && hint != nullptr && !for_code &&
+       reinterpret_cast<uintptr_t>(hint) % alignment == 0) {
+     result = v8_zephyr_allocate_at(hint, size);
+   }
+@@ -154,10 +179,10 @@ void* OS::Allocate(void* hint, size_t size, size_t alignment,
+                       : v8_zephyr_allocate(size, alignment);
+   }
+   if (result == nullptr) return nullptr;
+-  memset(result, 0, size);
++  if (!reserved) memset(result, 0, size);
+   {
+     MutexGuard guard(allocations_mutex.Pointer());
+-    allocations.Pointer()->emplace(result, Allocation{size, false});
++    allocations.Pointer()->emplace(result, Allocation{size, false, reserved});
+   }
+   if (IsForCode(access) && !AllowCodeAt(result, size)) {
+     Free(result, size);
+@@ -192,6 +217,14 @@ void OS::Release(void* address, size_t size) {
+ 
+ // static
+ bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
++  if (IsReserved(address, size)) {
++    if (access == MemoryPermission::kNoAccess) {
++      v8_zephyr_decommit(address, size);
++      return true;
++    }
++    // Readable and writable, whatever V8 asks for.
++    return !IsForCode(access) && v8_zephyr_commit(address, size);
++  }
+   // All pages stay readable and writable.
+   return !IsForCode(access) || AllowCodeAt(address, size);
+ }
+@@ -218,7 +251,11 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
+ 
+ // static
+ bool OS::DecommitPages(void* address, size_t size) {
+-  memset(address, 0, size);
++  if (IsReserved(address, size)) {
++    v8_zephyr_decommit(address, size);
++  } else {
++    memset(address, 0, size);
++  }
+   return true;
+ }
+ 
+diff --git a/src/base/platform/zephyr-application.h b/src/base/platform/zephyr-application.h
+index 4444bf68..ac80368a 100644
+--- a/src/base/platform/zephyr-application.h
++++ b/src/base/platform/zephyr-application.h
+@@ -63,8 +63,20 @@ void* v8_zephyr_allocate_at(void* address, size_t size);
+ // has none: V8 then stops.
+ uintptr_t v8_zephyr_cage_base(void);
+ 
+-// Gives back a block of v8_zephyr_allocate(), v8_zephyr_allocate_at() or
+-// v8_zephyr_allocate_code().
++// Addresses without memory: `size` bytes at a multiple of `alignment`, both
++// multiples of 4096.  V8 asks this where another system reserves address
++// space: for a table it indexes without a bounds check, of which it uses a
++// small part.  NULL when the application cannot do that; V8 then takes the
++// whole block from v8_zephyr_allocate().
++void* v8_zephyr_reserve(size_t size, size_t alignment);
++// Puts memory, readable and writable, at a part of a block of
++// v8_zephyr_reserve().  The address and the size are multiples of 4096.  A
++// page that had no memory before reads as zeros.  False when there is none.
++bool v8_zephyr_commit(void* address, size_t size);
++// Takes the memory of such a part away again.
++void v8_zephyr_decommit(void* address, size_t size);
++// Gives back a block of v8_zephyr_allocate(), v8_zephyr_allocate_at(),
++// v8_zephyr_allocate_code() or v8_zephyr_reserve().
+ void v8_zephyr_free(void* address);
+ 
+ // Lets machine code run in a block of v8_zephyr_allocate_code() (the block
