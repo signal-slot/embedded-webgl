@@ -127,14 +127,20 @@ static struct v8_page_pool_stats pool_stats = {.size = sizeof(pool)};
 /* The heaps' own limits do not know that they share the pool (the page's
  * heap and each worker's), so a heap can keep its garbage while the pool
  * fills.  The handler asks each heap to collect its garbage
- * (ewgl::Engine::memoryPressure()): once when the pool's use goes above
- * three quarters, again only after it went below half, and while blocks
- * come from malloc because the pool is full, at most every 100 ms. */
+ * (ewgl::Engine::memoryPressure()): when the pool's use goes above three
+ * quarters, then each time it has grown by a sixteenth of the pool since it
+ * was last asked or since its lowest use after that, and while blocks come
+ * from malloc because the pool is full, at most every 100 ms.
+ *
+ * Asking once and then only after the use fell below half was not enough:
+ * Mapbox Streets stays between half and full, so after the first time
+ * nothing asked again, the pool filled, and V8 stopped inside a collection
+ * ("young object promotion failed"), which cannot wait for memory. */
 #define POOL_PRESSURE_HIGH ((sizeof(pool) / 4u) * 3u)
-#define POOL_PRESSURE_LOW  (sizeof(pool) / 2u)
+#define POOL_PRESSURE_STEP (sizeof(pool) / 16u)
 #define POOL_FULL_REPEAT_MS 100
 static void (*pool_pressure_handler)(void);
-static bool pool_pressure_raised;
+static size_t pool_pressure_next = POOL_PRESSURE_HIGH; /* ask above this use */
 static int64_t pool_full_told_ms = -POOL_FULL_REPEAT_MS;
 
 void v8_page_pool_set_pressure_handler(void (*handler)(void))
@@ -223,8 +229,8 @@ static void *pool_allocate_units(size_t units, size_t alignment, const void *at)
 			pool_full_told_ms = now;
 			tell = true;
 		}
-	} else if (!pool_pressure_raised && pool_stats.in_use > POOL_PRESSURE_HIGH) {
-		pool_pressure_raised = true;
+	} else if (pool_stats.in_use > pool_pressure_next) {
+		pool_pressure_next = pool_stats.in_use + POOL_PRESSURE_STEP;
 		tell = true;
 	}
 	void (*handler)(void) = tell ? pool_pressure_handler : NULL;
@@ -266,8 +272,8 @@ static bool pool_free(void *address)
 		pool_block[unit] = 0;
 	}
 	pool_stats.in_use -= units * POOL_UNIT;
-	if (pool_stats.in_use < POOL_PRESSURE_LOW) {
-		pool_pressure_raised = false;
+	if (pool_stats.in_use + POOL_PRESSURE_STEP < pool_pressure_next) {
+		pool_pressure_next = MAX(POOL_PRESSURE_HIGH, pool_stats.in_use + POOL_PRESSURE_STEP);
 	}
 	k_spin_unlock(&pool_lock, key);
 	return true;
