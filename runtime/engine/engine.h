@@ -229,6 +229,13 @@ public:
     // on Zephyr, zephyr/v8/application.c).
     static void memoryPressure();
 
+    // The memory of all ArrayBuffers of every engine, in bytes.  It comes from
+    // malloc and is outside V8's heap limits.
+    struct ArrayBufferMemory {
+        size_t inUse = 0, most = 0;
+    };
+    static ArrayBufferMemory arrayBufferMemory();
+
     Value global();
     Value undefined();
     Value null();

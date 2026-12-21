@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -143,6 +144,40 @@ Platform *platform = nullptr;
 // Engine::memoryPressure(): how often it was called.  Each engine compares it
 // with what it saw last at the end of each task.
 std::atomic<unsigned> memoryPressureCalls{0};
+
+// The bytes of all ArrayBuffers' memory, of every engine: now and at most.
+// They come from malloc, outside V8's heap limits, so a report about a lack of
+// memory needs them (Engine::arrayBufferMemory()).
+std::atomic<size_t> arrayBufferBytes{0};
+std::atomic<size_t> arrayBufferBytesMost{0};
+
+class CountingArrayBufferAllocator final : public v8::ArrayBuffer::Allocator
+{
+public:
+    void *Allocate(size_t length) override { return counted(m_allocator->Allocate(length), length); }
+    void *AllocateUninitialized(size_t length) override { return counted(m_allocator->AllocateUninitialized(length), length); }
+    void Free(void *data, size_t length) override
+    {
+        m_allocator->Free(data, length);
+        if (data)
+            arrayBufferBytes.fetch_sub(length, std::memory_order_relaxed);
+    }
+    size_t MaxAllocationSize() const override { return m_allocator->MaxAllocationSize(); }
+    v8::PageAllocator *GetPageAllocator() override { return m_allocator->GetPageAllocator(); }
+
+private:
+    static void *counted(void *data, size_t length)
+    {
+        if (data) {
+            const size_t now = arrayBufferBytes.fetch_add(length, std::memory_order_relaxed) + length;
+            size_t most = arrayBufferBytesMost.load(std::memory_order_relaxed);
+            while (now > most && !arrayBufferBytesMost.compare_exchange_weak(most, now, std::memory_order_relaxed)) {
+            }
+        }
+        return data;
+    }
+    const std::unique_ptr<v8::ArrayBuffer::Allocator> m_allocator{v8::ArrayBuffer::Allocator::NewDefaultAllocator()};
+};
 
 #if defined(__ZEPHYR__)
 // zephyr/out-of-memory.cpp: prints how much of malloc and of V8's page pool is in use.
@@ -754,7 +789,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     // One allocator for every engine, kept alive by the buffers it made: an
     // ArrayBuffer transferred from a worker outlives the worker's engine, and
     // its memory is returned to the allocator it came from.
-    static const std::shared_ptr<v8::ArrayBuffer::Allocator> allocator(v8::ArrayBuffer::Allocator::NewDefaultAllocator());
+    static const std::shared_ptr<v8::ArrayBuffer::Allocator> allocator(new CountingArrayBufferAllocator);
     v8::Isolate::CreateParams params;
     params.array_buffer_allocator_shared = allocator;
     size_t codeBytes = options.codeBytes;
@@ -783,8 +818,23 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     // only the place ("Zone", "CodeRange"); this adds what asked and, on
     // Zephyr, which of the image's memories was full.
     d->isolate->SetOOMErrorHandler([](const char *location, const v8::OOMDetails &details) {
+        // Engines on other threads often find no memory at the same moment.
+        // Only the first one reports, so that its lines stay readable; V8
+        // stops the process when this function returns.
+        static std::atomic_flag reported;
+        if (reported.test_and_set())
+            for (;;)
+                std::this_thread::sleep_for(std::chrono::hours(1));
         std::fprintf(stderr, "engine: V8 found no memory in %s (%s%s%s)\n", location, details.is_heap_oom ? "the JavaScript heap" : "outside the JavaScript heap",
                      details.detail ? ", " : "", details.detail ? details.detail : "");
+        // Zones are V8's work memory for parsing and compiling; they come from malloc.
+        if (v8::Isolate *isolate = v8::Isolate::TryGetCurrent()) {
+            v8::HeapStatistics statistics;
+            isolate->GetHeapStatistics(&statistics);
+            std::fprintf(stderr, "engine: this engine's zones: %zu KB in use, at most %zu KB\n", statistics.malloced_memory() >> 10, statistics.peak_malloced_memory() >> 10);
+        }
+        std::fprintf(stderr, "engine: all engines' ArrayBuffers: %zu KB in use, at most %zu KB\n", arrayBufferBytes.load(std::memory_order_relaxed) >> 10,
+                     arrayBufferBytesMost.load(std::memory_order_relaxed) >> 10);
 #if defined(__ZEPHYR__)
         ewgl_print_memory();
 #endif
@@ -1067,6 +1117,11 @@ void Engine::setImportHook(const Value &function)
 void Engine::memoryPressure()
 {
     memoryPressureCalls.fetch_add(1, std::memory_order_relaxed);
+}
+
+Engine::ArrayBufferMemory Engine::arrayBufferMemory()
+{
+    return {arrayBufferBytes.load(std::memory_order_relaxed), arrayBufferBytesMost.load(std::memory_order_relaxed)};
 }
 
 void Engine::runMicrotasks()

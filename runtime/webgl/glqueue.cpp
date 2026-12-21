@@ -19,6 +19,10 @@ namespace {
 
 thread_local GlQueue *t_current = nullptr;
 
+// GlQueue::batchMemory(): the capacity of all batches that exist, now and at most.
+std::atomic<size_t> batchBytes{0};
+std::atomic<size_t> batchBytesMost{0};
+
 // A batch is handed to the GL thread once this much is in it, so that the GL
 // thread starts on a frame while the page is still writing it.
 constexpr size_t batchSize = 64 * 1024, handOver = 16 * 1024, alignment = 16;
@@ -627,7 +631,22 @@ GlQueue::Batch GlQueue::takeBatch(size_t atLeast)
     batch.capacity = std::max(batchSize, aligned(atLeast));
     // operator new aligns to 16 bytes on the platforms the runtime builds for.
     batch.data.reset(new std::byte[batch.capacity]);
+    const size_t now = batchBytes.fetch_add(batch.capacity, std::memory_order_relaxed) + batch.capacity;
+    size_t most = batchBytesMost.load(std::memory_order_relaxed);
+    while (now > most && !batchBytesMost.compare_exchange_weak(most, now, std::memory_order_relaxed)) {
+    }
     return batch;
+}
+
+GlQueue::Batch::~Batch()
+{
+    if (data)
+        batchBytes.fetch_sub(capacity, std::memory_order_relaxed);
+}
+
+GlQueue::BatchMemory GlQueue::batchMemory()
+{
+    return {batchBytes.load(std::memory_order_relaxed), batchBytesMost.load(std::memory_order_relaxed)};
 }
 
 void GlQueue::takeIncoming(int kind)

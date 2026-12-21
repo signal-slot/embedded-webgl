@@ -14,6 +14,7 @@
 #include "../../board-screen.h"
 #include "../../fonts.h"
 #include "../../v8/page-pool.h"
+#include "engine/engine.h"
 #include "host.h"
 #include "input.h"
 #include "platform/native/eglsurface.h"
@@ -22,6 +23,7 @@
 #include "platform/native/graphics/ewgl_graphics.h"
 #include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
+#include "webgl/glqueue.h"
 
 #include <GLES3/gl3.h>
 #include <zephyr/kernel.h>
@@ -515,8 +517,9 @@ int run()
             malloc_runtime_stats_get(&memory);
             v8_page_pool_stats pool{};
             v8_page_pool_get_stats(&pool);
-            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use, V8's page pool %zu of %zu MB\n",
-                        double(uiFrame.framesPerSecond), second.newPageFrames * 1000 / elapsed, memory.allocated_bytes >> 20, pool.in_use >> 20, pool.size >> 20);
+            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use (ArrayBuffers %zu, GL calls on their way %zu), V8's page pool %zu of %zu MB\n",
+                        double(uiFrame.framesPerSecond), second.newPageFrames * 1000 / elapsed, memory.allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().inUse >> 20,
+                        ewgl::GlQueue::batchMemory().inUse >> 20, pool.in_use >> 20, pool.size >> 20);
             second.print("a window");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();
@@ -544,7 +547,8 @@ int run()
     pageTotal.add(pageSecond);
     pageTotal.print("the page over the run");
     if (sys_memory_stats stats{}; malloc_runtime_stats_get(&stats) == 0)
-        std::printf("slint-three: malloc %zu MB in use, at most %zu MB\n", stats.allocated_bytes >> 20, stats.max_allocated_bytes >> 20);
+        std::printf("slint-three: malloc %zu MB in use, at most %zu MB; of it ArrayBuffers at most %zu MB, GL calls on their way at most %zu MB\n", stats.allocated_bytes >> 20,
+                    stats.max_allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().most >> 20, ewgl::GlQueue::batchMemory().most >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
         std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
     int result = problem;

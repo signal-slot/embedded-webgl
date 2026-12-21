@@ -32,6 +32,7 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace ewgl {
@@ -42,6 +43,12 @@ public:
     // Runs what is queued, then ends the thread.
     ~GlQueue();
     GlQueue(const GlQueue &) = delete;
+    // The memory of all queues' batches (the calls on their way to the GL
+    // thread, with the data of uploads), in bytes.  It comes from operator new.
+    struct BatchMemory {
+        size_t inUse = 0, most = 0;
+    };
+    static BatchMemory batchMemory();
     GlQueue &operator=(const GlQueue &) = delete;
 
     // The queue the functions of function() write to, on the calling thread.
@@ -128,6 +135,16 @@ public:
 
 private:
     struct Batch {
+        Batch() = default;
+        Batch(Batch &&other) noexcept : data(std::move(other.data)), capacity(std::exchange(other.capacity, 0)), used(std::exchange(other.used, 0)) {}
+        Batch &operator=(Batch &&other) noexcept
+        {
+            std::swap(data, other.data);
+            std::swap(capacity, other.capacity);
+            std::swap(used, other.used);
+            return *this;
+        }
+        ~Batch(); // takes its capacity off batchMemory()
         std::unique_ptr<std::byte[]> data;
         size_t capacity = 0, used = 0;
     };
