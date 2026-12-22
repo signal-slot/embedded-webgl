@@ -1057,6 +1057,22 @@ T *object(Context *c, const Info &a, int i, const char *function, bool &ok)
     return result;
 }
 
+// The argument of a delete call.  WebGL makes deleting an object a second
+// time a call without effect and without an error (Mapbox GL JS does so with
+// its buffers when a program did not link); only an object of another
+// context raises INVALID_OPERATION.
+template <class T>
+T *toDelete(Context *c, const Info &a, int i, const char *function, bool &ok)
+{
+    ok = true;
+    if (nullish(a, i))
+        return nullptr;
+    NativeObject *native = v8access::nativeObject(a[i]);
+    if (native && native->kind == T::kindId && static_cast<T *>(native)->context == c && static_cast<T *>(native)->deleted)
+        return nullptr;
+    return object<T>(c, a, i, function, ok);
+}
+
 // The same, where null is not allowed.
 template <class T>
 T *required(Context *c, const Info &a, int i, const char *function)
@@ -1721,7 +1737,7 @@ METHOD(deleteBuffer)
 {
     SELF;
     bool ok;
-    Buffer *buffer = object<Buffer>(c, a, 0, "deleteBuffer", ok);
+    Buffer *buffer = toDelete<Buffer>(c, a, 0, "deleteBuffer", ok);
     if (!buffer)
         return;
     // OpenGL takes the buffer out of the bindings of the current context and
@@ -1990,7 +2006,7 @@ METHOD(deleteVertexArray)
 {
     SELF;
     bool ok;
-    VertexArray *array = object<VertexArray>(c, a, 0, "deleteVertexArray", ok);
+    VertexArray *array = toDelete<VertexArray>(c, a, 0, "deleteVertexArray", ok);
     if (!array)
         return;
     array->deleted = true;
@@ -2391,7 +2407,7 @@ METHOD(deleteShader)
 {
     SELF;
     bool ok;
-    Shader *shader = object<Shader>(c, a, 0, "deleteShader", ok);
+    Shader *shader = toDelete<Shader>(c, a, 0, "deleteShader", ok);
     if (!shader)
         return;
     shader->deleted = true;
@@ -2568,7 +2584,7 @@ METHOD(deleteProgram)
 {
     SELF;
     bool ok;
-    Program *program = object<Program>(c, a, 0, "deleteProgram", ok);
+    Program *program = toDelete<Program>(c, a, 0, "deleteProgram", ok);
     if (!program)
         return;
     program->deleted = true;
@@ -3126,7 +3142,7 @@ METHOD(deleteTexture)
 {
     SELF;
     bool ok;
-    Texture *texture = object<Texture>(c, a, 0, "deleteTexture", ok);
+    Texture *texture = toDelete<Texture>(c, a, 0, "deleteTexture", ok);
     if (!texture)
         return;
     texture->deleted = true;
@@ -3586,7 +3602,7 @@ METHOD(deleteFramebuffer)
 {
     SELF;
     bool ok;
-    Framebuffer *framebuffer = object<Framebuffer>(c, a, 0, "deleteFramebuffer", ok);
+    Framebuffer *framebuffer = toDelete<Framebuffer>(c, a, 0, "deleteFramebuffer", ok);
     if (!framebuffer)
         return;
     framebuffer->deleted = true;
@@ -3607,7 +3623,7 @@ METHOD(deleteRenderbuffer)
 {
     SELF;
     bool ok;
-    Renderbuffer *renderbuffer = object<Renderbuffer>(c, a, 0, "deleteRenderbuffer", ok);
+    Renderbuffer *renderbuffer = toDelete<Renderbuffer>(c, a, 0, "deleteRenderbuffer", ok);
     if (!renderbuffer)
         return;
     renderbuffer->deleted = true;
@@ -3905,7 +3921,7 @@ METHOD(deleteSync)
 {
     SELF;
     bool ok;
-    Sync *sync = object<Sync>(c, a, 0, "deleteSync", ok);
+    Sync *sync = toDelete<Sync>(c, a, 0, "deleteSync", ok);
     if (!sync)
         return;
     sync->deleted = true;
@@ -3946,7 +3962,7 @@ METHOD(deleteTransformFeedback)
 {
     SELF;
     bool ok;
-    TransformFeedback *feedback = object<TransformFeedback>(c, a, 0, "deleteTransformFeedback", ok);
+    TransformFeedback *feedback = toDelete<TransformFeedback>(c, a, 0, "deleteTransformFeedback", ok);
     if (!feedback)
         return;
     if (feedback->active) // OpenGL ES refuses it too
@@ -4244,7 +4260,7 @@ METHOD(deleteQuery)
 {
     SELF;
     bool ok;
-    Query *query = object<Query>(c, a, 0, "deleteQuery", ok);
+    Query *query = toDelete<Query>(c, a, 0, "deleteQuery", ok);
     if (!query)
         return;
     query->deleted = true;
@@ -4847,7 +4863,7 @@ METHOD(deleteSampler)
 {
     SELF;
     bool ok;
-    Sampler *sampler = object<Sampler>(c, a, 0, "deleteSampler", ok);
+    Sampler *sampler = toDelete<Sampler>(c, a, 0, "deleteSampler", ok);
     if (!sampler)
         return;
     // OpenGL unbinds it from every unit, as here.

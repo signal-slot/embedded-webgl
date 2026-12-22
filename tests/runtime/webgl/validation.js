@@ -295,3 +295,26 @@ void main() { color = u_matrix * u_color; }`);
     expectError(gl.INVALID_OPERATION, 'a location from before the program was linked again');
 });
 
+
+test('deleting an object a second time does nothing', () => {
+    // WebGL: "If the object has already been marked for deletion, the call
+    // has no effect."  Mapbox GL JS deletes its buffers twice when a program
+    // did not link.
+    const objects = [
+        ['Buffer', gl.createBuffer()], ['Texture', gl.createTexture()], ['Framebuffer', gl.createFramebuffer()],
+        ['Renderbuffer', gl.createRenderbuffer()], ['VertexArray', gl.createVertexArray()], ['Sampler', gl.createSampler()],
+        ['Query', gl.createQuery()], ['TransformFeedback', gl.createTransformFeedback()],
+        ['Shader', gl.createShader(gl.VERTEX_SHADER)], ['Program', gl.createProgram()],
+        ['Sync', gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)],
+    ];
+    assertEqual(gl.getError(), gl.NO_ERROR);
+    for (const [kind, object] of objects) {
+        gl['delete' + kind](object);
+        assertEqual(gl.getError(), gl.NO_ERROR, 'delete' + kind);
+        gl['delete' + kind](object);
+        assertEqual(gl.getError(), gl.NO_ERROR, 'delete' + kind + ' a second time');
+    }
+    // Using a deleted object is still an error.
+    gl.bindBuffer(gl.ARRAY_BUFFER, objects[0][1]);
+    expectError(gl.INVALID_OPERATION, 'binding a deleted buffer');
+});
