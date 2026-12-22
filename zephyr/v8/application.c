@@ -129,8 +129,16 @@ static struct v8_page_pool_stats pool_stats = {.size = sizeof(pool)};
  * fills.  The handler asks each heap to collect its garbage
  * (ewgl::Engine::memoryPressure()): when the pool's use goes above three
  * quarters, then each time it has grown by a sixteenth of the pool since it
- * was last asked or since its lowest use after that, and while blocks come
- * from malloc because the pool is full, at most every 100 ms.
+ * was last asked or since its lowest use after that, and while the pool
+ * cannot serve a block because it is full, at most every 100 ms.
+ *
+ * Below seven eighths the heaps are asked to collect in steps (V8's moderate
+ * memory pressure: incremental marking).  That keeps the maps that optimized
+ * code needs (V8 patch 0017), and the program does not stop for a whole
+ * collection in every heap.  From seven eighths on, and when the pool is
+ * full, they are asked to collect at once (critical): a collection in steps
+ * takes many tasks to free a page, and a heap that finds the pool full
+ * inside a collection stops the program.
  *
  * Asking once and then only after the use fell below half was not enough:
  * Mapbox Streets stays between half and full, so after the first time
@@ -138,12 +146,13 @@ static struct v8_page_pool_stats pool_stats = {.size = sizeof(pool)};
  * ("young object promotion failed"), which cannot wait for memory. */
 #define POOL_PRESSURE_HIGH ((sizeof(pool) / 4u) * 3u)
 #define POOL_PRESSURE_STEP (sizeof(pool) / 16u)
+#define POOL_PRESSURE_CRITICAL ((sizeof(pool) / 8u) * 7u)
 #define POOL_FULL_REPEAT_MS 100
-static void (*pool_pressure_handler)(void);
+static void (*pool_pressure_handler)(bool critical);
 static size_t pool_pressure_next = POOL_PRESSURE_HIGH; /* ask above this use */
 static int64_t pool_full_told_ms = -POOL_FULL_REPEAT_MS;
 
-void v8_page_pool_set_pressure_handler(void (*handler)(void))
+void v8_page_pool_set_pressure_handler(void (*handler)(bool critical))
 {
 	k_spinlock_key_t key = k_spin_lock(&pool_lock);
 
@@ -221,6 +230,7 @@ static void *pool_allocate_units(size_t units, size_t alignment, const void *at)
 	/* Decided under the lock, told after it: the handler may take locks of
 	 * its own. */
 	bool tell = false;
+	bool critical = false;
 
 	if (block == NULL) {
 		const int64_t now = k_uptime_get();
@@ -228,19 +238,22 @@ static void *pool_allocate_units(size_t units, size_t alignment, const void *at)
 		if (now - pool_full_told_ms >= POOL_FULL_REPEAT_MS) {
 			pool_full_told_ms = now;
 			tell = true;
+			critical = true;
 		}
 	} else if (pool_stats.in_use > pool_pressure_next) {
 		pool_pressure_next = pool_stats.in_use + POOL_PRESSURE_STEP;
 		tell = true;
+		critical = pool_stats.in_use > POOL_PRESSURE_CRITICAL;
 	}
-	void (*handler)(void) = tell ? pool_pressure_handler : NULL;
+	void (*handler)(bool) = tell ? pool_pressure_handler : NULL;
 
 	if (handler != NULL) {
 		pool_stats.pressure += 1;
+		pool_stats.critical += critical ? 1 : 0;
 	}
 	k_spin_unlock(&pool_lock, key);
 	if (handler != NULL) {
-		handler();
+		handler(critical);
 	}
 	return block;
 }
@@ -314,7 +327,7 @@ void v8_page_pool_get_stats(struct v8_page_pool_stats *stats)
 	*stats = (struct v8_page_pool_stats){0};
 }
 
-void v8_page_pool_set_pressure_handler(void (*handler)(void))
+void v8_page_pool_set_pressure_handler(void (*handler)(bool critical))
 {
 	ARG_UNUSED(handler);
 }

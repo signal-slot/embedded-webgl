@@ -221,13 +221,14 @@ public:
     // every task; the engine never runs microtasks on its own.
     void runMicrotasks();
 
-    // Memory is short: every engine collects its garbage at the end of its
-    // next task (in runMicrotasks), on its own thread.  Any thread may call
-    // this, also code that runs inside an engine's own allocation: it only
-    // counts the call.  For engines that share one limited store of memory,
-    // where each one's own limits do not know of the others (the page pool
-    // on Zephyr, zephyr/v8/application.c).
-    static void memoryPressure();
+    // Memory is short: every engine collects its garbage from the end of its
+    // next task (in runMicrotasks), on its own thread: in steps between its
+    // tasks, or with `critical` at once, before the next task.  Any thread
+    // may call this, also code that runs inside an engine's own allocation:
+    // it only counts the call.  For engines that share one limited store of
+    // memory, where each one's own limits do not know of the others (the
+    // page pool on Zephyr, zephyr/v8/application.c).
+    static void memoryPressure(bool critical = true);
 
     // The memory of all ArrayBuffers of every engine, in bytes.  It comes from
     // malloc and is outside V8's heap limits.

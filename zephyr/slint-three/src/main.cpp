@@ -568,7 +568,7 @@ int run()
         std::printf("slint-three: malloc %zu MB in use, at most %zu MB; of it ArrayBuffers at most %zu MB, GL calls on their way at most %zu MB\n", stats.allocated_bytes >> 20,
                     stats.max_allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().most >> 20, ewgl::GlQueue::batchMemory().most >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
-        std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
+        std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times, %u of them at once\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure, pool.critical);
     // The compilers' own memory: the zones are a part of malloc's figure above.
     {
         const ewgl::Engine::CompilerMemory compilers = ewgl::Engine::compilerMemory();

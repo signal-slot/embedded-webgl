@@ -1,0 +1,105 @@
+for-in: a keyed load of the loop's key no longer deoptimizes for ever
+
+In "for (k in o) ... o[k]" the bytecode GetEnumeratedKeyedProperty calls
+EnumeratedKeyedLoadIC.  When the object's map is the one the loop
+enumerates, that IC takes the field from the enum cache and returns
+before it reads or writes the feedback slot.  So the slot does not say
+what the bytecode loads.  It stays uninitialized while the load runs a
+million times, or it keeps the one name of a rare miss (an object whose
+map was deprecated is migrated by the load of its first key; the loads of
+its other keys then miss, and with two keys exactly one name is
+recorded).
+
+Maglev and TurboFan use the enum cache themselves only when the for-in
+feedback is "enum cache keys and indices".  One enumeration without an
+enum cache (a dictionary-mode object, an object with elements) makes it
+"any" for good.  Then both compilers went by the slot: an eager deopt for
+"insufficient type feedback", or a check for the one recorded name
+("unexpected name in keyed access", "wrong name").  The deopt lands in
+the interpreter, which takes the enum cache again and changes nothing, so
+the same code is compiled again: a loop of compile and deopt, for as long
+as the function runs.
+
+Mapbox GL JS has this in serialize(), which copies every object sent
+between the page and its workers: about 150 Maglev compiles and deopts of
+it in 200 s of a Streets map.  A minimal copy took 1205 to 1388 ms with
+1836 to 2186 Maglev compiles and as many deopts; with this patch it takes
+329 to 352 ms with 3 Maglev and 3 TurboFan compiles.
+
+Now, when the enum cache cannot be used at compile time and the slot is
+uninitialized or holds a name:
+- Maglev calls EnumeratedKeyedLoadIC, as the bytecode does.  It takes the
+  enum cache when it can and records feedback when it cannot.
+- TurboFan leaves the load generic (KeyedLoadIC).
+
+Where the compilers could use the enum cache before, they still do: both
+try it first, and the generated code is the same (the copy without the
+slow enumeration and the deprecated map takes 528 ms before and after,
+the middle of 12 runs).  The one case that loses: a loop whose loads
+always miss the enum cache and always load one name (the object changes
+its map in the loop body and has one key).  It had an inline load of that
+name and now calls the IC.
+
+Upstream V8 main has the same code in both places (2026-12-23), so this is
+ours; drop it when upstream fixes it.
+
+diff --git a/src/compiler/js-native-context-specialization.cc b/src/compiler/js-native-context-specialization.cc
+--- a/src/compiler/js-native-context-specialization.cc
++++ b/src/compiler/js-native-context-specialization.cc
+@@ -3025,6 +3025,23 @@
+   if (name->opcode() == IrOpcode::kJSForInNext) {
+     Reduction reduction = ReduceJSLoadPropertyWithEnumeratedKey(node);
+     if (reduction.Changed()) return reduction;
++
++    // The enum cache could not be used. The feedback of this slot does not
++    // say what the bytecode loads: the interpreter serves a load from the
++    // enum cache without touching the slot, so the slot can stay
++    // uninitialized, or keep the one name of a rare miss, while the load runs
++    // with every key. A deopt for "insufficient feedback", or a check for
++    // that one name, would fail each time and never change the feedback.
++    // Leave the load generic: its IC records what it sees from then on.
++    if (p.feedback().IsValid()) {
++      ProcessedFeedback const& feedback =
++          broker()->GetFeedbackForPropertyAccess(
++              FeedbackSource(p.feedback()), AccessMode::kLoad, std::nullopt);
++      if (feedback.kind() == ProcessedFeedback::kInsufficient ||
++          feedback.kind() == ProcessedFeedback::kNamedAccess) {
++        return NoChange();
++      }
++    }
+   }
+ 
+   if (!p.feedback().IsValid()) return NoChange();
+diff --git a/src/maglev/maglev-graph-builder.cc b/src/maglev/maglev-graph-builder.cc
+--- a/src/maglev/maglev-graph-builder.cc
++++ b/src/maglev/maglev-graph-builder.cc
+@@ -6845,6 +6845,29 @@
+       broker()->GetFeedbackForPropertyAccess(
+           feedback_source, compiler::AccessMode::kLoad, std::nullopt);
+ 
++  RETURN_IF_DONE(TryBuildGetKeyedPropertyWithEnumeratedKey(
++      object, feedback_source, processed_feedback));
++
++  // The enum cache of the for-in is not known here (the for-in feedback is
++  // not "keys and indices", or the loop state was dropped). The feedback of
++  // this slot does not say what the bytecode loads: the interpreter and
++  // baseline code serve a load from the enum cache without touching the
++  // slot. So the slot can stay uninitialized, or keep the one name of a rare
++  // miss, while the load runs with every key. A deopt for "insufficient
++  // feedback", or a check for that one name, would fail each time and never
++  // change the feedback: a loop of compile and deopt. Call the IC that the
++  // bytecode calls instead. It takes the enum cache when it can, and records
++  // feedback when it cannot.
++  if (processed_feedback.kind() == compiler::ProcessedFeedback::kInsufficient ||
++      processed_feedback.kind() == compiler::ProcessedFeedback::kNamedAccess) {
++    ValueNode* key = GetAccumulator();
++    ValueNode* enum_index = LoadRegister(1);
++    ValueNode* cache_type = LoadRegister(2);
++    return SetAccumulator(
++        BuildCallBuiltinWithTaggedInputs<Builtin::kEnumeratedKeyedLoadIC>(
++            {object, key, enum_index, cache_type}, feedback_source));
++  }
++
+   return BuildGetKeyedProperty(object, feedback_source, processed_feedback);
+ }
+ 

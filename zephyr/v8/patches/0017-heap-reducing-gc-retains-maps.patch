@@ -1,0 +1,46 @@
+heap: a collection that reduces memory keeps the maps of optimized code
+
+V8 keeps the maps that optimized code embeds alive for a few collections
+(--retain-maps-for-n-gc), so that code is not thrown away when a class has
+no live object for a moment.  A collection with kReduceMemoryFootprint
+skipped that.  The memory reducer starts such a collection in an engine
+with a low allocation rate, and an embedder's moderate memory pressure
+does too.  With Mapbox GL JS, whose workers are idle between tiles, 1384
+code objects were thrown away in 200 s on the host and compiled again;
+with this change 427.
+
+The cost is small: a map is kept only while its constructor is alive
+(ShouldRetainMap), and only for --retain-maps-for-n-gc collections (2)
+after its prototype died.
+
+This helps collections that finish incremental marking (the memory
+reducer, moderate memory pressure).  It does not help a collection that
+marks everything in one pause (critical memory pressure): RetainMaps()
+runs right after the roots are marked, when no constructor is marked yet,
+so nothing is retained there, with or without this change.
+
+Upstream V8 main skips the retention as before (2026-12-23), so this is
+ours.
+
+diff --git a/src/heap/mark-compact.cc b/src/heap/mark-compact.cc
+--- a/src/heap/mark-compact.cc
++++ b/src/heap/mark-compact.cc
+@@ -2525,11 +2525,13 @@
+ }  // namespace
+ 
+ void MarkCompactCollector::RetainMaps() {
+-  // Retaining maps increases the chances of reusing map transitions at some
+-  // memory cost, hence disable it when trying to reduce memory footprint more
+-  // aggressively.
+-  const bool should_retain_maps =
+-      !heap_->ShouldReduceMemory() && v8_flags.retain_maps_for_n_gc != 0;
++  // The maps here are those that optimized code embeds weakly
++  // (Heap::AddRetainedMaps).  When one dies, that code is thrown away and
++  // compiled again.  A collection that reduces memory used not to retain
++  // them: the memory reducer runs it in an engine that is idle for a moment
++  // (a worker between two tiles), and the code of every class without a live
++  // object at that moment was lost.
++  const bool should_retain_maps = v8_flags.retain_maps_for_n_gc != 0;
+ 
+   for (Tagged<WeakArrayList> retained_maps : heap_->FindAllRetainedMaps()) {
+     const uint32_t retained_maps_len = retained_maps->length().value();

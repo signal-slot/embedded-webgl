@@ -6,7 +6,7 @@
 # Usage: tools/v8-patches.sh
 #
 # V8's sources as they are upstream do not build for Zephyr, and a few
-# changes are for every build (Maglev, patches 0014 and 0015): they are kept
+# changes are for every build (patches 0014 to 0018): they are kept
 # as patches.  zephyr/v8/patches/*.patch are for V8 itself, and
 # zephyr/v8/patches/<directory>/*.patch for the git checkout of that name
 # under V8's third_party/.  Later patches change what earlier ones made, so a

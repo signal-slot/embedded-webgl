@@ -153,9 +153,11 @@ private:
 
 Platform *platform = nullptr;
 
-// Engine::memoryPressure(): how often it was called.  Each engine compares it
-// with what it saw last at the end of each task.
+// Engine::memoryPressure(): how often it was called, and how often with
+// `critical`.  Each engine compares them with what it saw last at the end of
+// each task.
 std::atomic<unsigned> memoryPressureCalls{0};
+std::atomic<unsigned> memoryPressureCriticalCalls{0};
 
 // The bytes of all ArrayBuffers' memory, of every engine: now and at most.
 // They come from malloc, outside V8's heap limits, so a report about a lack of
@@ -212,7 +214,7 @@ private:
 // zephyr/out-of-memory.cpp: prints how much of malloc and of V8's page pool is in use.
 extern "C" void ewgl_print_memory(void);
 // zephyr/v8/application.c: the page pool calls this when it fills.
-extern "C" void v8_page_pool_set_pressure_handler(void (*handler)(void));
+extern "C" void v8_page_pool_set_pressure_handler(void (*handler)(bool critical));
 // zephyr/v8/application.c: the bytes of the memory for machine code (all of
 // V8's code ranges), 0 when there is none.
 extern "C" size_t v8_code_area_bytes(void);
@@ -289,7 +291,7 @@ void initializeV8(const EngineOptions &options)
         // limits as if it alone had the memory, but their pages share one pool.
         // Without this a heap keeps its garbage while the pool runs out, and V8
         // stops the program when malloc cannot give the next page either.
-        v8_page_pool_set_pressure_handler([] { Engine::memoryPressure(); });
+        v8_page_pool_set_pressure_handler([](bool critical) { Engine::memoryPressure(critical); });
 #endif
     });
 }
@@ -496,6 +498,7 @@ struct Engine::Private {
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     // memoryPressureCalls when this engine last collected for it.
     unsigned memoryPressureSeen = memoryPressureCalls.load(std::memory_order_relaxed);
+    unsigned memoryPressureCriticalSeen = memoryPressureCriticalCalls.load(std::memory_order_relaxed);
     // What this engine last added to the sums of Engine::compilerMemory(), and when.
     size_t compilerCode = 0, compilerZones = 0;
     std::chrono::steady_clock::time_point compilerMeasured{};
@@ -1164,8 +1167,12 @@ void Engine::setImportHook(const Value &function)
         m_d->importHook.Reset();
 }
 
-void Engine::memoryPressure()
+void Engine::memoryPressure(bool critical)
 {
+    // The critical count first: an engine that sees the new call then also
+    // sees that it is critical.
+    if (critical)
+        memoryPressureCriticalCalls.fetch_add(1, std::memory_order_relaxed);
     memoryPressureCalls.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -1207,11 +1214,19 @@ void Engine::runMicrotasks()
     m_d->measureCompilerMemory();
     // Pressure is noticed inside an allocation, maybe on another thread, where
     // no collection can start; the end of a task is the first point on this
-    // engine's own thread.  Critical, then back to none: V8 would otherwise
-    // keep its limits low for the rest of the run.
+    // engine's own thread.  A critical call runs one or two whole collections
+    // here, in every engine, and such a collection keeps none of the maps
+    // that optimized code needs: the code of every class without a live
+    // object is thrown away and compiled again.  So a call that is not
+    // critical is moderate pressure: V8 starts a collection in steps, which
+    // keeps those maps (V8 patch 0017).  Then back to none: V8 would
+    // otherwise keep its limits low for the rest of the run.
     if (const unsigned calls = memoryPressureCalls.load(std::memory_order_relaxed); calls != m_d->memoryPressureSeen) {
         m_d->memoryPressureSeen = calls;
-        m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kCritical);
+        const unsigned criticalCalls = memoryPressureCriticalCalls.load(std::memory_order_relaxed);
+        const bool critical = criticalCalls != m_d->memoryPressureCriticalSeen;
+        m_d->memoryPressureCriticalSeen = criticalCalls;
+        m_d->isolate->MemoryPressureNotification(critical ? v8::MemoryPressureLevel::kCritical : v8::MemoryPressureLevel::kModerate);
         m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kNone);
     }
     // Reporting a rejection may run script (the `unhandledrejection` event),

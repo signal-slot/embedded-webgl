@@ -14,7 +14,7 @@ extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 // zephyr/v8/page-pool.h, declared here because not every image has V8's pool.
 struct v8_page_pool_stats {
     size_t size, in_use, peak;
-    unsigned missed, pressure;
+    unsigned missed, pressure, critical;
 };
 extern "C" __attribute__((weak)) void v8_page_pool_get_stats(v8_page_pool_stats *stats);
 
