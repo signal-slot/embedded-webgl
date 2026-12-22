@@ -1,0 +1,32 @@
+maglev: a division by a negative constant no longer deoptimizes each time
+
+For x / c with a constant c, Maglev multiplies by a magic number and then
+adds a sign bit.  It took the sign bit of the dividend.  That is right
+for c > 0 only: for c < 0 the quotient has the other sign, the result is
+off by one, and the check "x == result * c" that follows deoptimizes
+(reason "not int32").  The interpreter's feedback stays "small integer",
+so Maglev compiles the same code again: a loop of compile and deopt.
+
+Mapbox GL JS has this in Pbf.readSVarint ((e + 1) / -2), which reads every
+coordinate of a vector tile.  On the host, a minimal copy of it took
+3909 ms with 5217 Maglev compiles and 6470 deopts.
+
+For c < 0 the sign bit of the quotient is taken.  This is the change
+upstream V8 has on main (src/maglev/maglev-reducer-inl.h); drop this patch
+when the V8 tag has it.
+
+diff --git a/src/maglev/maglev-reducer-inl.h b/src/maglev/maglev-reducer-inl.h
+--- a/src/maglev/maglev-reducer-inl.h
++++ b/src/maglev/maglev-reducer-inl.h
+@@ -3523,8 +3523,9 @@
+           GET_VALUE_OR_ABORT(quot, AddNewNode<Int32Subtract>({quot, left}));
+         }
+         ValueNode* sign_bit;
+-        GET_VALUE_OR_ABORT(sign_bit, AddNewNode<Int32ShiftRightLogical>(
+-                                         {left, GetInt32Constant(31)}));
++        GET_VALUE_OR_ABORT(
++            sign_bit, AddNewNode<Int32ShiftRightLogical>(
++                          {cst_right > 0 ? left : quot, GetInt32Constant(31)}));
+         ValueNode* shifted_quot;
+         GET_VALUE_OR_ABORT(
+             shifted_quot,

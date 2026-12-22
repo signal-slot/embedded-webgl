@@ -59,6 +59,10 @@ solutions = [
 GCLIENT
 gclient sync --no-history --shallow -j 8
 cd v8
+# The repository's changes to V8 (zephyr/v8/patches): those for Zephyr, which
+# the other builds do not compile or see, and two for Maglev that every build
+# needs (0014, 0015).  tools/build-v8-zephyr.sh applies the same ones.
+"${root%/third_party/v8-build}/tools/v8-patches.sh"
 for build; do
     mkdir -p "out/$build"
     cat > "out/$build/args.gn" <<'ARGS'

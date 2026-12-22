@@ -1,0 +1,56 @@
+maglev: the background task destroys finished jobs before it compiles
+
+After a Maglev job's code is installed, the job goes to a background
+thread to be destroyed (--maglev-destroy-on-background).  The job still
+holds its zone with the whole graph.  The background task took a job to
+destroy only when no function waited to be compiled.  While a page loads,
+one always waits, so finished jobs piled up: on the Armadillo-X2 with
+Mapbox Streets, 120 to 170 of them held 24 to 39 MB of malloc, and two
+runs in fifteen stopped with "Fatal process out of memory: Zone"
+(docs/zephyr.md).
+
+The task now takes the destruction queue first.  A job gets there only
+when the engine's thread has installed its code, so compilations do not
+starve.  Upstream V8 (main, 2026-12) still has the other order.
+
+diff --git a/src/maglev/maglev-concurrent-dispatcher.cc b/src/maglev/maglev-concurrent-dispatcher.cc
+--- a/src/maglev/maglev-concurrent-dispatcher.cc
++++ b/src/maglev/maglev-concurrent-dispatcher.cc
+@@ -295,7 +295,20 @@
+     std::unique_ptr<MaglevCompilationJob> job_to_destruct;
+     while (!delegate->ShouldYield()) {
+       std::unique_ptr<MaglevCompilationJob> job;
+-      if (incoming_queue()->Dequeue(&job)) {
++      if (destruction_queue()->Dequeue(&job)) {
++        // Maglev jobs aren't cheap to destruct, so destroy them here in the
++        // background thread rather than on the main thread.  A finished job
++        // still holds its zone with the whole graph, so it goes before the
++        // next compilation: while functions keep arriving to be compiled,
++        // finished jobs would otherwise never be destroyed, and their zones
++        // pile up (tens of MB with a few hundred jobs).
++        DCHECK_NOT_NULL(job);
++        TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
++                    "V8.MaglevDestructBackground",
++                    perfetto::TerminatingFlow::ProcessScoped(job->trace_id()));
++        UnparkedScope unparked_scope(&local_isolate);
++        job.reset();
++      } else if (incoming_queue()->Dequeue(&job)) {
+         DCHECK_NOT_NULL(job);
+         TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                     "V8.MaglevBackground",
+@@ -311,15 +324,6 @@
+           UnparkedScope unparked_scope(&local_isolate);
+           job.reset();
+         }
+-      } else if (destruction_queue()->Dequeue(&job)) {
+-        // Maglev jobs aren't cheap to destruct, so destroy them here in the
+-        // background thread rather than on the main thread.
+-        DCHECK_NOT_NULL(job);
+-        TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+-                    "V8.MaglevDestructBackground",
+-                    perfetto::TerminatingFlow::ProcessScoped(job->trace_id()));
+-        UnparkedScope unparked_scope(&local_isolate);
+-        job.reset();
+       } else {
+         break;
+       }

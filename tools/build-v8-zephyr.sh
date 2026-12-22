@@ -51,47 +51,8 @@ ninja -C "$flags_build" offsets_h version_h > /dev/null
 flags="$(python3 "$repo/zephyr/v8/zephyr-flags.py" "$flags_build" src/main.cpp)"
 
 # V8's sources as they are upstream do not build for Zephyr: the changes are
-# kept as patches.  zephyr/v8/patches/*.patch are for V8 itself, and
-# zephyr/v8/patches/<directory>/*.patch for the git checkout of that name
-# under V8's third_party/.  Later patches change what earlier ones made, so a
-# patch cannot be tested alone: the checkout is compared with HEAD plus the
-# first n patches, and only the patches after those are applied.  The script
-# can run again, and a checkout with other changes is refused.
-apply_patches() { # <directory of patches> <checkout>
-    total=0
-    for patch in "$1"/*.patch; do [ -e "$patch" ] && total=$((total + 1)); done
-    index="$repo/build-zephyr/v8-patches.index"
-    there=$total
-    while :; do
-        rm -f "$index"
-        GIT_INDEX_FILE="$index" git -C "$2" read-tree HEAD
-        n=0
-        for patch in "$1"/*.patch; do
-            [ "$n" -lt "$there" ] || break
-            GIT_INDEX_FILE="$index" git -C "$2" apply --cached "$patch"
-            n=$((n + 1))
-        done
-        GIT_INDEX_FILE="$index" git -C "$2" update-index -q --refresh > /dev/null || true
-        GIT_INDEX_FILE="$index" git -C "$2" diff --quiet --ignore-submodules && break
-        [ "$there" -gt 0 ] || { rm -f "$index"
-            echo "build-v8-zephyr.sh: $2 has changes that are not those of $1" >&2; exit 1; }
-        there=$((there - 1))
-    done
-    rm -f "$index"
-    n=0
-    for patch in "$1"/*.patch; do
-        [ -e "$patch" ] || continue
-        n=$((n + 1))
-        [ "$n" -gt "$there" ] || continue
-        git -C "$2" apply "$patch"
-        echo "build-v8-zephyr.sh: applied ${patch#"$repo/"}"
-    done
-}
-apply_patches "$repo/zephyr/v8/patches" "$v8"
-for dir in "$repo"/zephyr/v8/patches/*/; do
-    [ -d "$dir" ] || continue
-    apply_patches "${dir%/}" "$v8/third_party/$(basename "$dir")"
-done
+# patches (zephyr/v8/patches), which tools/v8-patches.sh applies.
+"$repo/tools/v8-patches.sh"
 
 ln -sfn "$repo/zephyr/v8/toolchain" "$v8/build/toolchain/zephyr"
 mkdir -p "$out"
