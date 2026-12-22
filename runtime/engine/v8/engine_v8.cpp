@@ -8,6 +8,7 @@
 #include <v8.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -150,6 +151,23 @@ std::atomic<unsigned> memoryPressureCalls{0};
 // memory needs them (Engine::arrayBufferMemory()).
 std::atomic<size_t> arrayBufferBytes{0};
 std::atomic<size_t> arrayBufferBytesMost{0};
+
+// Engine::compilerMemory(): the sums over all engines of what each one last
+// measured, and the most each sum has been.
+std::atomic<size_t> compilerCodeBytes{0};
+std::atomic<size_t> compilerCodeBytesMost{0};
+std::atomic<size_t> compilerZoneBytes{0};
+std::atomic<size_t> compilerZoneBytesMost{0};
+
+// Puts `now` in the place of `before` in `sum`, and raises `most` to the new sum.
+void replaceInSum(std::atomic<size_t> &sum, std::atomic<size_t> &most, size_t before, size_t now)
+{
+    // Unsigned arithmetic wraps, so the difference is right also when `now` is smaller.
+    const size_t total = sum.fetch_add(now - before, std::memory_order_relaxed) + (now - before);
+    size_t seen = most.load(std::memory_order_relaxed);
+    while (total > seen && !most.compare_exchange_weak(seen, total, std::memory_order_relaxed)) {
+    }
+}
 
 class CountingArrayBufferAllocator final : public v8::ArrayBuffer::Allocator
 {
@@ -458,6 +476,10 @@ struct Engine::Private {
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     // memoryPressureCalls when this engine last collected for it.
     unsigned memoryPressureSeen = memoryPressureCalls.load(std::memory_order_relaxed);
+    // What this engine last added to the sums of Engine::compilerMemory(), and when.
+    size_t compilerCode = 0, compilerZones = 0;
+    std::chrono::steady_clock::time_point compilerMeasured{};
+    void measureCompilerMemory(bool gone = false);
     std::vector<std::unique_ptr<NativeFunction>> functions;
 
     struct Rejection {
@@ -861,6 +883,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
 Engine::~Engine()
 {
     *m_d->alive = false;
+    m_d->measureCompilerMemory(true);
     m_d->uncached.clear();
     m_d->uncachedModules.clear();
     m_d->modulesByHash.clear();
@@ -1124,9 +1147,37 @@ Engine::ArrayBufferMemory Engine::arrayBufferMemory()
     return {arrayBufferBytes.load(std::memory_order_relaxed), arrayBufferBytesMost.load(std::memory_order_relaxed)};
 }
 
+Engine::CompilerMemory Engine::compilerMemory()
+{
+    return {compilerCodeBytes.load(std::memory_order_relaxed), compilerCodeBytesMost.load(std::memory_order_relaxed),
+            compilerZoneBytes.load(std::memory_order_relaxed), compilerZoneBytesMost.load(std::memory_order_relaxed)};
+}
+
+// On the engine's own thread.  `gone`: the engine ends, and takes its part
+// out of the sums.
+void Engine::Private::measureCompilerMemory(bool gone)
+{
+    size_t code = 0, zones = 0;
+    if (!gone) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - compilerMeasured < std::chrono::milliseconds(50))
+            return;
+        compilerMeasured = now;
+        v8::HeapStatistics statistics;
+        isolate->GetHeapStatistics(&statistics);
+        code = statistics.total_heap_size_executable();
+        zones = statistics.malloced_memory();
+    }
+    replaceInSum(compilerCodeBytes, compilerCodeBytesMost, compilerCode, code);
+    replaceInSum(compilerZoneBytes, compilerZoneBytesMost, compilerZones, zones);
+    compilerCode = code;
+    compilerZones = zones;
+}
+
 void Engine::runMicrotasks()
 {
     Private::Scope scope(m_d.get());
+    m_d->measureCompilerMemory();
     // Pressure is noticed inside an allocation, maybe on another thread, where
     // no collection can start; the end of a task is the first point on this
     // engine's own thread.  Critical, then back to none: V8 would otherwise

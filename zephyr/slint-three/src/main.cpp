@@ -28,6 +28,7 @@
 #include <GLES3/gl3.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/mem_stats.h>
+#include <zephyr/sys/sys_heap.h>
 
 #include <algorithm>
 #include <atomic>
@@ -42,6 +43,12 @@
 #include <vector>
 
 extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
+// The bytes of the area V8's code range is in (zephyr/v8/application.c).
+extern "C" size_t v8_code_area_bytes(void);
+#if defined(CONFIG_SYS_HEAP_RUNTIME_STATS) && CONFIG_HEAP_MEM_POOL_SIZE > 0
+// Zephyr's own heap, the one k_malloc() serves from (kernel/mempool.c).
+extern struct k_heap _system_heap;
+#endif
 
 #ifdef CONFIG_YAKOGL_GPU_V3D
 extern "C" { // a C header without its own extern "C"
@@ -551,6 +558,18 @@ int run()
                     stats.max_allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().most >> 20, ewgl::GlQueue::batchMemory().most >> 20);
     if (v8_page_pool_stats pool{}; v8_page_pool_get_stats(&pool), pool.size)
         std::printf("slint-three: V8's page pool: %zu MB in use, at most %zu of %zu MB; %u blocks from malloc when it was full; the heaps asked to collect %u times\n", pool.in_use >> 20, pool.peak >> 20, pool.size >> 20, pool.missed, pool.pressure);
+    // The compilers' own memory: the zones are a part of malloc's figure above.
+    {
+        const ewgl::Engine::CompilerMemory compilers = ewgl::Engine::compilerMemory();
+        std::printf("slint-three: V8's compilers: machine code at most %zu of %zu MB; zones at most %zu MB of malloc\n", compilers.codeMost >> 20, v8_code_area_bytes() >> 20,
+                    compilers.zonesMost >> 20);
+    }
+#if defined(CONFIG_SYS_HEAP_RUNTIME_STATS) && CONFIG_HEAP_MEM_POOL_SIZE > 0
+    // Zephyr's own heap (k_malloc): the drivers' memory.
+    if (sys_memory_stats stats{}; sys_heap_runtime_stats_get(&_system_heap.heap, &stats) == 0)
+        std::printf("slint-three: the system heap: %zu KB in use, at most %zu of %zu KB\n", stats.allocated_bytes >> 10, stats.max_allocated_bytes >> 10,
+                    static_cast<size_t>(CONFIG_HEAP_MEM_POOL_SIZE) >> 10);
+#endif
     int result = problem;
     // A page draws on without a program that did not link: not a pass.
     if (result == 0 && (surface.frames() == 0 || uncaught || host.webglProgramsNotLinked))

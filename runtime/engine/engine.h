@@ -236,6 +236,15 @@ public:
     };
     static ArrayBufferMemory arrayBufferMemory();
 
+    // What V8's compilers hold for every engine, in bytes, as each engine
+    // last measured it (at the end of a task, at most every 50 ms): the
+    // machine code they made (in V8's code range), and the zones, their work
+    // memory, which comes from malloc and is outside V8's heap limits.
+    struct CompilerMemory {
+        size_t code = 0, codeMost = 0, zones = 0, zonesMost = 0;
+    };
+    static CompilerMemory compilerMemory();
+
     Value global();
     Value undefined();
     Value null();
