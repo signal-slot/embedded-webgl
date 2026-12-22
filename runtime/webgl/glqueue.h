@@ -49,6 +49,10 @@ public:
         size_t inUse = 0, most = 0;
     };
     static BatchMemory batchMemory();
+    // The bytes all queues have written since the start: the calls and the
+    // data of uploads.  The growth over a second says how much a page sent to
+    // the GL library in it.
+    static uint64_t writtenBytes();
     GlQueue &operator=(const GlQueue &) = delete;
 
     // The queue the functions of function() write to, on the calling thread.

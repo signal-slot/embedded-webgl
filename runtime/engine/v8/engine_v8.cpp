@@ -267,8 +267,17 @@ void initializeV8(const EngineOptions &options)
         // ten classes).  With up to 16 kinds tracked, the optimizing compiler
         // checks them inline instead.  On the Verdin AM62P the script of
         // the Streets map took 6% less time (docs/zephyr.md).  The embedder's
-        // flags come after and win.
-        static const char defaults[] = "--max-semi-space-size=2 --max-valid-polymorphic-map-count=16";
+        // V8 hands a finished Maglev job (its zone holds the whole graph)
+        // to a background thread to destroy, and that thread destroys one
+        // only when no function waits to be compiled.  While a map loads
+        // there is always one waiting, so the finished jobs pile up: on the
+        // Armadillo-X2 about 150 of them held 24 to 39 MB of malloc, and two
+        // runs in fifteen stopped for lack of memory.  Destroyed at once,
+        // on the engine's own thread, V8's zones stay under 12 MB, and the
+        // page draws as many frames (docs/zephyr.md).  The embedder's flags
+        // come after and win.
+        static const char defaults[] =
+            "--max-semi-space-size=2 --max-valid-polymorphic-map-count=16 --no-maglev-destroy-on-background";
         v8::V8::SetFlagsFromString(defaults, sizeof defaults - 1);
         if (!options.flags.empty())
             v8::V8::SetFlagsFromString(options.flags.c_str(), options.flags.size());

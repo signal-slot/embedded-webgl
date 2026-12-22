@@ -22,6 +22,8 @@ thread_local GlQueue *t_current = nullptr;
 // GlQueue::batchMemory(): the capacity of all batches that exist, now and at most.
 std::atomic<size_t> batchBytes{0};
 std::atomic<size_t> batchBytesMost{0};
+// GlQueue::writtenBytes().
+std::atomic<uint64_t> writtenTotal{0};
 
 // A batch is handed to the GL thread once this much is in it, so that the GL
 // thread starts on a frame while the page is still writing it.
@@ -605,6 +607,7 @@ void *GlQueue::allocate(size_t size)
     }
     void *at = m_writing.data.get() + m_writing.used;
     m_writing.used += size;
+    writtenTotal.fetch_add(size, std::memory_order_relaxed);
     return at;
 }
 
@@ -642,6 +645,11 @@ GlQueue::Batch::~Batch()
 {
     if (data)
         batchBytes.fetch_sub(capacity, std::memory_order_relaxed);
+}
+
+uint64_t GlQueue::writtenBytes()
+{
+    return writtenTotal.load(std::memory_order_relaxed);
 }
 
 GlQueue::BatchMemory GlQueue::batchMemory()

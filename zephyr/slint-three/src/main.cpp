@@ -455,6 +455,7 @@ int run()
 #endif
         }
     } pageSecond, pageTotal;
+    uint64_t glWritten = 0; // GlQueue::writtenBytes() at the last line of a second
     std::atomic<float> pageMs{0}; // the page's script time a frame, for Slint to show
     double pageSecondBegan = now();
     host.onFrame = [&](double, double script, double) {
@@ -529,9 +530,11 @@ int run()
             malloc_runtime_stats_get(&memory);
             v8_page_pool_stats pool{};
             v8_page_pool_get_stats(&pool);
-            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use (ArrayBuffers %zu, GL calls on their way %zu, V8's zones %zu), V8's page pool %zu of %zu MB\n",
+            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use (ArrayBuffers %zu, GL calls on their way %zu, V8's zones %zu), V8's page pool %zu of %zu MB, %zu KB of GL calls and uploads\n",
                         double(uiFrame.framesPerSecond), second.newPageFrames * 1000 / elapsed, memory.allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().inUse >> 20,
-                        ewgl::GlQueue::batchMemory().inUse >> 20, ewgl::Engine::compilerMemory().zones >> 20, pool.in_use >> 20, pool.size >> 20);
+                        ewgl::GlQueue::batchMemory().inUse >> 20, ewgl::Engine::compilerMemory().zones >> 20, pool.in_use >> 20, pool.size >> 20,
+                        size_t((ewgl::GlQueue::writtenBytes() - glWritten) >> 10));
+            glWritten = ewgl::GlQueue::writtenBytes();
             second.print("a window");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();
