@@ -504,6 +504,12 @@ bool queueFailed()
     return queue && queue->failed();
 }
 
+void queueFlush()
+{
+    if (GlQueue *queue = GlQueue::current())
+        queue->flush();
+}
+
 void queueResume()
 {
     if (GlQueue *queue = GlQueue::current())
@@ -542,6 +548,8 @@ void *GlQueue::function(const char *name)
 {
     if (!strcmp(name, "ewglQueueFailed"))
         return reinterpret_cast<void *>(&queueFailed);
+    if (!strcmp(name, "ewglQueueFlush"))
+        return reinterpret_cast<void *>(&queueFlush);
     if (!strcmp(name, "ewglQueueResume"))
         return reinterpret_cast<void *>(&queueResume);
 #define X(result, member, args)          \

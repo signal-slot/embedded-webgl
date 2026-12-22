@@ -46,6 +46,21 @@ test('a refused call loses the context, and the page is told', async () => {
     assertEqual(restored, false, 'no webglcontextrestored');
 });
 
+test('a refused call loses the context in frames that draw nothing', async () => {
+    // Nothing is shown at the end of such a frame, so no call of the surface
+    // hands the frame's calls to the GL thread: the runtime does it itself.
+    const gl = newContext();
+    const lost = nextEvent(gl.canvas, 'webglcontextlost');
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    await nextFrame();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, refusedBytes, gl.STATIC_DRAW);
+    for (let i = 0; i < 3 && !gl.isContextLost(); i++)
+        await nextFrame();
+    await lost;
+    assertEqual(gl.isContextLost(), true);
+});
+
 test('the context comes back when the page cancels webglcontextlost', async () => {
     const gl = newContext();
     const lost = nextEvent(gl.canvas, 'webglcontextlost');

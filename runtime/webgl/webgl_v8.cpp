@@ -451,6 +451,8 @@ struct Context : NativeObject {
     void markDirty();
     void nextTask();
     void present();
+    void endFrame();
+    bool queueRefused();
     void lose();
     void releaseNative();
     void collectGarbage();
@@ -744,16 +746,22 @@ void Context::touchDrawingBuffer(bool draw, bool read)
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer->name);
 }
 
+// Whether the GL thread refused a call (docs/glthread.md, 2.4): the context
+// is lost then, and the page is told.
+bool Context::queueRefused()
+{
+    if (!gl.queueFailed || !gl.queueFailed())
+        return false;
+    m.host.log("webgl", "the GL thread refused a call");
+    lose();
+    m.tellLost(this);
+    return true;
+}
+
 void Context::present()
 {
-    if (!dirty || lost)
+    if (!dirty || lost || queueRefused())
         return;
-    if (gl.queueFailed && gl.queueFailed()) {
-        m.host.log("webgl", "the GL thread refused a call");
-        lose();
-        m.tellLost(this);
-        return;
-    }
     dirty = false;
     // The depth and the stencil of this frame are not needed any more: a GPU
     // that draws in tiles need not write them to memory.
@@ -781,6 +789,23 @@ void Context::present()
         gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
         gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer ? drawFramebuffer->name : fbo);
     }
+}
+
+// An animation frame ends: what the page drew is shown.  When it drew
+// nothing, no call of the surface hands the frame's other calls (uploads,
+// deletions) to the GL thread, and none asks whether that thread refused
+// one.  Without this, they waited for the next frame that draws: a page that
+// frees its objects and stops drawing kept them in the driver, and a refused
+// call was never told.
+void Context::endFrame()
+{
+    collectGarbage();
+    if (dirty)
+        return present();
+    if (lost || queueRefused())
+        return;
+    if (gl.queueFlush)
+        gl.queueFlush();
 }
 
 // Makes `task` advance once the running task of the event loop has ended:
@@ -5536,10 +5561,8 @@ void installWebGL(Host &host)
     });
     // A frame ends: what the page drew is shown.
     host.frameEndHooks.push_back([m] {
-        if (m->context) {
-            m->context->collectGarbage();
-            m->context->present();
-        }
+        if (m->context)
+            m->context->endFrame();
     });
 
     const auto set = [&](v8::Local<v8::Object> target, const char *key, v8::Local<v8::Value> value) {

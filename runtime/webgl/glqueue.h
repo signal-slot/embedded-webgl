@@ -61,7 +61,9 @@ public:
     // A function that queues the OpenGL ES function `name` ("glDrawArrays"),
     // or null for one the runtime does not use, and for a function of an
     // extension that the driver of the current queue lacks (setFunctions()).  Also "ewglQueueFailed", a
-    // bool() that says whether failed() is true for the current queue.
+    // bool() that says whether failed() is true for the current queue,
+    // "ewglQueueFlush", a void() that is flush() of the current queue, and
+    // "ewglQueueResume" (glqueue.cpp).
     static void *function(const char *name);
 
     // The driver's functions.  On the GL thread, with the context current.

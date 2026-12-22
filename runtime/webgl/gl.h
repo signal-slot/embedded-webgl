@@ -254,6 +254,9 @@ struct Gl {
     // docs/glthread.md): true once that thread has refused a call, and the
     // context is to be lost.  Null for the driver's own functions.
     bool (*queueFailed)() = nullptr;
+    // Hands what is queued to that thread (GlQueue::flush()).  For the end
+    // of a frame that showed nothing: no call of the surface does it then.
+    void (*queueFlush)() = nullptr;
     // Makes that thread run calls again.  For what ends a context whose
     // thread has failed: its objects are still to be deleted.
     void (*queueResume)() = nullptr;
@@ -274,6 +277,7 @@ struct Gl {
         EWGL_GL_OPTIONAL_FUNCTIONS(X)
 #undef X
         queueFailed = reinterpret_cast<bool (*)()>(resolve("ewglQueueFailed"));
+        queueFlush = reinterpret_cast<void (*)()>(resolve("ewglQueueFlush"));
         queueResume = reinterpret_cast<void (*)()>(resolve("ewglQueueResume"));
         return nullptr;
     }
