@@ -8,6 +8,14 @@ cmake_minimum_required(VERSION 3.24.0)
 # no_std sources are made as <yakogl>/examples/nostd/README.md says:
 #   -DSLINT_NOSTD_DIR=<the Slint tree> -DNOSTD_PATCH_DIR=<femtovg/ and glow/>
 set(YAKOGL_DIR "$ENV{HOME}/com/github/signal-slot/yakogl" CACHE PATH "yakogl (with driver/ and examples/)")
+# YakoGL's object tables are a part of the image, at lengths fixed when it is
+# built (set before YakoGL's own defaults; YakoGL 0c5c3895c8 on).  The
+# Armadillo-X2 image has 256 MB in all and gives what a table does not need to
+# malloc (boards/armadillo_x2_mimx8ml8_a53.conf).  Mapbox Streets has 55
+# programs at once; the closing lines print what a page used.
+if(BOARD MATCHES "^armadillo_x2")
+  set(YAKOGL_MAX_PROGRAMS "128" CACHE STRING "GL programs that can exist at once, plus one")
+endif()
 # What V8 needs on some boards beyond YakoGL's board files (../snippets).
 list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 list(APPEND SNIPPET ewgl-v8)

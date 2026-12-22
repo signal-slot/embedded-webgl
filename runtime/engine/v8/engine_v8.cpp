@@ -111,6 +111,17 @@ public:
         const auto it = m_runners.find(isolate);
         return it != m_runners.end() ? it->second : m_default->GetForegroundTaskRunner(isolate, priority);
     }
+    // Calls `function` with every engine's isolate, on the caller's thread.
+    // Does nothing when another thread is changing the list just now: for a
+    // report made while the process stops, which must not wait.
+    template <typename Function> void forEachIsolate(Function function)
+    {
+        std::unique_lock lock(m_mutex, std::try_to_lock);
+        if (!lock.owns_lock())
+            return;
+        for (const auto &runner : m_runners)
+            function(runner.first);
+    }
     v8::PageAllocator *GetPageAllocator() override { return m_default->GetPageAllocator(); }
     int NumberOfWorkerThreads() override { return m_default->NumberOfWorkerThreads(); }
     bool IdleTasksEnabled(v8::Isolate *) override { return false; }
@@ -849,12 +860,19 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
                 std::this_thread::sleep_for(std::chrono::hours(1));
         std::fprintf(stderr, "engine: V8 found no memory in %s (%s%s%s)\n", location, details.is_heap_oom ? "the JavaScript heap" : "outside the JavaScript heap",
                      details.detail ? ", " : "", details.detail ? details.detail : "");
-        // Zones are V8's work memory for parsing and compiling; they come from malloc.
-        if (v8::Isolate *isolate = v8::Isolate::TryGetCurrent()) {
+        // Zones are V8's work memory for parsing and compiling; they come from
+        // malloc.  A compiler's thread works for any engine, so every engine
+        // is listed.  The figures are read from other engines' threads while
+        // those run: V8 keeps them in atomic counters, and the process stops
+        // after this anyway.
+        const v8::Isolate *current = v8::Isolate::TryGetCurrent();
+        platform->forEachIsolate([current](v8::Isolate *isolate) {
             v8::HeapStatistics statistics;
             isolate->GetHeapStatistics(&statistics);
-            std::fprintf(stderr, "engine: this engine's zones: %zu KB in use, at most %zu KB\n", statistics.malloced_memory() >> 10, statistics.peak_malloced_memory() >> 10);
-        }
+            std::fprintf(stderr, "engine: %s engine's zones: %zu KB in use, at most %zu KB; its heap %zu KB in use, and %zu KB outside it\n",
+                         isolate == current ? "this" : "another", statistics.malloced_memory() >> 10, statistics.peak_malloced_memory() >> 10,
+                         statistics.used_heap_size() >> 10, statistics.external_memory() >> 10);
+        });
         std::fprintf(stderr, "engine: all engines' ArrayBuffers: %zu KB in use, at most %zu KB\n", arrayBufferBytes.load(std::memory_order_relaxed) >> 10,
                      arrayBufferBytesMost.load(std::memory_order_relaxed) >> 10);
 #if defined(__ZEPHYR__)
