@@ -529,9 +529,9 @@ int run()
             malloc_runtime_stats_get(&memory);
             v8_page_pool_stats pool{};
             v8_page_pool_get_stats(&pool);
-            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use (ArrayBuffers %zu, GL calls on their way %zu), V8's page pool %zu of %zu MB\n",
+            std::printf("slint-three: %.1f windows per second, %.1f with a new frame of the page, malloc %zu MB in use (ArrayBuffers %zu, GL calls on their way %zu, V8's zones %zu), V8's page pool %zu of %zu MB\n",
                         double(uiFrame.framesPerSecond), second.newPageFrames * 1000 / elapsed, memory.allocated_bytes >> 20, ewgl::Engine::arrayBufferMemory().inUse >> 20,
-                        ewgl::GlQueue::batchMemory().inUse >> 20, pool.in_use >> 20, pool.size >> 20);
+                        ewgl::GlQueue::batchMemory().inUse >> 20, ewgl::Engine::compilerMemory().zones >> 20, pool.in_use >> 20, pool.size >> 20);
             second.print("a window");
 #ifdef CONFIG_YAKOGL_GPU_V3D
             gpuJobs.print();

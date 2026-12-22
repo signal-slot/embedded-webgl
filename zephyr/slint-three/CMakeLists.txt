@@ -12,9 +12,12 @@ set(YAKOGL_DIR "$ENV{HOME}/com/github/signal-slot/yakogl" CACHE PATH "yakogl (wi
 # built (set before YakoGL's own defaults; YakoGL 0c5c3895c8 on).  The
 # Armadillo-X2 image has 256 MB in all and gives what a table does not need to
 # malloc (boards/armadillo_x2_mimx8ml8_a53.conf).  Mapbox Streets has 55
-# programs at once; the closing lines print what a page used.
+# programs at once; the closing lines print what a page used.  Slint's
+# context and the page's share their objects, so one share group is enough
+# (YakoGL bb82691204 on).
 if(BOARD MATCHES "^armadillo_x2")
   set(YAKOGL_MAX_PROGRAMS "128" CACHE STRING "GL programs that can exist at once, plus one")
+  set(YAKOGL_MAX_SHARE_GROUPS "1" CACHE STRING "Share groups that can exist at once")
 endif()
 # What V8 needs on some boards beyond YakoGL's board files (../snippets).
 list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
