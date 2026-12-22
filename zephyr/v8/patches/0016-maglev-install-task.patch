@@ -1,0 +1,119 @@
+maglev: install finished jobs from a task, not only at a stack check
+
+A compiled Maglev job waits in the outgoing queue until the isolate's
+own thread serves the interrupt of RequestInstallMaglevCode(), which
+happens at a stack check.  An isolate whose embedder waits in its event
+loop reaches no stack check.  Its finished jobs then stay, each with
+the zone of its whole graph, until the isolate runs JavaScript again.
+
+With a Mapbox GL JS map on a Raspberry Pi 4 (one CPU, one compiler
+thread, 52 MB of malloc) a worker's jobs were compiled about 1.5 s
+after they were asked for, when the worker already waited for its next
+message: up to 97 finished jobs held 20 MB for 0.5 to 0.8 s with the
+worker's thread in cnd_wait, and V8 stopped with "Fatal process out of
+memory: Zone" in 3 of 4 runs that reached this point.
+
+The compiler thread now also posts a task to the isolate's foreground
+runner (one at a time), which installs the finished jobs.
+
+The task is a CancelableTask of the isolate: Isolate::Deinit() cancels it
+(CancelableTaskManager::CancelAndWait()) before it deletes the dispatcher.
+
+diff --git a/src/maglev/maglev-concurrent-dispatcher.h b/src/maglev/maglev-concurrent-dispatcher.h
+--- a/src/maglev/maglev-concurrent-dispatcher.h
++++ b/src/maglev/maglev-concurrent-dispatcher.h
+@@ -7,6 +7,7 @@
+ 
+ #ifdef V8_ENABLE_MAGLEV
+ 
++#include <atomic>
+ #include <memory>
+ 
+ #include "src/codegen/compiler.h"  // For OptimizedCompilationJob.
+@@ -78,6 +79,7 @@
+ // Keep this as minimal as possible.
+ class V8_EXPORT_PRIVATE MaglevConcurrentDispatcher final {
+   class JobTask;
++  class InstallTask;
+ 
+   // TODO(jgruber): There's no reason to use locking queues here, we only use
+   // them for simplicity - consider replacing with lock-free data structures.
+@@ -100,11 +102,16 @@
+   bool is_enabled() const { return static_cast<bool>(job_handle_); }
+ 
+  private:
++  // Called from a compiler thread after a job went to the outgoing queue.
++  void PostInstallTask();
++
+   Isolate* const isolate_;
+   std::unique_ptr<JobHandle> job_handle_;
+   QueueT incoming_queue_;
+   QueueT outgoing_queue_;
+   QueueT destruction_queue_;
++  // True while an InstallTask is posted and has not started.
++  std::atomic<bool> install_task_posted_{false};
+ };
+ 
+ }  // namespace maglev
+diff --git a/src/maglev/maglev-concurrent-dispatcher.cc b/src/maglev/maglev-concurrent-dispatcher.cc
+--- a/src/maglev/maglev-concurrent-dispatcher.cc
++++ b/src/maglev/maglev-concurrent-dispatcher.cc
+@@ -16,6 +16,7 @@
+ #include "src/handles/persistent-handles.h"
+ #include "src/heap/local-heap-inl.h"
+ #include "src/heap/parked-scope.h"
++#include "src/init/v8.h"
+ #include "src/maglev/maglev-code-generator.h"
+ #include "src/maglev/maglev-compilation-info.h"
+ #include "src/maglev/maglev-compiler.h"
+@@ -23,6 +24,7 @@
+ #include "src/maglev/maglev-pipeline-statistics.h"
+ #include "src/objects/js-function-inl.h"
+ #include "src/objects/shared-function-info-inl.h"
++#include "src/tasks/cancelable-task.h"
+ #include "src/utils/identity-map.h"
+ #include "src/utils/locked-queue-inl.h"
+ 
+@@ -275,6 +277,34 @@
+   }
+ }
+ 
++// Installs the finished jobs on the isolate's own thread.  The interrupt of
++// RequestInstallMaglevCode() is served at the next stack check, and an isolate
++// whose embedder waits for its next task (a worker between two messages)
++// reaches none: its finished jobs, each with the zone of its whole graph, then
++// stay until it runs JavaScript again.  The task wakes the embedder's loop.
++class MaglevConcurrentDispatcher::InstallTask final : public CancelableTask {
++ public:
++  explicit InstallTask(MaglevConcurrentDispatcher* dispatcher)
++      : CancelableTask(dispatcher->isolate_), dispatcher_(dispatcher) {}
++
++  void RunInternal() override {
++    // Cleared first: a job that finishes while this one drains the queue
++    // posts the next task.
++    dispatcher_->install_task_posted_.store(false, std::memory_order_release);
++    dispatcher_->FinalizeFinishedJobs();
++  }
++
++ private:
++  MaglevConcurrentDispatcher* const dispatcher_;
++};
++
++void MaglevConcurrentDispatcher::PostInstallTask() {
++  if (install_task_posted_.exchange(true, std::memory_order_acq_rel)) return;
++  V8::GetCurrentPlatform()
++      ->GetForegroundTaskRunner(reinterpret_cast<v8::Isolate*>(isolate_))
++      ->PostTask(std::make_unique<InstallTask>(this));
++}
++
+ // The JobTask is posted to V8::GetCurrentPlatform(). It's responsible for
+ // processing the incoming queue on a worker thread.
+ class MaglevConcurrentDispatcher::JobTask final : public v8::JobTask {
+@@ -320,6 +350,7 @@
+         if (status == CompilationJob::SUCCEEDED) {
+           outgoing_queue()->Enqueue(std::move(job));
+           isolate()->stack_guard()->RequestInstallMaglevCode();
++          dispatcher_->PostInstallTask();
+         } else {
+           UnparkedScope unparked_scope(&local_isolate);
+           job.reset();
