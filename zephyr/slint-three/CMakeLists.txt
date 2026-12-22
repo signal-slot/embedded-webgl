@@ -18,6 +18,8 @@ set(YAKOGL_DIR "$ENV{HOME}/com/github/signal-slot/yakogl" CACHE PATH "yakogl (wi
 if(BOARD MATCHES "^armadillo_x2")
   set(YAKOGL_MAX_PROGRAMS "128" CACHE STRING "GL programs that can exist at once, plus one")
   set(YAKOGL_MAX_SHARE_GROUPS "1" CACHE STRING "Share groups that can exist at once")
+  # Streets has 38 shaders at once (YakoGL 553e75b02a on).
+  set(YAKOGL_MAX_SHADERS "128" CACHE STRING "GL shaders that can exist at once, plus one")
 endif()
 # What V8 needs on some boards beyond YakoGL's board files (../snippets).
 list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
