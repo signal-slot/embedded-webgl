@@ -43,6 +43,11 @@
 #include <vector>
 
 extern "C" int malloc_runtime_stats_get(struct sys_memory_stats *stats);
+// YakoGL's own report (include/gles_shaderc.h, from YakoGL f1e38f5142 on; weak,
+// so that an older YakoGL links too): for row 0, 1, ... until it returns
+// null, the name of a static table, the most of it that was in use at once,
+// and its length.
+extern "C" const char *yakogl_high_water(unsigned int row, size_t *peak, size_t *capacity) __attribute__((weak));
 // The bytes of the area V8's code range is in (zephyr/v8/application.c).
 extern "C" size_t v8_code_area_bytes(void);
 #if defined(CONFIG_SYS_HEAP_RUNTIME_STATS) && CONFIG_HEAP_MEM_POOL_SIZE > 0
@@ -563,6 +568,14 @@ int run()
         const ewgl::Engine::CompilerMemory compilers = ewgl::Engine::compilerMemory();
         std::printf("slint-three: V8's compilers: machine code at most %zu of %zu MB; zones at most %zu MB of malloc\n", compilers.codeMost >> 20, v8_code_area_bytes() >> 20,
                     compilers.zonesMost >> 20);
+    }
+    // YakoGL's tables are a part of the image, at sizes fixed when it is built.
+    if (yakogl_high_water) {
+        std::string tables;
+        size_t peak = 0, capacity = 0;
+        for (unsigned int row = 0; const char *name = yakogl_high_water(row, &peak, &capacity); ++row)
+            tables += (tables.empty() ? "" : ", ") + std::string(name) + " " + std::to_string(peak) + " of " + std::to_string(capacity);
+        std::printf("slint-three: YakoGL's tables, the most in use at once: %s\n", tables.c_str());
     }
 #if defined(CONFIG_SYS_HEAP_RUNTIME_STATS) && CONFIG_HEAP_MEM_POOL_SIZE > 0
     // Zephyr's own heap (k_malloc): the drivers' memory.
