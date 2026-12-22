@@ -95,6 +95,7 @@ V8 と abseil への変更は `zephyr/v8/patches/` にパッチとして置い�
 | `0016-maglev-install-task.patch` | コンパイルが済んだ Maglev のジョブを、エンジンのスレッドへのタスクで取り付ける（待機中のエンジンは、取り付けのきっかけになるスタックの検査に来ない）。ホストの V8 にも当たる |
 | `0017-heap-reducing-gc-retains-maps.patch` | 「メモリを減らす」ごみ集めでも、最適化済みのコードが埋め込んだマップ（クラスの型の情報）を数回のごみ集めのあいだ残す。段階的に進むごみ集め（中程度のメモリの通知、V8 自身の memory reducer）に効く。一度に行うごみ集め（危機的な通知）には効かない。ホストの V8 にも当たる |
 | `0018-for-in-keyed-load-no-deopt-loop.patch` | `for-in` の中のキーによる読み出しが、最適化と取り消しを繰り返さない（Maglev と TurboFan）。Mapbox GL JS の `serialize()` に当たる。ホストの V8 にも当たる |
+| `0019-turbofan-install-task.patch` | 0016 と同じことを TurboFan のジョブにする。ホストの Streets（90 秒）では、約 710 個のうち 13〜15 個が取り付けを 0.5 秒以上待ち（最長 3.5 秒）、待つジョブの Zone は最大 1.0〜1.3 MB だった。変更後は最長 11 ms。TurboFan は受け付けるジョブが 8 個までなので、Maglev のようには溜まらない。基板ではまだ測っていない（2026-12-23）。ホストの V8 にも当たる |
 | `abseil-cpp/0001-zephyr.patch` | スレッドの識別を `thread_local` で行う。Zephyr の `pthread_setspecific` は main スレッドで失敗し、最初の GC が止まった |
 | `abseil-cpp/0002-zephyr-raw-log.patch` | 致命的エラーのメッセージをコンソールに出す。これがないと `abort()` だけが見える |
 
