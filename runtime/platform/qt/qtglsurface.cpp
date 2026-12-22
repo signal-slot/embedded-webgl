@@ -177,6 +177,12 @@ void QtGlSurface::show(unsigned texture, int width, int height, void *given)
             std::lock_guard lock(m_showMutex);
             m_deadSyncs.push_back(given);
         }
+        // No window shows the frame, but the GL thread still has to run its
+        // calls now: left in the queue, they wait for a call that needs a
+        // result, and a call the GL thread refuses is found that much later
+        // (docs/glthread.md, 2.4).
+        if (m_context)
+            m_queue->flush();
         return;
     }
     if (!m_showThread) {
