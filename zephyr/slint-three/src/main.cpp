@@ -575,6 +575,13 @@ int run()
         std::printf("slint-three: V8's compilers: machine code at most %zu of %zu MB; zones at most %zu MB of malloc\n", compilers.codeMost >> 20, v8_code_area_bytes() >> 20,
                     compilers.zonesMost >> 20);
     }
+    // The time the engines' threads were stopped for garbage collections.
+    {
+        const ewgl::Engine::Collections collections = ewgl::Engine::collections();
+        std::printf("slint-three: V8's collections: %u of new objects in %llu ms, %u of a whole heap in %llu ms\n", collections.young,
+                    static_cast<unsigned long long>(collections.youngMicroseconds / 1000), collections.full,
+                    static_cast<unsigned long long>(collections.fullMicroseconds / 1000));
+    }
     // YakoGL's tables are a part of the image, at sizes fixed when it is built.
     if (yakogl_high_water) {
         std::string tables;

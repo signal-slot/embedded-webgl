@@ -172,6 +172,12 @@ std::atomic<size_t> compilerCodeBytesMost{0};
 std::atomic<size_t> compilerZoneBytes{0};
 std::atomic<size_t> compilerZoneBytesMost{0};
 
+// Engine::collections(): the sums over all engines.
+std::atomic<unsigned> youngCollections{0};
+std::atomic<unsigned> fullCollections{0};
+std::atomic<uint64_t> youngCollectionMicroseconds{0};
+std::atomic<uint64_t> fullCollectionMicroseconds{0};
+
 // Puts `now` in the place of `before` in `sum`, and raises `most` to the new sum.
 void replaceInSum(std::atomic<size_t> &sum, std::atomic<size_t> &most, size_t before, size_t now)
 {
@@ -503,6 +509,8 @@ struct Engine::Private {
     size_t compilerCode = 0, compilerZones = 0;
     std::chrono::steady_clock::time_point compilerMeasured{};
     void measureCompilerMemory(bool gone = false);
+    // When V8 said that the collection that runs now began (Engine::collections()).
+    std::chrono::steady_clock::time_point collectionBegan{};
     std::vector<std::unique_ptr<NativeFunction>> functions;
 
     struct Rejection {
@@ -859,6 +867,22 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     d->isolate = v8::Isolate::Allocate();
     platform->add(d->isolate, std::make_shared<ForegroundRunner>(d->isolate, options.post, d->alive, [engine = engine.get()] { engine->runMicrotasks(); }));
     v8::Isolate::Initialize(d->isolate, params);
+    // Engine::collections().  V8 calls both on the engine's own thread, one
+    // pair for a collection, and never one pair inside another.  The marking
+    // in steps has a type of its own and is not asked for.
+    const v8::GCType collections = v8::GCType(v8::kGCTypeScavenge | v8::kGCTypeMinorMarkSweep | v8::kGCTypeMarkSweepCompact);
+    d->isolate->AddGCPrologueCallback(
+        [](v8::Isolate *, v8::GCType, v8::GCCallbackFlags, void *data) { static_cast<Private *>(data)->collectionBegan = std::chrono::steady_clock::now(); }, d,
+        collections);
+    d->isolate->AddGCEpilogueCallback(
+        [](v8::Isolate *, v8::GCType type, v8::GCCallbackFlags, void *data) {
+            const auto elapsed = std::chrono::steady_clock::now() - static_cast<Private *>(data)->collectionBegan;
+            const uint64_t microseconds = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+            const bool full = type == v8::kGCTypeMarkSweepCompact;
+            (full ? fullCollections : youngCollections).fetch_add(1, std::memory_order_relaxed);
+            (full ? fullCollectionMicroseconds : youngCollectionMicroseconds).fetch_add(microseconds, std::memory_order_relaxed);
+        },
+        d, collections);
     // V8 stops the process when it finds no memory.  Its own message names
     // only the place ("Zone", "CodeRange"); this adds what asked and, on
     // Zephyr, which of the image's memories was full.
@@ -1185,6 +1209,12 @@ Engine::CompilerMemory Engine::compilerMemory()
 {
     return {compilerCodeBytes.load(std::memory_order_relaxed), compilerCodeBytesMost.load(std::memory_order_relaxed),
             compilerZoneBytes.load(std::memory_order_relaxed), compilerZoneBytesMost.load(std::memory_order_relaxed)};
+}
+
+Engine::Collections Engine::collections()
+{
+    return {youngCollections.load(std::memory_order_relaxed), fullCollections.load(std::memory_order_relaxed),
+            youngCollectionMicroseconds.load(std::memory_order_relaxed), fullCollectionMicroseconds.load(std::memory_order_relaxed)};
 }
 
 // On the engine's own thread.  `gone`: the engine ends, and takes its part

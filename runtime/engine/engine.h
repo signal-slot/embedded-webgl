@@ -246,6 +246,19 @@ public:
     };
     static CompilerMemory compilerMemory();
 
+    // The garbage collections of every engine since the program started:
+    // how many there were, and for how long they stopped their engine's
+    // thread, in microseconds (from V8's call before a collection to its
+    // call after it).  `young` are the collections of new objects only,
+    // `full` the ones of a whole heap.  The marking that V8 does in steps
+    // between an engine's tasks, before a full collection, is not in these
+    // times; neither is the work of V8's helper threads.
+    struct Collections {
+        unsigned young = 0, full = 0;
+        uint64_t youngMicroseconds = 0, fullMicroseconds = 0;
+    };
+    static Collections collections();
+
     Value global();
     Value undefined();
     Value null();
