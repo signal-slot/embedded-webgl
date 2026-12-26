@@ -634,7 +634,22 @@ void EglSurface::requestFrame(std::function<void()> callback)
     // The scene paces the frames: sceneRendered() runs one per frame of the
     // scene.  The timer is for a scene that does not render; out of sight the
     // page only has to keep up, slowly.
+    // A frame of the scene that was rendered while the page's frame still ran,
+    // before this request, counts for it: the page's next frame runs at once.
+    // Without this the request waits for the scene's next frame, a whole
+    // period, whenever the scene is a little early; one frame of the scene
+    // still starts at most one frame of the page.
+    if (visible && m_sceneCredit.exchange(false)) {
+        m_frameWaiting = false;
+        startFallback(0);
+        return;
+    }
     m_frameWaiting = true;
+    // The scene may have rendered between the two: its credit is taken here.
+    if (visible && m_sceneCredit.exchange(false) && claimFrame()) {
+        startFallback(0);
+        return;
+    }
     if (visible)
         update();
     startFallback(visible ? 100 : 1000);
@@ -642,8 +657,11 @@ void EglSurface::requestFrame(std::function<void()> callback)
 
 void EglSurface::sceneRendered()
 {
-    if (!claimFrame())
+    if (!claimFrame()) {
+        // No frame of the page waits: the next request may use this one (requestFrame()).
+        m_sceneCredit = true;
         return;
+    }
     m_loop.postFromAnyThread([alive = m_alive, this] {
         if (*alive)
             runFrame();

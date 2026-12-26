@@ -176,6 +176,8 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // the page's thread only
     std::function<void()> m_frame;
     std::atomic<bool> m_frameWaiting{false}, m_sceneVisible{true};
+    // The scene rendered a frame that started no frame of the page (sceneRendered()).
+    std::atomic<bool> m_sceneCredit{false};
     std::atomic<unsigned> m_presented{0}; // frames; written on the page's thread only
     std::atomic<double> m_frameInterval{0}; // ms between frames, 0 when the scene paces them
     unsigned m_fallbackGeneration = 0;      // of the timer that runs frames while the scene does not
