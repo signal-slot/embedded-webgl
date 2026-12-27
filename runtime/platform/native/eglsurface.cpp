@@ -9,6 +9,12 @@
 #include <cstring>
 #include <utility>
 
+// YakoGL's switch (its issue 31691): with it on, a frame drawn into a texture
+// stays open while the thread's context changes, and goes to the GPU as one
+// job.  It returns 1 when the driver's back end does that.  Other drivers and
+// older YakoGL do not have the function: the symbol is weak and then null.
+extern "C" int egl_set_open_frame_parks(int on) __attribute__((weak));
+
 namespace ewgl {
 
 // The OpenGL ES functions the surface calls itself, in its own contexts: the
@@ -188,6 +194,11 @@ bool EglSurface::ensureSharer()
             m_ownDisplay = true;
         }
     }
+    // The scene on the GL thread: the thread's context changes in the middle
+    // of the page's frame (setBind()).  Without the switch YakoGL sends what
+    // the page drew so far to the GPU at each change.
+    if (m_sceneOnGlThread && egl_set_open_frame_parks)
+        egl_set_open_frame_parks(1);
     // The binding of the client API belongs to this thread only.
     if (!eglBindAPI(EGL_OPENGL_ES_API)) {
         m_error = eglError("eglBindAPI(EGL_OPENGL_ES_API)");
