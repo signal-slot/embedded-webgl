@@ -7,8 +7,6 @@ The page draws into a texture, and the application's UI toolkit shows that
 texture as one of its own items: Slint, Qt Quick or Flutter.  It runs on
 Linux and on Zephyr.
 
-![A Slint screen with a three.js page in it, on a Toradex Verdin AM62P running Zephyr](docs/images/zephyr-am62p-slint-three.jpg)
-
 The runtime is not a browser.  It implements only the Web APIs that such a
 library uses: WebGL 2, WebGPU, a small DOM, Canvas 2D, Web Audio, fetch,
 workers and ES modules.  It has no CSS, no layout and no HTML rendering.
