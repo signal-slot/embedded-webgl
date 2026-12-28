@@ -33,7 +33,7 @@ What is seen is the canvas that the page draws with WebGL or WebGPU.
 
 | Toolkit | State |
 | --- | --- |
-| Slint | Works on Linux: Rust crate `bindings/rust` with a Slint component ([bindings/rust/README.md](bindings/rust/README.md)).  Works on Zephyr: `zephyr/slint-three` ([docs/zephyr.md](docs/zephyr.md)) |
+| Slint | Works on Linux: Rust crate [`embedded-webgl`](https://crates.io/crates/embedded-webgl) (`bindings/rust`) with a Slint component.  Its build script downloads the prebuilt library for x86-64 or 64-bit Arm Linux, so an application does not build V8 ([bindings/rust/README.md](bindings/rust/README.md)).  Works on Zephyr: `zephyr/slint-three` ([docs/zephyr.md](docs/zephyr.md)) |
 | Qt 6 (Qt Quick item, standalone window) | Works on Linux (`runtime/quick`, `examples/`, [docs/quick.md](docs/quick.md)) |
 | Flutter | Works on Linux: plugin `bindings/flutter` ([bindings/flutter/README.md](bindings/flutter/README.md)) |
 | Anything with an OpenGL ES context on EGL | C library `libembedded-webgl.so`, no Qt needed (`runtime/capi/ewgl.h`) |
@@ -51,11 +51,6 @@ copy (WebGL), or with one copy per frame (WebGPU, for now).
 
 ### Not there yet
 
-- The crate on crates.io: planned.  Until then, use the crate from this
-  repository (`embedded-webgl = { git = "https://github.com/signal-slot/embedded-webgl" }`).
-  Its build script downloads the prebuilt `libembedded-webgl.so` for
-  x86-64 or 64-bit Arm Linux from the release of its version, so an
-  application does not have to build V8.
 - [docs/compatibility.md](docs/compatibility.md) (Japanese) lists what
   differs from a browser.
 

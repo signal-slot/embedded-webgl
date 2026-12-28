@@ -39,7 +39,7 @@ crate のビルドスクリプト（`bindings/rust/build.rs`）は、crate の�
    ```
 
 6. crate を公開する。
-   `bindings/rust/Cargo.toml` の `publish = false` を消してから、`bindings/rust` で `cargo publish` を実行する。
+   `bindings/rust` で `cargo publish` を実行する。
    `cargo publish` は crate を単独でビルドして確かめるので、手順 5 が先に済んでいる必要がある。
 
 同じ版のアーカイブを作り直した場合は、ハッシュが変わる。
