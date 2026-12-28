@@ -161,18 +161,25 @@
         throw new TypeError(`Failed to execute '${name}' on 'WebGL2RenderingContext': the image source is not supported.`);
     };
     const {texImage2D, texSubImage2D} = webgl.methods;
-    const upload = priv.texImageSource;
+    // Uploads the pixels of an image source and gives their memory back.
+    const upload = function (sub, target, level, internalformat, x, y, format, type, p) {
+        try {
+            return priv.texImageSource.call(this, sub, target, level, internalformat, x, y, format, type, p.width, p.height, p.data, p.premultiplied, p.bitmapPremultiply);
+        } finally {
+            internal.releasePixels(p);
+        }
+    };
     // texImage2D(target, level, internalformat, format, type, source)
     // texImage2D(target, level, internalformat, width, height, border, format, type, source)
     proto.texImage2D = function (target, level, internalformat, ...rest) {
         if (rest.length === 3) {
             const p = pixelsOf(rest[2], 'texImage2D');
-            return upload.call(this, false, target, level, internalformat, 0, 0, rest[0], rest[1], p.width, p.height, p.data, p.premultiplied, p.bitmapPremultiply);
+            return upload.call(this, false, target, level, internalformat, 0, 0, rest[0], rest[1], p);
         }
         // A number is an offset into the pixel unpack buffer.
         if (rest.length >= 6 && rest[5] !== null && rest[5] !== undefined && typeof rest[5] !== 'number' && !ArrayBuffer.isView(rest[5])) {
             const p = pixelsOf(rest[5], 'texImage2D');
-            return upload.call(this, false, target, level, internalformat, 0, 0, rest[3], rest[4], p.width, p.height, p.data, p.premultiplied, p.bitmapPremultiply);
+            return upload.call(this, false, target, level, internalformat, 0, 0, rest[3], rest[4], p);
         }
         return texImage2D.call(this, target, level, internalformat, ...rest);
     };
@@ -181,11 +188,11 @@
     proto.texSubImage2D = function (target, level, x, y, ...rest) {
         if (rest.length === 3) {
             const p = pixelsOf(rest[2], 'texSubImage2D');
-            return upload.call(this, true, target, level, 0, x, y, rest[0], rest[1], p.width, p.height, p.data, p.premultiplied, p.bitmapPremultiply);
+            return upload.call(this, true, target, level, 0, x, y, rest[0], rest[1], p);
         }
         if (rest.length >= 5 && typeof rest[4] !== 'number' && !ArrayBuffer.isView(rest[4])) {
             const p = pixelsOf(rest[4], 'texSubImage2D');
-            return upload.call(this, true, target, level, 0, x, y, rest[2], rest[3], p.width, p.height, p.data, p.premultiplied, p.bitmapPremultiply);
+            return upload.call(this, true, target, level, 0, x, y, rest[2], rest[3], p);
         }
         return texSubImage2D.call(this, target, level, x, y, ...rest);
     };
@@ -222,7 +229,7 @@
         // OpenGL's first row is the bottom one.
         const data = new Uint8Array(rows.length), stride = width * 4;
         for (let y = 0; y < height; y++) data.set(rows.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
-        return {width, height, data, premultiplied: true};
+        return {width, height, data, premultiplied: true, owned: true};
     });
 
     // The surface has one OpenGL ES context.  WebGL has it, or the part that

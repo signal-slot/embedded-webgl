@@ -818,7 +818,11 @@
             descriptor.sourceHeight = pixels.height;
             descriptor.sourcePremultiplied = !!pixels.premultiplied;
             const data = pixels.data;
-            call(OP.CopyExternalImage, S(state.device).id, JSON.stringify(descriptor), new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+            try {
+                call(OP.CopyExternalImage, S(state.device).id, JSON.stringify(descriptor), new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+            } finally {
+                internal.releasePixels(pixels);
+            }
         }
     }
 
@@ -1058,7 +1062,7 @@
         const state = byCanvas.get(source);
         if (!state?.texture) return null;
         const frame = readCanvas(state, false);
-        return frame && {...frame, data: frame.data.slice()};
+        return frame && {...frame, data: frame.data.slice(), owned: true};
     });
 
     const createContextBefore = internal.createContext, canvasResizedBefore = internal.canvasResized;

@@ -208,6 +208,9 @@ fn encode(format: wgpu::TextureFormat, p: [u8; 4], out: &mut Vec<u8>) -> bool {
     true
 }
 
+/// How many bytes of an image copy_external_image() converts at a time.
+const BAND_BYTES: usize = 4 << 20;
+
 /// Op::CopyExternalImage.  n: device.  text: desc::CopyExternalImage.
 /// spans[0]: the pixels of the source.
 pub fn copy_external_image(context: &mut Context, mut a: Args) -> Outcome {
@@ -237,36 +240,55 @@ pub fn copy_external_image(context: &mut Context, mut a: Args) -> Outcome {
         return Ok(Reply::Nothing);
     }
 
-    let mut data = Vec::with_capacity(width * height * 4);
-    for row in 0..height {
-        // flipY turns the copied rectangle upside down.
-        let from = y + if d.flip_y { height - 1 - row } else { row };
-        let pixels = &source[(from * source_width + x) * 4..][..width * 4];
-        for pixel in pixels.chunks_exact(4) {
-            let mut pixel = [pixel[0], pixel[1], pixel[2], pixel[3]];
-            if d.destination.premultiplied_alpha && !d.source_premultiplied {
-                pixel = premultiply(pixel);
-            } else if !d.destination.premultiplied_alpha && d.source_premultiplied {
-                pixel = unpremultiply(pixel);
-            }
-            if !encode(format, pixel, &mut data) {
-                context.validation(device_id, format!("copyExternalImageToTexture: the format {format:?} of the destination cannot be written from an image."));
-                return Ok(Reply::Nothing);
+    // The image goes to the texture in bands of rows, so that the converted
+    // pixels never take the size of the image a second time (64 MB for a
+    // canvas of 4096 x 4096) beside the source and wgpu's own copy.  A copy
+    // that does not fit the texture is one band: wgpu refuses it whole, with
+    // one error.  And the bands end at the first error of any other kind.
+    let destination = d.destination.origin.to_wgpu().map_err(Failure::Type)?;
+    let level = d.destination.mip_level;
+    let fits = level < texture.mip_level_count()
+        && destination.x as usize + width <= (texture.width() >> level).max(1) as usize
+        && destination.y as usize + height <= (texture.height() >> level).max(1) as usize;
+    let band = if fits { (BAND_BYTES / (width * 4)).max(1) } else { height };
+    let errors_before = context.errors.lock().unwrap().len();
+    let mut data = Vec::new();
+    for first in (0..height).step_by(band) {
+        if context.errors.lock().unwrap().len() != errors_before {
+            break;
+        }
+        let rows = band.min(height - first);
+        data.clear();
+        for row in first..first + rows {
+            // flipY turns the copied rectangle upside down.
+            let from = y + if d.flip_y { height - 1 - row } else { row };
+            let pixels = &source[(from * source_width + x) * 4..][..width * 4];
+            for pixel in pixels.chunks_exact(4) {
+                let mut pixel = [pixel[0], pixel[1], pixel[2], pixel[3]];
+                if d.destination.premultiplied_alpha && !d.source_premultiplied {
+                    pixel = premultiply(pixel);
+                } else if !d.destination.premultiplied_alpha && d.source_premultiplied {
+                    pixel = unpremultiply(pixel);
+                }
+                if !encode(format, pixel, &mut data) {
+                    context.validation(device_id, format!("copyExternalImageToTexture: the format {format:?} of the destination cannot be written from an image."));
+                    return Ok(Reply::Nothing);
+                }
             }
         }
+        let bytes_per_row = (data.len() / rows) as u32;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: level,
+                origin: wgpu::Origin3d { y: destination.y + first as u32, ..destination },
+                aspect: d.destination.aspect.unwrap_or(wgpu::TextureAspect::All),
+            },
+            &data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(rows as u32) },
+            wgpu::Extent3d { width: width as u32, height: rows as u32, depth_or_array_layers: 1 },
+        );
     }
-    let bytes_per_row = (data.len() / height) as u32;
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: d.destination.mip_level,
-            origin: d.destination.origin.to_wgpu().map_err(Failure::Type)?,
-            aspect: d.destination.aspect.unwrap_or(wgpu::TextureAspect::All),
-        },
-        &data,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(height as u32) },
-        wgpu::Extent3d { width: width as u32, height: height as u32, depth_or_array_layers: 1 },
-    );
     Ok(Reply::Nothing)
 }
 

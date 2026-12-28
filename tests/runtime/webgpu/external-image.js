@@ -138,6 +138,47 @@ test('other destination formats: bgra8unorm, rgba16float, r8unorm', async () => 
     });
 });
 
+// The runtime converts an image in bands of rows of 4 MB: 1024 rows of this
+// width.  Each row has its number in its pixels.
+const TALL = {width: 1024, height: 1100};
+const tallImage = () => {
+    const data = new Uint8ClampedArray(TALL.width * TALL.height * 4);
+    for (let y = 0; y < TALL.height; y++) {
+        for (let x = 0; x < TALL.width; x++) data.set([y & 255, y >> 8, x & 255, 255], (y * TALL.width + x) * 4);
+    }
+    return new ImageData(data, TALL.width, TALL.height);
+};
+const rowsOf = (pixels, rows) => rows.map((y) => [pixelAt(pixels, TALL.width, 0, y), pixelAt(pixels, TALL.width, TALL.width - 1, y)]);
+const expected = (rows) => rows.map((y) => [[y & 255, y >> 8, 0, 255], [y & 255, y >> 8, 255, 255]]);
+
+test('an image of more rows than the runtime converts at a time', async () => {
+    await valid(device, async () => {
+        const image = tallImage(), size = [TALL.width, TALL.height];
+        const rows = [0, 1, 1023, 1024, 1025, 1099];
+        assertEqual(rowsOf(await copied(device, {source: image}, size), rows), expected(rows));
+        assertEqual(rowsOf(await copied(device, {source: image, flipY: true}, size), rows), expected(rows.map((y) => TALL.height - 1 - y)), 'flipY');
+        // 1090 rows from row 5 of the image to row 10 of the texture.
+        const texture = device.createTexture({size, format: 'rgba8unorm', usage});
+        device.queue.copyExternalImageToTexture({source: image, origin: [0, 5]}, {texture, origin: [0, 10]}, [TALL.width, 1090]);
+        const pixels = await readPixels(device, texture);
+        assertEqual(rowsOf(pixels, [10, 1033, 1034, 1099]), expected([5, 1028, 1029, 1094]), 'origins');
+        assertEqual(pixelAt(pixels, TALL.width, 0, 9), [0, 0, 0, 0], 'the row above the copy stays');
+    });
+});
+
+test('a copy that does not fit the texture is one error and writes nothing', async () => {
+    const errors = [];
+    const listen = (event) => { errors.push(event.error); event.preventDefault(); };
+    device.addEventListener('uncapturederror', listen);
+    const texture = device.createTexture({size: [TALL.width, 1050], format: 'rgba8unorm', usage});
+    device.queue.copyExternalImageToTexture({source: tallImage()}, {texture}, [TALL.width, TALL.height]);
+    const pixels = await readPixels(device, texture);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    device.removeEventListener('uncapturederror', listen);
+    assert(errors.length === 1 && errors[0] instanceof GPUValidationError, `one validation error, got ${errors.length}: ${errors[0]}`);
+    assertEqual([pixelAt(pixels, TALL.width, 0, 0), pixelAt(pixels, TALL.width, 5, 1023)], [[0, 0, 0, 0], [0, 0, 0, 0]], 'nothing was written');
+});
+
 test('what cannot be copied', async () => {
     const bitmap = await createImageBitmap(blobOf('png'));
     const texture = device.createTexture({size: [4, 2], format: 'rgba8unorm', usage});

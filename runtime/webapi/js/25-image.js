@@ -50,11 +50,19 @@
     internal.newImageBitmap = (handle) => Object.setPrototypeOf(handle, ImageBitmap.prototype);
 
     // An image as RGBA rows, top row first, for a texture upload:
-    // {width, height, data, premultiplied}.  The parts of the runtime that
-    // have more kinds of images add them.
+    // {width, height, data, premultiplied, owned}.  The parts of the runtime
+    // that have more kinds of images add them.  `owned`: the source made
+    // `data` for this read and nobody else has it.
     internal.imageSources = [
         (source) => (source instanceof ImageData ? {width: source.width, height: source.height, data: source.data, premultiplied: false} : null)
     ];
+    // Who has used the pixels of an image source gives their memory back
+    // here, at once.  Left to the next collection, each upload of a canvas
+    // leaves a copy of the canvas behind, and the pixels of a decoded image
+    // stay after the page has dropped the image.
+    internal.releasePixels = (pixels) => {
+        if (pixels.owned) pixels.data.buffer.transfer(0);
+    };
 
     // Structured clone of the two (Engine::setCloneHooks).
     internal.setCloneHooks(

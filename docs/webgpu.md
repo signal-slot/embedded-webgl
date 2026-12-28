@@ -90,7 +90,35 @@ The error scopes live in JavaScript, so `pushErrorScope` and `popErrorScope` cos
 - `GPUValidationError`, `GPUOutOfMemoryError` and `GPUInternalError` carry the message of wgpu.
 - `create*PipelineAsync` rejects with a `GPUPipelineError`. The pipeline is made at once; only the answer is late.
 - A lost device reports no errors, as the standard says.
+- An out-of-memory error of a call that makes an object is reported only after the call was made again (see Memory).
 - A wrong type in a descriptor (an unknown format, a missing member) is a `TypeError`, thrown by the call.
+
+## Memory
+
+On a board the GPU takes its memory from the same RAM as the page.
+A page that loads keeps much garbage for a while (arrays, canvases, decoded images), and the engine does not know that the GPU needs that memory.
+Three parts of the runtime work against this.
+
+- The engine is told how much memory the machine has, or the container when its limit is lower. V8 sets its limits by that.
+- A watch reads the memory in use four times a second (`runtime/platform/memorywatch.h`). Above three quarters it asks every engine to collect, also inside a running task. Above seven eighths the collection is done at once.
+- When the GPU has no memory for a new object (a buffer, a texture, a pipeline), the call is taken back, the engine collects once in that task, and the call is made again. The page sees an error only when the second call fails too.
+
+The pixels of an image go to a texture in bands of 4 MB, and the copy that the runtime made of a canvas is freed as soon as the texture has it.
+
+wgpu loses the device when it has no memory for a write to a texture or a buffer (`Queue::write_texture`). Nothing can take that back, so the watch has to free the memory before.
+
+`EWGL_MEMORY_WATCH=log` prints a line for each ask and each second call. `EWGL_MEMORY_WATCH=off` stops the watch.
+
+What was measured on a board with 2 GB (Verdin AM62P, Torizon, about 480 MB in use before the page starts), with a three.js page of a train station in its mobile mode:
+
+| | |
+| --- | --- |
+| Textures and buffers the page asks for | about 780 MB |
+| The process at the peak of the load | about 700 MB, of which 290 MB are the page's canvases and 220 MB its arrays |
+| The process after the load | about 460 MB |
+
+The page draws (16 to 20 frames per second), but at the peak 15 to 20 of its buffers and textures get no memory, and parts of the scene are missing.
+What the page holds itself at the peak does not fit this board. The runtime's own share at the peak was two copies of each image on its way to the GPU: one is gone, the other is freed right after the upload.
 
 ## Mapped buffers
 
@@ -236,7 +264,9 @@ So the OpenGL backend is for pages that keep to compatibility mode. A page that 
 | Mesa 26.3 llvmpipe, OpenGL ES 3.2 on EGL | OpenGL | All tests. Frames drawn into the surface's texture. This is what `ctest` uses on a machine without a Vulkan driver. |
 | Mesa lavapipe | Vulkan | The tests of the first version only, with the copy through memory. Not run with the shared image. |
 
-No embedded GPU was used. On one, look at the first lines of stderr: the library says when it copies frames and why.
+| Imagination BXS-4-64 (Verdin AM62P), OpenGL ES on EGL | OpenGL | No tests. A three.js `WebGPURenderer` scene and a larger three.js page in the Slint views (see Memory). |
+
+On an embedded GPU, look at the first lines of stderr: the library says when it copies frames and why.
 The surfaces: `EglSurface` (`ewgl-run-native`, the C library) and `QtGlSurface` (`ewgl-run`) ran with both backends. `QtQuickSurface` has the same code but was not run with a WebGPU page, and neither were the Slint and Flutter views.
 
 ## Not implemented

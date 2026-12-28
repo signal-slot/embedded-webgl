@@ -473,7 +473,7 @@
         if (!found) return null;
         const buffer = found.canvas ? n.canvasPixels(found.handle) : n.bitmapPixels(found.handle);
         if (!buffer) return null;
-        const pixels = {width: found.width, height: found.height, data: new Uint8Array(buffer), premultiplied: found.canvas};
+        const pixels = {width: found.width, height: found.height, data: new Uint8Array(buffer), premultiplied: found.canvas, owned: true};
         // An ImageBitmap says by itself how a texture gets it (createImageBitmap's
         // premultiplyAlpha); an <img> does not, though it holds a bitmap.
         if (source instanceof ImageBitmap) pixels.bitmapPremultiply = !n.bitmapInfo(source).straightAlpha;
@@ -548,6 +548,7 @@
             type = 'image/png';
             file = write('png');
         }
+        internal.releasePixels(pixels);
         if (!file) throw new DOMException('The canvas could not be written as an image.', 'EncodingError');
         return {bytes: new Uint8Array(file), type};
     };
