@@ -17,6 +17,14 @@
 #            /usr/include, /usr/lib/<triple> and /usr/lib/gcc/<triple>, so
 #            that V8 uses the target's own libstdc++ and glibc
 #
+#   shared-dist-pc, shared-dist-arm64-pc
+#            for the library that is given out (cmake/toolchain-dist.cmake,
+#            tools/package-prebuilt.sh), for x86-64 and for 64-bit Arm: V8's
+#            own C++ library (libc++) goes inside, and the build is against
+#            the sysroot that V8 brings (Debian 11, glibc 2.31).  So the
+#            result needs no C++ library of the system and no newer glibc.
+#            Not for Qt: Qt code cannot call a V8 with another C++ library.
+#
 # Each of them with -pc at the end of its name (mono-pc, shared-pc,
 # mono-arm64-pc) is the same with pointer compression: a smaller heap, of at
 # most 4 GB.  The runtime is built with these: a drive on a style of 137
@@ -30,12 +38,12 @@ tag="${1:-15.2.124.45}"
 [ $# -gt 0 ] || set -- mono-pc shared-pc
 for build; do
     case "$build" in
-    mono | shared | mono-pc | shared-pc) ;;
+    mono | shared | mono-pc | shared-pc | shared-dist-pc | shared-dist-arm64-pc) ;;
     mono-arm64 | mono-arm64-pc)
         [ -n "${V8_SYSROOT:-}" ] && [ -d "$V8_SYSROOT/usr/include" ] || {
             echo "build-v8.sh: $build needs V8_SYSROOT (a copy of the target's /usr)" >&2; exit 2; }
         V8_SYSROOT="$(cd "$V8_SYSROOT" && pwd)" ;;
-    *) echo "build-v8.sh: unknown build '$build' (mono, shared, mono-arm64, each also with -pc)" >&2; exit 2 ;;
+    *) echo "build-v8.sh: unknown build '$build' (mono, shared, mono-arm64, each also with -pc; shared-dist-pc, shared-dist-arm64-pc)" >&2; exit 2 ;;
     esac
 done
 root="$(cd "$(dirname "$0")/.." && pwd)/third_party/v8-build"
@@ -107,6 +115,24 @@ use_sysroot = false
 target_sysroot = "$V8_SYSROOT"
 # The sysroot has no GLib, and V8 does not need it.
 use_glib = false
+ARGS
+        ;;
+    shared-dist-pc | shared-dist-arm64-pc)
+        # V8's own C++ library instead of the system's, and V8's sysroot.
+        sed -i -e '/^# Link against the system C++ library so that Qt code can call the V8 API\.$/d' \
+            -e 's/^use_custom_libcxx = false$/use_custom_libcxx = true/' "out/$build/args.gn"
+        if [ "$build" = shared-dist-arm64-pc ]; then
+            # The sysroot for the target: once, into V8's tree.
+            [ -d build/linux/debian_bullseye_arm64-sysroot ] || python3 build/linux/sysroot_scripts/install-sysroot.py --arch=arm64
+            cat >> "out/$build/args.gn" <<'ARGS'
+target_cpu = "arm64"
+v8_target_cpu = "arm64"
+ARGS
+        fi
+        cat >> "out/$build/args.gn" <<'ARGS'
+use_sysroot = true
+# Thread-local storage that works inside a shared library.
+v8_monolithic_for_shared_library = true
 ARGS
         ;;
     shared | shared-pc)

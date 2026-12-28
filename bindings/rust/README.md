@@ -157,7 +157,7 @@ cargo run --example three
   `WebGlView::set_rendering_notifier`.
 - Pointer events go to the canvas the page draws on with WebGL. The runtime
   has no HTML layout.
-- Not there yet in this adapter: the store of HTTP responses on disk,
-  image decoding (textures from PNG or JPEG files) and Canvas 2D. Modules and
-  `data:` and `blob:` addresses work.
+- Responses over HTTP are not stored on disk: each start of the application
+  downloads again.  Canvas 2D, image decoding (PNG, JPEG and others, for
+  textures), modules and `data:` and `blob:` addresses work.
 - Touch input arrives as mouse input.
