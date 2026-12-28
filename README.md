@@ -52,9 +52,10 @@ copy (WebGL), or with one copy per frame (WebGPU, for now).
 ### Not there yet
 
 - A library to download.  The Rust crate is written to fetch a prebuilt
-  `libembedded-webgl.so` for its target, so that an application does not
-  have to build V8.  The release with these libraries is planned.  Until
-  it is made, build from source.
+  `libembedded-webgl.so` for its target (x86-64 and 64-bit Arm Linux), so
+  that an application does not have to build V8.  `tools/build-dist.sh`
+  makes these libraries, and they are tested; the release that holds them
+  is planned.  Until it is made, build from source.
 - The crate on crates.io: planned.
 - [docs/compatibility.md](docs/compatibility.md) (Japanese) lists what
   differs from a browser.
@@ -158,6 +159,7 @@ In Japanese:
 | [docs/quick.md](docs/quick.md) | The Qt Quick item |
 | [docs/glthread.md](docs/glthread.md) | How WebGL calls go to a thread of their own |
 | [docs/performance.md](docs/performance.md), [docs/rpi4.md](docs/rpi4.md), [docs/nanopc-t6.md](docs/nanopc-t6.md) | Measurements |
+| [docs/release.md](docs/release.md) | How a release is made: the library archives and the crate |
 | `docs/research/` | Studies made before the runtime was written.  Each is a record of its date, not a description of the runtime as it is now |
 
 ## License
