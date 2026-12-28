@@ -1,5 +1,5 @@
 // What the embedder tells a window about its surface and its user: input,
-// size, focus and visibility (docs/architecture.md, 4.6).  The runtime turns
+// size, focus and visibility.  The runtime turns
 // each call into the DOM events a browser would dispatch.
 //
 // Positions and sizes are in CSS pixels from the top left of the surface.

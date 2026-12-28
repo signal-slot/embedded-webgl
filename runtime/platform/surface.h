@@ -1,5 +1,4 @@
-// Where a map is drawn: an OpenGL ES context and the display behind it
-// (docs/architecture.md, 3.4 and 4.6).
+// Where a map is drawn: an OpenGL ES context and the display behind it.
 //
 // The runtime draws into a framebuffer object of its own and hands each
 // finished frame to the surface.  Everything here is called on the thread of

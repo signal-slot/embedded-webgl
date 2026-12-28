@@ -93,8 +93,7 @@ the threads, where the sound goes, what is missing, and how exact it is.
 The other documents in `docs/` are in Japanese.  `docs/overview.md` is the
 place to start: the layers, the threads, how a page is started, and what
 each other document is about.  `docs/compatibility.md` lists what works and
-what differs from a browser.  `docs/architecture.md` is the first design,
-from when the runtime ran Mapbox GL JS on Qt only.
+what differs from a browser.
 
 ## License
 

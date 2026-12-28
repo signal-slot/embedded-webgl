@@ -16,7 +16,7 @@
 //             compiled out (u_has_dash, u_has_border as constants)
 // Compare the time of the GPU's jobs between the modes (on a Raspberry Pi,
 // tools/perf/v3d-jobs.py).  The pictures of the changed modes are wrong on
-// purpose.  Prints `result diag ...` when drive.js ends.  docs/rpi4.md, 11.4.
+// purpose.  Prints `result diag ...` when drive.js ends.  docs/rpi4.md, 8.
 'use strict';
 (function () {
     const mode = __runner.env('DIAG_LINE') || 'none';

@@ -1,5 +1,5 @@
 // The part of the platform that speaks HTTP: QNetworkAccessManager in the Qt
-// adapter (docs/architecture.md, 4.5).
+// adapter.
 
 #pragma once
 

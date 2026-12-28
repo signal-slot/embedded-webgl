@@ -1,6 +1,6 @@
 // For the parts of the runtime that talk to V8 directly instead of going
 // through ewgl::Value: the WebGL binding, whose functions are called
-// thousands of times per frame (docs/architecture.md, 4.1).
+// thousands of times per frame.
 
 #pragma once
 

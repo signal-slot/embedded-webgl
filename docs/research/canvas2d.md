@@ -7,7 +7,7 @@ Mapbox GL JS が Canvas 2D をどこで何に使うかを調べ、`QImage` と `
 - 基準：Chrome 156.0.8078.47（ヘッドレス、x86_64 Linux）
 - 比較対象：Qt 6.11.3 の `QPainter`（ラスタエンジン、`QImage::Format_ARGB32_Premultiplied`）
 - 実験コード：`tools/canvas-ref/`（Chrome 側）、`tests/canvas/`（Qt 側）
-- データ：`data/canvas-usvg.csv`、`data/canvas-glyphs.csv`
+- データ：`tools/canvas-ref/compare.mjs` が `canvas-usvg.csv` と `canvas-glyphs.csv` に書く（リポジトリには入れていない）
 
 ## 1. 結論
 
@@ -227,8 +227,6 @@ Streets のセッションでは、グリフの生成は 2,034 回、アイコ�
 どちらも、Canvas 2D の実装の速度がセッションの時間を左右する回数ではない。
 
 ## 5. Qt の候補の分類
-
-SoW の 4.3 節が求める分類である。
 
 | 候補 | 判定 | 理由 |
 | --- | --- | --- |
