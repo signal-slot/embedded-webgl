@@ -1,16 +1,161 @@
 #include "platform/native/curlhttpclient.h"
 
-#include <curl/curl.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <vector>
+
+// The check at the end of this file, where libcurl's header is at hand.
+#if __has_include(<curl/curl.h>)
+#include <curl/curl.h>
+#define EWGL_CURL_HEADER 1
+#endif
 
 namespace ewgl {
 
 namespace {
+
+// libcurl, loaded when the first client is made, so that the runtime does
+// not need it to start: a page from files runs on a system without it.  The
+// library is not linked: Linux systems name it in two ways (libcurl.so.4,
+// and libcurl-gnutls.so.4 on Debian and Ubuntu when only that one is there),
+// and some give its functions version names that a linked program must
+// match.  What follows is the part of curl/curl.h that this file uses; the
+// numbers are part of libcurl's binary interface and do not change.
+namespace api {
+
+using Easy = void;
+using Multi = void;
+struct List;
+using Code = int; // CURLcode
+using Offset = int64_t; // curl_off_t
+
+constexpr Code Ok = 0; // CURLE_OK
+constexpr int MultiOk = 0; // CURLM_OK
+constexpr long GlobalDefault = 3; // CURL_GLOBAL_DEFAULT
+constexpr size_t ErrorSize = 256; // CURL_ERROR_SIZE
+constexpr int MessageDone = 1; // CURLMSG_DONE
+
+// CURLOPT_*: the kind of value (long 0, pointer 10000, function 20000,
+// curl_off_t 30000) plus the option's number.
+enum Option : int {
+    WriteData = 10001,
+    Url = 10002,
+    ErrorBuffer = 10010,
+    PostFields = 10015,
+    HttpHeader = 10023,
+    HeaderData = 10029,
+    CustomRequest = 10036,
+    NoBody = 44,
+    Post = 47,
+    FollowLocation = 52,
+    MaxRedirs = 68,
+    NoSignal = 99,
+    AcceptEncoding = 10102,
+    Private = 10103,
+    Protocols = 181, // a set of bits; for libcurl before 7.85
+    RedirProtocols = 182,
+    WriteFunction = 20011,
+    HeaderFunction = 20079,
+    PostFieldSizeLarge = 30120,
+    ProtocolsStr = 10318, // libcurl 7.85
+    RedirProtocolsStr = 10319,
+};
+constexpr long ProtocolHttp = 1, ProtocolHttps = 2; // CURLPROTO_HTTP, CURLPROTO_HTTPS
+
+// CURLINFO_*: the kind of value (string 0x100000, long 0x200000) plus the number.
+enum Info : int {
+    EffectiveUrl = 0x100000 + 1,
+    PrivateInfo = 0x100000 + 21,
+    ResponseCode = 0x200000 + 2,
+    RedirectCount = 0x200000 + 20,
+};
+
+constexpr int MaxHostConnections = 7; // CURLMOPT_MAX_HOST_CONNECTIONS
+
+// CURLMsg
+struct Message {
+    int msg;
+    Easy *easy_handle;
+    union {
+        void *whatever;
+        Code result;
+    } data;
+};
+
+struct Functions {
+    Code (*global_init)(long) = nullptr;
+    Easy *(*easy_init)() = nullptr;
+    void (*easy_cleanup)(Easy *) = nullptr;
+    Code (*easy_setopt)(Easy *, int, ...) = nullptr;
+    Code (*easy_getinfo)(Easy *, int, ...) = nullptr;
+    const char *(*easy_strerror)(Code) = nullptr;
+    List *(*slist_append)(List *, const char *) = nullptr;
+    void (*slist_free_all)(List *) = nullptr;
+    Multi *(*multi_init)() = nullptr;
+    int (*multi_cleanup)(Multi *) = nullptr;
+    int (*multi_setopt)(Multi *, int, ...) = nullptr;
+    int (*multi_add_handle)(Multi *, Easy *) = nullptr;
+    int (*multi_remove_handle)(Multi *, Easy *) = nullptr;
+    int (*multi_perform)(Multi *, int *) = nullptr;
+    Message *(*multi_info_read)(Multi *, int *) = nullptr;
+    int (*multi_poll)(Multi *, void *, unsigned, int, int *) = nullptr; // libcurl 7.66
+    int (*multi_wakeup)(Multi *) = nullptr; // libcurl 7.68
+};
+
+} // namespace api
+
+// The library, loaded and initialised once; null when the system has no
+// libcurl, or one older than 7.68.
+const api::Functions *curl()
+{
+    static api::Functions functions;
+    static bool loaded = false;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        void *library = nullptr;
+        for (const char *name : {"libcurl.so.4", "libcurl-gnutls.so.4"}) {
+            if ((library = dlopen(name, RTLD_NOW | RTLD_LOCAL)))
+                break;
+        }
+        if (!library)
+            return;
+        bool complete = true;
+        const auto load = [&](auto &function, const char *name) {
+            function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(dlsym(library, name));
+            complete = complete && function;
+        };
+        load(functions.global_init, "curl_global_init");
+        load(functions.easy_init, "curl_easy_init");
+        load(functions.easy_cleanup, "curl_easy_cleanup");
+        load(functions.easy_setopt, "curl_easy_setopt");
+        load(functions.easy_getinfo, "curl_easy_getinfo");
+        load(functions.easy_strerror, "curl_easy_strerror");
+        load(functions.slist_append, "curl_slist_append");
+        load(functions.slist_free_all, "curl_slist_free_all");
+        load(functions.multi_init, "curl_multi_init");
+        load(functions.multi_cleanup, "curl_multi_cleanup");
+        load(functions.multi_setopt, "curl_multi_setopt");
+        load(functions.multi_add_handle, "curl_multi_add_handle");
+        load(functions.multi_remove_handle, "curl_multi_remove_handle");
+        load(functions.multi_perform, "curl_multi_perform");
+        load(functions.multi_info_read, "curl_multi_info_read");
+        load(functions.multi_poll, "curl_multi_poll");
+        load(functions.multi_wakeup, "curl_multi_wakeup");
+        if (!complete)
+            return; // the library stays loaded and unused
+        functions.global_init(api::GlobalDefault);
+        loaded = true;
+    });
+    return loaded ? &functions : nullptr;
+}
+
+const char noCurl[] = "this system has no libcurl (libcurl.so.4, version 7.68 or later): only pages from files can be loaded";
 
 // One request, from send() until its result is handed over.  The transfer
 // thread owns the curl handle; the strings curl points into live here.
@@ -21,16 +166,18 @@ struct Job {
     // Gives the result to the client, on its thread.  Called once, by the transfer thread.
     std::function<void(HttpResponse)> deliver;
 
-    CURL *easy = nullptr;
-    curl_slist *headers = nullptr;
-    char error[CURL_ERROR_SIZE] = "";
+    api::Easy *easy = nullptr;
+    api::List *headers = nullptr;
+    char error[api::ErrorSize] = "";
     HttpResponse response;
 
     ~Job()
     {
+        // Both are null when there is no libcurl.
         if (easy)
-            curl_easy_cleanup(easy);
-        curl_slist_free_all(headers);
+            curl()->easy_cleanup(easy);
+        if (headers)
+            curl()->slist_free_all(headers);
     }
 };
 
@@ -80,80 +227,83 @@ bool hasHeader(const HttpRequest &request, std::string_view name)
 // The curl handle of a job, or false when curl cannot make one.
 bool prepare(Job &job)
 {
-    CURL *easy = job.easy = curl_easy_init();
+    const api::Functions &c = *curl();
+    api::Easy *easy = job.easy = c.easy_init();
     if (!easy)
         return false;
     const HttpRequest &request = job.request;
     job.response.body = std::make_shared<std::string>();
-    curl_easy_setopt(easy, CURLOPT_URL, request.url.c_str());
-    curl_easy_setopt(easy, CURLOPT_PRIVATE, &job);
-    curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, job.error);
-    curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L); // no signals in a process with threads
-    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, onBody);
-    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &job);
-    curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, onHeader);
-    curl_easy_setopt(easy, CURLOPT_HEADERDATA, &job);
-    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "http,https");
-    // Follow redirects, but never from https to http.
-    curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 20L);
-    curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, request.url.starts_with("https:") ? "https" : "http,https");
+    c.easy_setopt(easy, api::Url, request.url.c_str());
+    c.easy_setopt(easy, api::Private, &job);
+    c.easy_setopt(easy, api::ErrorBuffer, job.error);
+    c.easy_setopt(easy, api::NoSignal, 1L); // no signals in a process with threads
+    c.easy_setopt(easy, api::WriteFunction, onBody);
+    c.easy_setopt(easy, api::WriteData, &job);
+    c.easy_setopt(easy, api::HeaderFunction, onHeader);
+    c.easy_setopt(easy, api::HeaderData, &job);
+    // Only HTTP: never a file or another protocol that this curl knows.
+    // Follow redirects, but never from https to http.  A libcurl before
+    // 7.85 does not know the options with names, and takes the sets of bits.
+    const bool https = request.url.starts_with("https:");
+    if (c.easy_setopt(easy, api::ProtocolsStr, "http,https") != api::Ok
+        && c.easy_setopt(easy, api::Protocols, api::ProtocolHttp | api::ProtocolHttps) != api::Ok)
+        return false;
+    if (c.easy_setopt(easy, api::RedirProtocolsStr, https ? "https" : "http,https") != api::Ok
+        && c.easy_setopt(easy, api::RedirProtocols, https ? api::ProtocolHttps : api::ProtocolHttp | api::ProtocolHttps) != api::Ok)
+        return false;
+    c.easy_setopt(easy, api::FollowLocation, 1L);
+    c.easy_setopt(easy, api::MaxRedirs, 20L);
     // Every encoding this curl can decode; the body arrives decoded.
-    curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "");
+    c.easy_setopt(easy, api::AcceptEncoding, "");
 
     // GET, POST and HEAD are curl's own, so that a redirect changes the
     // method as HTTP says (a POST becomes a GET after 303).  Any other
     // method keeps its name.
     if (request.method == "HEAD") {
-        curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
+        c.easy_setopt(easy, api::NoBody, 1L);
     } else if (request.method == "POST" || request.hasBody) {
-        curl_easy_setopt(easy, CURLOPT_POST, 1L);
-        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, request.body.data());
-        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(request.body.size()));
+        c.easy_setopt(easy, api::Post, 1L);
+        c.easy_setopt(easy, api::PostFields, request.body.data());
+        c.easy_setopt(easy, api::PostFieldSizeLarge, api::Offset(request.body.size()));
         if (request.method != "POST")
-            curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, request.method.c_str());
+            c.easy_setopt(easy, api::CustomRequest, request.method.c_str());
     } else if (request.method != "GET") {
-        curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, request.method.c_str());
+        c.easy_setopt(easy, api::CustomRequest, request.method.c_str());
     }
 
     for (const auto &[name, value] : request.headers) {
         // "Name;" is how curl is told to send a header with no value.
         const std::string line = value.empty() ? name + ";" : name + ": " + value;
-        job.headers = curl_slist_append(job.headers, line.c_str());
+        job.headers = c.slist_append(job.headers, line.c_str());
     }
     // What curl would add by itself and the page did not ask for.
-    job.headers = curl_slist_append(job.headers, "Expect:");
+    job.headers = c.slist_append(job.headers, "Expect:");
     if (!hasHeader(request, "content-type"))
-        job.headers = curl_slist_append(job.headers, "Content-Type:");
+        job.headers = c.slist_append(job.headers, "Content-Type:");
     if (!hasHeader(request, "accept"))
-        job.headers = curl_slist_append(job.headers, "Accept:");
-    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, job.headers);
+        job.headers = c.slist_append(job.headers, "Accept:");
+    c.easy_setopt(easy, api::HttpHeader, job.headers);
     return true;
 }
 
 // The result of a transfer that curl has ended.
-void complete(Job &job, CURLcode code)
+void complete(Job &job, api::Code code)
 {
+    const api::Functions &c = *curl();
     HttpResponse &response = job.response;
-    if (code != CURLE_OK) {
+    if (code != api::Ok) {
         // No HTTP response: DNS, connection, TLS, a broken body.  HTTP error statuses are responses.
-        response.error = job.error[0] ? job.error : curl_easy_strerror(code);
+        response.error = job.error[0] ? job.error : c.easy_strerror(code);
         return;
     }
     long status = 0, redirects = 0;
     char *url = nullptr;
-    curl_easy_getinfo(job.easy, CURLINFO_RESPONSE_CODE, &status);
-    curl_easy_getinfo(job.easy, CURLINFO_REDIRECT_COUNT, &redirects);
-    curl_easy_getinfo(job.easy, CURLINFO_EFFECTIVE_URL, &url);
+    c.easy_getinfo(job.easy, api::ResponseCode, &status);
+    c.easy_getinfo(job.easy, api::RedirectCount, &redirects);
+    c.easy_getinfo(job.easy, api::EffectiveUrl, &url);
     response.status = int(status);
     response.redirected = redirects > 0;
     response.url = url ? url : job.request.url;
-}
-
-void initializeCurlOnce()
-{
-    static std::once_flag once;
-    std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
 }
 
 } // namespace
@@ -175,64 +325,79 @@ public:
         return transfers;
     }
 
-    Transfers()
+    // Without libcurl there is no thread: every request ends at once with
+    // an error that says so.
+    Transfers() : m_curl(curl())
     {
-        initializeCurlOnce();
-        m_multi = curl_multi_init();
+        if (!m_curl)
+            return;
+        m_multi = m_curl->multi_init();
         // As browsers: a few connections to a host, shared by HTTP/2 streams.
-        curl_multi_setopt(m_multi, CURLMOPT_MAX_HOST_CONNECTIONS, 6L);
+        m_curl->multi_setopt(m_multi, api::MaxHostConnections, 6L);
         m_thread = std::thread([this] { run(); });
     }
 
     ~Transfers()
     {
+        if (!m_curl)
+            return;
         {
             std::lock_guard lock(m_mutex);
             m_stop = true;
         }
-        curl_multi_wakeup(m_multi);
+        m_curl->multi_wakeup(m_multi);
         m_thread.join();
-        curl_multi_cleanup(m_multi);
+        m_curl->multi_cleanup(m_multi);
     }
 
     void start(std::unique_ptr<Job> job)
     {
+        if (!m_curl) {
+            job->response.error = noCurl;
+            job->deliver(std::move(job->response));
+            return;
+        }
         {
             std::lock_guard lock(m_mutex);
             m_starting.push_back(std::move(job));
         }
-        curl_multi_wakeup(m_multi);
+        m_curl->multi_wakeup(m_multi);
     }
 
     // Ends a request; its result says "aborted".  Nothing happens when it has completed.
     void abort(const void *owner, RequestId id)
     {
+        if (!m_curl)
+            return;
         {
             std::lock_guard lock(m_mutex);
             m_aborting.emplace_back(owner, id);
         }
-        curl_multi_wakeup(m_multi);
+        m_curl->multi_wakeup(m_multi);
     }
 
     // Ends every request of a client without a result, and returns when the
     // thread no longer has any of them: the client can be destroyed then.
     void forget(const void *owner)
     {
+        if (!m_curl)
+            return;
         std::unique_lock lock(m_mutex);
         m_forgetting.push_back(owner);
-        curl_multi_wakeup(m_multi);
+        m_curl->multi_wakeup(m_multi);
         m_forgotten.wait(lock, [&] { return std::find(m_forgetting.begin(), m_forgetting.end(), owner) == m_forgetting.end(); });
     }
 
 private:
     void run()
     {
+        const api::Functions &c = *m_curl;
         std::vector<std::unique_ptr<Job>> running;
         const auto take = [&](Job *job) {
             const auto at = std::find_if(running.begin(), running.end(), [job](const auto &other) { return other.get() == job; });
             std::unique_ptr<Job> taken = std::move(*at);
             running.erase(at);
-            curl_multi_remove_handle(m_multi, taken->easy);
+            c.multi_remove_handle(m_multi, taken->easy);
             return taken;
         };
         for (;;) {
@@ -248,7 +413,7 @@ private:
                 forgetting = m_forgetting;
             }
             for (std::unique_ptr<Job> &job : starting) {
-                if (prepare(*job) && curl_multi_add_handle(m_multi, job->easy) == CURLM_OK) {
+                if (prepare(*job) && c.multi_add_handle(m_multi, job->easy) == api::MultiOk) {
                     running.push_back(std::move(job));
                 } else {
                     job->response.error = "the request could not be started";
@@ -278,27 +443,28 @@ private:
             }
 
             int active = 0;
-            curl_multi_perform(m_multi, &active);
+            c.multi_perform(m_multi, &active);
             int left = 0;
-            while (const CURLMsg *message = curl_multi_info_read(m_multi, &left)) {
-                if (message->msg != CURLMSG_DONE)
+            while (const api::Message *message = c.multi_info_read(m_multi, &left)) {
+                if (message->msg != api::MessageDone)
                     continue;
                 Job *found = nullptr;
-                curl_easy_getinfo(message->easy_handle, CURLINFO_PRIVATE, &found);
-                const CURLcode code = message->data.result;
+                c.easy_getinfo(message->easy_handle, api::PrivateInfo, &found);
+                const api::Code code = message->data.result;
                 complete(*found, code);
                 const std::unique_ptr<Job> job = take(found);
                 job->deliver(std::move(job->response));
             }
             // Until a socket has something, a timeout of curl's is due, or
             // curl_multi_wakeup() says there is something to do.
-            curl_multi_poll(m_multi, nullptr, 0, 1000, nullptr);
+            c.multi_poll(m_multi, nullptr, 0, 1000, nullptr);
         }
         for (const std::unique_ptr<Job> &job : running)
-            curl_multi_remove_handle(m_multi, job->easy);
+            c.multi_remove_handle(m_multi, job->easy);
     }
 
-    CURLM *m_multi = nullptr;
+    const api::Functions *const m_curl;
+    api::Multi *m_multi = nullptr;
     std::thread m_thread;
     std::mutex m_mutex; // guards what follows
     std::condition_variable m_forgotten;
@@ -353,5 +519,28 @@ void CurlHttpClient::finished(RequestId id, HttpResponse response)
     m_callbacks.erase(at);
     done(std::move(response));
 }
+
+#ifdef EWGL_CURL_HEADER
+// The numbers above are libcurl's, where its header is there to compare.
+namespace {
+namespace check {
+using namespace api;
+static_assert(Ok == CURLE_OK && MultiOk == CURLM_OK && GlobalDefault == CURL_GLOBAL_DEFAULT && ErrorSize == CURL_ERROR_SIZE);
+static_assert(MessageDone == CURLMSG_DONE && MaxHostConnections == CURLMOPT_MAX_HOST_CONNECTIONS);
+static_assert(WriteData == CURLOPT_WRITEDATA && Url == CURLOPT_URL && ErrorBuffer == CURLOPT_ERRORBUFFER && PostFields == CURLOPT_POSTFIELDS);
+static_assert(HttpHeader == CURLOPT_HTTPHEADER && HeaderData == CURLOPT_HEADERDATA && CustomRequest == CURLOPT_CUSTOMREQUEST);
+static_assert(NoBody == CURLOPT_NOBODY && Post == CURLOPT_POST && FollowLocation == CURLOPT_FOLLOWLOCATION && MaxRedirs == CURLOPT_MAXREDIRS);
+static_assert(NoSignal == CURLOPT_NOSIGNAL && AcceptEncoding == CURLOPT_ACCEPT_ENCODING && Private == CURLOPT_PRIVATE);
+static_assert(WriteFunction == CURLOPT_WRITEFUNCTION && HeaderFunction == CURLOPT_HEADERFUNCTION && PostFieldSizeLarge == CURLOPT_POSTFIELDSIZE_LARGE);
+static_assert(EffectiveUrl == CURLINFO_EFFECTIVE_URL && PrivateInfo == CURLINFO_PRIVATE && ResponseCode == CURLINFO_RESPONSE_CODE && RedirectCount == CURLINFO_REDIRECT_COUNT);
+static_assert(ProtocolHttp == CURLPROTO_HTTP && ProtocolHttps == CURLPROTO_HTTPS);
+static_assert(sizeof(Message) == sizeof(CURLMsg) && offsetof(Message, easy_handle) == offsetof(CURLMsg, easy_handle) && offsetof(Message, data) == offsetof(CURLMsg, data));
+static_assert(sizeof(Offset) == sizeof(curl_off_t));
+#if LIBCURL_VERSION_NUM >= 0x075500
+static_assert(ProtocolsStr == CURLOPT_PROTOCOLS_STR && RedirProtocolsStr == CURLOPT_REDIR_PROTOCOLS_STR);
+#endif
+} // namespace check
+} // namespace
+#endif
 
 } // namespace ewgl

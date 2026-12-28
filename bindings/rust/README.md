@@ -124,8 +124,9 @@ The build script of the crate takes the first of these:
 another target, build the library yourself and set `EWGL_LIB_DIR`.
 
 The library needs these on the machine, and nothing else: EGL and OpenGL ES
-(`libEGL.so.1`), libcurl (`libcurl.so.4`), and the C and C++ standard
-libraries.
+(`libEGL.so.1`) and the C and C++ standard
+libraries.  For pages over HTTP it loads libcurl (`libcurl.so.4`, 7.68 or
+later) when the first request is made.
 
 ## A program on another machine
 

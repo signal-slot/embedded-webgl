@@ -209,7 +209,10 @@ endif()
 # not use and an embedded system may not have.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
-pkg_check_modules(curl REQUIRED IMPORTED_TARGET libcurl)
+# libcurl is loaded when a page first asks for something over HTTP
+# (curlhttpclient.cpp) and is not linked.  Its header, where there is one,
+# only checks the numbers that file has of it.
+pkg_check_modules(curl libcurl)
 
 add_library(ewgl-native STATIC
     runtime/platform/native/curlhttpclient.cpp
@@ -222,7 +225,10 @@ add_library(ewgl-native STATIC
     runtime/platform/native/threadfactory.cpp
 )
 target_compile_options(ewgl-native PRIVATE -Wall -Wextra)
-target_link_libraries(ewgl-native PUBLIC ewgl ewgl-audio-alsa PRIVATE PkgConfig::egl PkgConfig::curl)
+target_link_libraries(ewgl-native PUBLIC ewgl ewgl-audio-alsa PRIVATE PkgConfig::egl dl)
+if(curl_FOUND)
+    target_include_directories(ewgl-native SYSTEM PRIVATE ${curl_INCLUDE_DIRS})
+endif()
 
 # The C interface over the core and the adapter without Qt (runtime/capi/ewgl.h):
 # what the bindings for Slint and Flutter are made of.
