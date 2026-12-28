@@ -17,6 +17,10 @@ What is seen is the canvas that the page draws with WebGL or WebGPU.
   (`docs/webgpu.md`).
 - Sound goes to ALSA or to Qt Multimedia (`docs/webaudio.md`).
 
+**Status: early.**  The project is between a proof of concept and a first
+usable version.  What the tables below call "works" was run and tested, but
+the interfaces are small and may change between versions.
+
 ## Status
 
 ### What runs

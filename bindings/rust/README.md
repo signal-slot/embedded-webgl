@@ -5,6 +5,9 @@ MapLibre GL JS and other libraries run unchanged. The page draws into OpenGL
 textures. The Slint scene shows them as an image, with Slint items under and
 over it. The frames are not copied.
 
+**Status: early.**  The project is between a proof of concept and a first
+usable version.  The interface is small and may change between versions.
+
 ## Use it in a Slint application
 
 `Cargo.toml`:
