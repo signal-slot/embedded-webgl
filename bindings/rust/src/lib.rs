@@ -18,6 +18,8 @@ mod view;
 pub use view::*;
 
 #[cfg(feature = "slint")]
+mod readback;
+#[cfg(feature = "slint")]
 pub mod slint;
 
 #[cfg(feature = "build")]

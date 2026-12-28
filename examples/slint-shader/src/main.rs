@@ -64,20 +64,19 @@ fn import(texture: &mut Option<wgpu::Texture>, pixels: &Pixels, api: &slint::Gra
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let web = match std::env::var_os("PANEL_WEB") {
-        Some(directory) => std::path::PathBuf::from(directory),
-        None => std::env::current_exe()?.parent().ok_or("the program has no directory")?.join("web"),
-    };
-    let web = web.canonicalize()?;
-    let scene = std::fs::read_to_string(web.join("scene.js"))?;
-    let options = Options { base_url: Some(directory_url(&web)), ..Options::default() };
-
     slint::BackendSelector::new().require_wgpu_31(slint::wgpu_31::WGPUConfiguration::default()).select()?;
     let app = App::new()?;
     if let Ok(heading) = std::env::var("PANEL_HEADING") {
         app.set_heading(heading.into());
     }
     app.set_effect_on(std::env::var_os("PANEL_NO_EFFECT").is_none());
+    let page = std::env::var("PANEL_PAGE").ok();
+    let web = match (&page, std::env::var_os("PANEL_WEB")) {
+        (Some(_), _) => None,
+        (None, Some(directory)) => Some(std::path::PathBuf::from(directory).canonicalize()?),
+        (None, None) => Some(std::env::current_exe()?.parent().ok_or("the program has no directory")?.join("web").canonicalize()?),
+    };
+    let options = Options { base_url: web.as_ref().map(directory_url), ..Options::default() };
     let view = embedded_webgl::slint_view!(app, WebGL, options)?;
     let mut texture = None;
     let copy = Rc::new(RefCell::new(Duration::ZERO));
@@ -90,9 +89,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             image
         }
     });
-    view.import_module_as(&file_url(web.join("three.module.js")), "THREE");
     view.run_script(MEASURE, "measure.js");
-    view.run_script(&scene, "scene.js");
+    match (&page, &web) {
+        // A page from its address, as a browser loads it.
+        (Some(address), _) => view.load_page(address),
+        // The scene of zephyr/three-gl.
+        (None, Some(web)) => {
+            view.import_module_as(&file_url(web.join("three.module.js")), "THREE");
+            view.run_script(&std::fs::read_to_string(web.join("scene.js"))?, "scene.js");
+        }
+        (None, None) => {}
+    }
 
     view.on_error(|(message, stack)| eprintln!("page error: {message}\n{stack}"));
     view.on_message({

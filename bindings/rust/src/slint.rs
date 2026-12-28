@@ -17,10 +17,10 @@
 //!
 //! In a window that Slint renders in another way (wgpu on Vulkan, which
 //! Slint's `ShaderEffect` needs), the view works when the application gives
-//! it a frame importer ([`WebGlView::set_frame_importer`]).  The page then
-//! draws with an OpenGL ES context of its own, and each of its frames is
-//! copied: from the GPU to memory, and by the importer into an image of
-//! Slint's renderer.
+//! it a frame importer ([`WebGlView::set_frame_importer`]).  The view then
+//! makes an OpenGL ES context that stands in for the scene's, and each frame
+//! of the page is copied: from the GPU to memory, and by the importer into
+//! an image of Slint's renderer.
 //!
 //! Pointer lock: while the page has the pointer (`requestPointerLock()`), the
 //! `WebGLView` hides the mouse cursor.  Slint has no way to keep the pointer
@@ -67,8 +67,9 @@ struct State {
     notifier: Option<Notifier>,
     /// Makes an image of a frame's pixels, for a renderer without OpenGL.
     importer: Option<Importer>,
-    /// The page has no scene: its frames are read as pixels for the importer.
-    copies: bool,
+    /// The context that stands in for the scene's when Slint does not render
+    /// with OpenGL: the page's frames are read from it for the importer.
+    readback: Option<crate::readback::Readback>,
 }
 
 /// The page of a Slint window.  Clones are the same page.  For the thread of
@@ -107,7 +108,7 @@ impl WebGlView {
                 last_press: None,
                 notifier: None,
                 importer: None,
-                copies: false,
+                readback: None,
             })),
             message: Arc::default(),
             error: Arc::default(),
@@ -141,6 +142,8 @@ impl WebGlView {
                         };
                         set_frame(&app, slint::Image::default());
                         drop(page);
+                        // The context that had the page's frames, after the page.
+                        view.state.lock().unwrap().readback = None;
                     }
                     _ => {}
                 }
@@ -164,9 +167,18 @@ impl WebGlView {
             // The page's frames are textures of the renderer's context.
             options.scene = Scene::Current;
         } else if state.importer.is_some() {
-            // The page has a context of its own; its frames are copied.
-            options.scene = Scene::None;
-            state.copies = true;
+            // A context of the view's own takes the frames, and they are copied.
+            match crate::readback::Readback::new() {
+                Ok(readback) => {
+                    options.scene = readback.scene();
+                    state.readback = Some(readback);
+                }
+                Err(error) => {
+                    drop(state);
+                    self.fail(format!("no OpenGL ES context for the page's frames: {error}"));
+                    return;
+                }
+            }
         } else {
             drop(state);
             self.fail(
@@ -247,14 +259,8 @@ impl WebGlView {
                 page.resize(width, height, scale);
             }
         }
-        if state.copies {
-            let pixels = state.view.as_ref()?.grab()?;
-            // Not while the state is locked: the importer is the application's.
-            let mut importer = state.importer.take()?;
-            drop(state);
-            let image = importer(&pixels, api);
-            self.state.lock().unwrap().importer.get_or_insert(importer);
-            return image;
+        if state.readback.is_some() {
+            return Self::copied_image(state, api);
         }
         let frame = state.view.as_ref()?.take_frame();
         let frame = frame?;
@@ -271,6 +277,31 @@ impl WebGlView {
                 .build()
         };
         Some(image)
+    }
+
+    /// next_image() for a renderer without OpenGL: the newest frame is read
+    /// as pixels and the importer makes the image.
+    fn copied_image(mut state: std::sync::MutexGuard<State>, api: &slint::GraphicsAPI) -> Option<slint::Image> {
+        let mut readback = state.readback.take()?;
+        let image = (|| {
+            if !readback.make_current() {
+                return None;
+            }
+            let frame = state.view.as_ref()?.take_frame()?;
+            if state.shown == Some(frame) {
+                return None;
+            }
+            state.shown = Some(frame);
+            let pixels = readback.read(frame)?;
+            // The importer is the application's: it has the state for itself.
+            let mut importer = state.importer.take()?;
+            let image = importer(pixels, api);
+            state.importer.get_or_insert(importer);
+            image
+        })();
+        readback.release();
+        state.readback = Some(readback);
+        image
     }
 
     /// Runs `task` with the page, now or when the page begins.

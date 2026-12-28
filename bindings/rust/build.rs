@@ -72,10 +72,12 @@ fn library_directory(package: &Path) -> Result<PathBuf, String> {
     // The repository's own build is for the machine that builds: not for
     // another target.
     let native = std::env::var("TARGET").ok() == std::env::var("HOST").ok();
-    if native && let Ok(directory) = package.join("../../build").canonicalize() {
-        if directory.join(LIBRARY).exists() && package.join("../../runtime/capi/ewgl.h").exists() {
-            return Ok(directory);
-        }
+    if native
+        && let Ok(directory) = package.join("../../build").canonicalize()
+        && directory.join(LIBRARY).exists()
+        && package.join("../../runtime/capi/ewgl.h").exists()
+    {
+        return Ok(directory);
     }
     prebuilt(package)
 }

@@ -20,18 +20,43 @@ export component App inherits Window {
         text: round(root.frames-per-second) + " fps";
         color: white; font-size: 24px;
     }
+    // The switch of the effect.
+    switch := Rectangle {
+        x: parent.width - self.width - 140px; y: 14px;
+        width: label.width + 84px; height: 36px;
+        label := Text {
+            x: 0; y: (parent.height - self.height) / 2;
+            text: "Shader effect";
+            color: white; font-size: 18px;
+        }
+        Rectangle {
+            x: label.width + 16px; y: 4px;
+            width: 56px; height: 28px;
+            border-radius: 14px;
+            background: root.effect-on ? #3d8bfd : #46505e;
+            animate background { duration: 200ms; }
+            Rectangle {
+                x: root.effect-on ? 30px : 2px; y: 2px;
+                width: 24px; height: 24px;
+                border-radius: 12px;
+                background: white;
+                animate x { duration: 200ms; easing: ease-out; }
+            }
+        }
+        TouchArea {
+            clicked => { root.effect-on = !root.effect-on; }
+        }
+    }
     ShaderEffect {
         x: 24px; y: 64px;
         width: parent.width - 48px;
         height: parent.height - 88px;
         in property <duration> time: animation-tick();
-        in property <Point> center: touch.has-hover ? { x: touch.mouse-x, y: touch.mouse-y } : { x: self.width / 2, y: self.height / 2 };
+        in property <Point> center: { x: self.width / 2, y: self.height / 2 };
         property <float> strength: root.effect-on ? 1.0 : 0.0;
         animate strength { duration: 400ms; }
         fragment-shader: @shader-url("wave.wgsl");
+        // The pointer and the keys go to the page.
         WebGLView { }
-        touch := TouchArea {
-            clicked => { root.effect-on = !root.effect-on; }
-        }
     }
 }
