@@ -32,7 +32,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 v8="$root/third_party/v8-build/v8"
 llvm="$v8/third_party/llvm-build/Release+Asserts/bin"
 
-if [ ! -f "$v8/out/$v8_build/obj/libv8_monolith.a" ]; then
+if [ ! -f "$v8/out/$v8_build/obj/libv8_monolith.a" ] || [ ! -f "$v8/out/$v8_build/obj/buildtools/third_party/libc++/libc++.a" ]; then
     if [ -n "${V8_TAG:-}" ]; then
         "$root/tools/build-v8.sh" "$V8_TAG" "$v8_build"
     else

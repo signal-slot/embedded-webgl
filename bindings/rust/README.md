@@ -123,10 +123,25 @@ The build script of the crate takes the first of these:
 `prebuilt.sha256` names the targets that a version has a library for.  For
 another target, build the library yourself and set `EWGL_LIB_DIR`.
 
-The library needs these on the machine, and nothing else: EGL and OpenGL ES
-(`libEGL.so.1`) and the C and C++ standard
-libraries.  For pages over HTTP it loads libcurl (`libcurl.so.4`, 7.68 or
-later) when the first request is made.
+### A build without a network
+
+The build script uses the network only for the download in step 3, and only
+when the library is not in the build directory yet.  Where a build must not
+use the network (a package build, a closed build machine), download the
+archive once and set `EWGL_PREBUILT_ARCHIVE` to the file, or set
+`EWGL_LIB_DIR` to your own build.  The SHA-256 is checked in both download
+cases.  On docs.rs the build script does nothing.
+
+### What the library needs where it runs
+
+The library in the archive is built against Debian 11 with its C++ library
+inside (`tools/build-dist.sh` in the repository makes it, from the sources
+there).  It needs:
+
+- Linux with glibc 2.31 or later, on x86-64 or 64-bit Arm;
+- EGL with OpenGL ES 3 (`libEGL.so.1`);
+- for pages over HTTP, libcurl 7.68 or later (`libcurl.so.4` or
+  `libcurl-gnutls.so.4`), loaded when the first request is made.
 
 ## A program on another machine
 

@@ -145,6 +145,13 @@ ARGS
     *) echo 'use_sysroot = false' >> "out/$build/args.gn" ;;
     esac
     buildtools/linux64/gn gen "out/$build"
-    third_party/ninja/ninja -C "out/$build" v8_monolith
+    case "$build" in
+        # V8's libc++ as archives of its own, for the link of the library
+        # (CMakeLists.txt, EWGL_V8_LIBCXX): the monolith does not hold it.
+        shared-dist-*) libcxx="obj/buildtools/third_party/libc++/libc++.a obj/buildtools/third_party/libc++abi/libc++abi.a" ;;
+        *) libcxx= ;;
+    esac
+    # shellcheck disable=SC2086 # two file names
+    third_party/ninja/ninja -C "out/$build" v8_monolith $libcxx
     ls -la "out/$build/obj/libv8_monolith.a" "out/$build/icudtl.dat"
 done
