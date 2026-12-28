@@ -6,6 +6,9 @@
 //! directory PANEL_WEB names: three.module.js and three.core.js of three.js,
 //! and scene.js.  README.md says how to fill it.
 //!
+//! With PANEL_PAGE set to an address, the page of that address is loaded
+//! in place of the scene, as a browser loads it.
+//!
 //! PANEL_HEADING is the text in the bar.  With PANEL_WINDOWED set the window
 //! is not made full screen.
 
@@ -41,21 +44,34 @@ fn number(json: &str, name: &str) -> Option<f32> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let web = match std::env::var_os("PANEL_WEB") {
-        Some(directory) => std::path::PathBuf::from(directory),
-        None => std::env::current_exe()?.parent().ok_or("the program has no directory")?.join("web"),
-    };
-    let web = web.canonicalize().map_err(|_| format!("the page's files are not in {}: see README.md", web.display()))?;
-    let scene = std::fs::read_to_string(web.join("scene.js"))?;
-    let options = Options { base_url: Some(directory_url(&web)), ..Options::default() };
-
     let app = App::new()?;
     app.set_heading(std::env::var("PANEL_HEADING").unwrap_or_else(|_| "Slint on Linux".into()).into());
-    app.set_page_name("three.js".into());
-    let view = embedded_webgl::slint_view!(app, WebGL, options)?;
-    view.import_module_as(&file_url(web.join("three.module.js")), "THREE");
-    view.run_script(MEASURE, "measure.js");
-    view.run_script(&scene, "scene.js");
+    let view = match std::env::var("PANEL_PAGE") {
+        // A page from its address, as a browser loads it.
+        Ok(address) => {
+            app.set_page_name(address.as_str().into());
+            let view = embedded_webgl::slint_view!(app, WebGL, Options::default())?;
+            view.run_script(MEASURE, "measure.js");
+            view.load_page(&address);
+            view
+        }
+        // The scene of zephyr/three-gl.
+        Err(_) => {
+            let web = match std::env::var_os("PANEL_WEB") {
+                Some(directory) => std::path::PathBuf::from(directory),
+                None => std::env::current_exe()?.parent().ok_or("the program has no directory")?.join("web"),
+            };
+            let web = web.canonicalize().map_err(|_| format!("the page's files are not in {}: see README.md", web.display()))?;
+            let scene = std::fs::read_to_string(web.join("scene.js"))?;
+            let options = Options { base_url: Some(directory_url(&web)), ..Options::default() };
+            app.set_page_name("three.js".into());
+            let view = embedded_webgl::slint_view!(app, WebGL, options)?;
+            view.import_module_as(&file_url(web.join("three.module.js")), "THREE");
+            view.run_script(MEASURE, "measure.js");
+            view.run_script(&scene, "scene.js");
+            view
+        }
+    };
 
     view.on_error(|(message, stack)| eprintln!("page error: {message}\n{stack}"));
     view.on_message({

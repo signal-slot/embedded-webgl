@@ -18,6 +18,16 @@ of the page's JavaScript and of Slint's drawing for one frame.
     cd examples/slint-panel
     PANEL_WEB=../../web PANEL_WINDOWED=1 cargo run --release
 
+## A page from its address
+
+With `PANEL_PAGE` the panel loads a page as a browser does, in place of the
+scene:
+
+    PANEL_PAGE=https://norio.github.io/tokyo-platform/ PANEL_WINDOWED=1 cargo run --release
+
+Seen on a PC (NVIDIA) on 2026-12-28: that page, which draws with WebGPU,
+inside the panel.  The label over the view still says "WebGL 2".
+
 ## Run it straight on a screen (KMS)
 
 The feature `kms` adds Slint's `linuxkms` backend, for a system without a
