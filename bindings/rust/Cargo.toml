@@ -10,7 +10,9 @@ repository = "https://github.com/signal-slot/embedded-webgl"
 readme = "README.md"
 keywords = ["webgl", "slint", "threejs", "embedded", "v8"]
 categories = ["graphics", "gui", "rendering"]
-include = ["/src", "/slint", "/examples", "/build.rs", "/prebuilt.sha256", "/README.md", "/LICENSE-*"]
+# The example (examples/three) uses files of the repository and is not in
+# the published crate.
+include = ["/src", "/slint", "/build.rs", "/prebuilt.sha256", "/README.md", "/LICENSE-*"]
 publish = false
 links = "embedded-webgl"
 
@@ -39,5 +41,8 @@ tar = "0.4"
 # What the example runs on; an application chooses its own backend and renderer.
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }
 png = "0.18"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [workspace]

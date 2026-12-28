@@ -32,6 +32,12 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_RUNTIME").is_none() {
         return;
     }
+    // docs.rs builds the documentation without a network, and rustdoc links
+    // nothing: no library is needed there.
+    println!("cargo:rerun-if-env-changed=DOCS_RS");
+    if std::env::var_os("DOCS_RS").is_some() {
+        return;
+    }
 
     let directory = match library_directory(&package) {
         Ok(directory) => directory,
