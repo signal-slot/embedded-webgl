@@ -29,10 +29,17 @@ C++ の側（`runtime/platform/native/nativegraphics.cpp`）は、`zephyr/runtim
 
 std なしのビルドは、Linux のビルドと次の点が違う。
 
-- **フォント**：ファイルシステムがないので、フォントのファイルはイメージに入れる。`-DEWGL_ZEPHYR_FONTS=<ファイル>;<ファイル>` で渡し、プログラムが起動時に `ewgfx_fonts_add()` でクレートに渡す。どのフォントを使うかは、fontconfig の代わりに、ファミリーの名前と一般名（`sans-serif` なら Noto Sans、DejaVu Sans など）で決める。渡さなければ、文字は何も描かれない（CMake が警告を出す）。
-- **画像の形式**：PNG と JPEG だけを読む（zune-png と zune-jpeg）。GIF と WebP は読めず、WebP では書き出せない。JPEG の EXIF の向きは、Linux と同じく反映する。
-- **色の空間**：画像の ICC プロファイルは使わない。色はファイルの値のまま読む。
-- **ロック**：スピンロックではなく、プログラムの `std::mutex` を使う（`ewgfx_platform_mutex_*`）。優先度の高いスレッドが回り続けると、同じ CPU にいるロックの持ち主が動けなくなるからである。
+- **フォント**：ファイルシステムがないので、フォントのファイルはイメージに入れる。
+  `-DEWGL_ZEPHYR_FONTS=<ファイル>;<ファイル>` で渡し、プログラムが起動時に `ewgfx_fonts_add()` でクレートに渡す。
+  どのフォントを使うかは、fontconfig の代わりに、ファミリーの名前と一般名（`sans-serif` なら Noto Sans、DejaVu Sans など）で決める。
+  渡さなければ、文字は何も描かれない（CMake が警告を出す）。
+- **画像の形式**：PNG と JPEG だけを読む（zune-png と zune-jpeg）。
+  GIF と WebP は読めず、WebP では書き出せない。
+  JPEG の EXIF の向きは、Linux と同じく反映する。
+- **色の空間**：画像の ICC プロファイルは使わない。
+  色はファイルの値のまま読む。
+- **ロック**：スピンロックではなく、プログラムの `std::mutex` を使う（`ewgfx_platform_mutex_*`）。
+  優先度の高いスレッドが回り続けると、同じ CPU にいるロックの持ち主が動けなくなるからである。
 
 二つのビルドの読み方が同じであることは、両方の機能を有効にした `cargo test --all-features` が、同じ PNG と JPEG の結果を比べて確かめる。
 
@@ -480,7 +487,8 @@ V8 がメモリを見つけられずに止まるときは、malloc と置き場�
 ページが描き終わる前のテクスチャを Slint が読めば、二つのフレームが混ざった絵や、古いフレームの絵が出る。
 `CONFIG_SLINT_THREE_PIXEL_CHECK=y` と、場面に `src/check.js` を指定したイメージ（`-DSLINT_THREE_SCENE=.../check.js`）は、これを画面のピクセルで確かめる。
 
-- `check.js` は、フレームごとに一色でページ全体を塗る。色はフレームの番号で決まる。
+- `check.js` は、フレームごとに一色でページ全体を塗る。
+  色はフレームの番号で決まる。
 - Slint が描き終えた窓を 4 回に 1 回 `glReadPixels` で読み、ページの部分が一色か、最新のフレームの色かを調べる。
 - 二色が混ざった窓、古いフレームの窓、どのフレームの色でもない窓が 1 つでもあれば不合格にする。
 
@@ -729,7 +737,8 @@ Streets は、線のある場面で毎秒 3〜6 フレーム、線のレイヤ�
   `tests/runtime/webgl/lost.js` の最初の試験（削除しないバッファとテクスチャを 2 万個ずつ作る）は、これで失敗する。
   Mapbox Streets を 1024x600 で東京の中心に出すと、最初に読み終えた時点でバッファ 1252、テクスチャ 32、頂点配列 235 で、動かすとバッファ 6457、テクスチャ 178、頂点配列 1255、プログラム 42 まで増えた（開発機で数えた値）。
 - **i.MX 8M Plus は Armadillo-X2 だけ**：Verdin iMX8MP 向けには `three-gl` がリンクできることだけを確かめた（実機では動かしていない）。
-- **i.MX 8M Nano は未対応**：YakoGL の GC7000UL のバックエンドは、i.MX 8M Plus の GPU（rev 0x6204）でだけ作って試してある。Nano の GPU との違いは調べていない。
+- **i.MX 8M Nano は未対応**：YakoGL の GC7000UL のバックエンドは、i.MX 8M Plus の GPU（rev 0x6204）でだけ作って試してある。
+  Nano の GPU との違いは調べていない。
 - **メモリ不足の知らせ**：C++ の `operator new` が malloc からメモリを得られないと、例外を受ける所がないので、Zephyr SDK の C++ ライブラリはメッセージなしで `abort()` を呼ぶ。
   `zephyr/out-of-memory.cpp` は、そのときに `out of memory:` で始まる行と malloc の使用量を出してから止める。
   `zephyr/runtime.cmake` を使うアプリケーションには自動で入る。
