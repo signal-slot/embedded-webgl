@@ -62,6 +62,7 @@ unsafe fn function_of<F: Copy>(address: *mut c_void) -> F {
 
 /// The functions of EGL and OpenGL ES that the context needs.
 struct Functions {
+    get_proc_address: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     get_platform_display: unsafe extern "C" fn(c_uint, *mut c_void, *const isize) -> EglDisplay,
     get_display: unsafe extern "C" fn(*mut c_void) -> EglDisplay,
     initialize: unsafe extern "C" fn(EglDisplay, *mut c_int, *mut c_int) -> c_uint,
@@ -111,6 +112,7 @@ impl Functions {
             }};
         }
         Ok(Functions {
+            get_proc_address,
             get_platform_display: egl!(c"eglGetPlatformDisplay"),
             get_display: egl!(c"eglGetDisplay"),
             initialize: egl!(c"eglInitialize"),
@@ -210,6 +212,16 @@ impl Readback {
     /// What the view is made with: its frames are textures of this context.
     pub(crate) fn scene(&self) -> Scene {
         Scene::Egl { display: self.display, context: self.context }
+    }
+
+    /// The `EGLDisplay` of the context.
+    pub(crate) fn display(&self) -> *mut c_void {
+        self.display
+    }
+
+    /// The address of a function of EGL or OpenGL ES, or null (`eglGetProcAddress`).
+    pub(crate) fn function(&self, name: &CStr) -> *const c_void {
+        unsafe { (self.functions.get_proc_address)(name.as_ptr()) }
     }
 
     pub(crate) fn make_current(&self) -> bool {

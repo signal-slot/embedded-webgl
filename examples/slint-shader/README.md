@@ -15,15 +15,25 @@ example needs the release that has `ShaderEffect`.
 
 `ShaderEffect` needs a Slint renderer on wgpu (here FemtoVG on wgpu 31, on
 Vulkan).  The page draws with OpenGL ES.  The application gives the view a
-frame importer (`WebGlView::set_frame_importer`, `import()` in
-`src/main.rs`).  The view then makes an OpenGL ES context of its own in
-place of the scene's, reads each frame of the page from it as pixels, and
-the importer copies them into a wgpu texture of Slint's device.  Slint
-shows that texture as the image of the `WebGLView`.  The `WebGLView` is a
-child of the `ShaderEffect`, so the shader reads it as `content`.
+frame importer (`WebGlView::set_gpu_frame_importer` in `src/main.rs`).  The
+view then makes an OpenGL ES context of its own in place of the scene's and
+calls the importer with each frame of the page, a texture of that context.
+The importer gives Slint a wgpu texture, which Slint shows as the image of
+the `WebGLView`.  The `WebGLView` is a child of the `ShaderEffect`, so the
+shader reads it as `content`.
 
-Each frame is copied twice: from the GPU to memory, and back into the wgpu
-texture.  The page keeps its own pace; nothing waits for its thread.
+The importer has two ways:
+
+- **A shared image** (`src/share.rs`).  Slint's Vulkan device makes an
+  image whose memory is a dma-buf, and EGL imports it as an OpenGL ES
+  texture.  OpenGL ES draws the frame into it with one blit, and Slint
+  samples it.  The frame is not copied through memory.
+- **A copy** (`import()` in `src/main.rs`), where the drivers cannot share
+  an image, or with `PANEL_COPY` set: the frame is read as pixels and
+  written into a wgpu texture.
+
+The program says so on its error output when it copies.  In both ways the
+page keeps its own pace; nothing waits for its thread.
 
 ## Run it
 
@@ -39,5 +49,12 @@ To load a page from its address:
     PANEL_PAGE=https://norio.github.io/tokyo-platform/ PANEL_WINDOWED=1 cargo run --release
 
 Seen on a PC (NVIDIA, a headless Wayland compositor) on 2026-12-28, the
-view 976x512 pixels: the three.js scene under the waves and lines at 58 to
-59 frames per second, and the page above (WebGPU) at 58 to 59.
+view 976x512 pixels, under the waves and lines:
+
+| | the window | the importer, a frame |
+| --- | --- | --- |
+| three.js scene, shared image | 56 to 59 frames per second | 0.9 to 1.2 ms |
+| three.js scene, copy | 56 to 57 | 3.0 ms |
+| the page above (WebGPU), shared image | 58 to 59 | 0.4 to 0.5 ms |
+
+Not yet run on a board.

@@ -10,6 +10,11 @@ publish = false
 # From the repository: WebGlView::set_frame_importer is newer than 0.1.0.
 embedded-webgl = { path = "../../bindings/rust" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "unstable-wgpu-31"] }
+# For src/share.rs, in the versions that Slint's wgpu uses: the Vulkan device
+# of wgpu is an ash device, and the view's OpenGL ES context is used with glow.
+wgpu = { version = "31", default-features = false, features = ["vulkan"] }
+ash = "0.38"
+glow = "0.18"
 
 [features]
 # The window straight on the screen (KMS), for a system without a compositor.

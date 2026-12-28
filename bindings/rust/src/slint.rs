@@ -49,7 +49,42 @@ use std::time::{Duration, Instant};
 
 type Handler<A> = Arc<Mutex<Option<Arc<dyn Fn(A) + Send + Sync>>>>;
 type Notifier = Box<dyn FnMut(slint::RenderingState, &slint::GraphicsAPI)>;
-type Importer = Box<dyn FnMut(&Pixels, &slint::GraphicsAPI) -> Option<slint::Image>>;
+type Importer = Box<dyn FnMut(&mut GpuFrame, &slint::GraphicsAPI) -> Option<slint::Image>>;
+
+/// A frame of the page, for a frame importer that works on the GPU
+/// ([`WebGlView::set_gpu_frame_importer`]).  While the importer runs, the
+/// view's own OpenGL ES 3 context is current on the thread; the frame's
+/// texture is one of that context.  The context is the importer's to use:
+/// it may keep objects in it and need not restore its state.
+pub struct GpuFrame<'a> {
+    frame: Frame,
+    readback: &'a mut crate::readback::Readback,
+}
+
+impl GpuFrame<'_> {
+    /// The frame: an OpenGL ES texture (`GL_TEXTURE_2D`, RGBA, premultiplied
+    /// alpha, first row at the bottom).  It stays as it is until the next
+    /// frame is imported.
+    pub fn frame(&self) -> Frame {
+        self.frame
+    }
+
+    /// The `EGLDisplay` of the context.
+    pub fn egl_display(&self) -> *mut std::ffi::c_void {
+        self.readback.display()
+    }
+
+    /// The address of a function of EGL or OpenGL ES, or null
+    /// (`eglGetProcAddress`): what an OpenGL binding loads its functions with.
+    pub fn function(&self, name: &std::ffi::CStr) -> *const std::ffi::c_void {
+        self.readback.function(name)
+    }
+
+    /// The frame as pixels, first row at the top: read from the GPU now.
+    pub fn pixels(&mut self) -> Option<&Pixels> {
+        self.readback.read(self.frame)
+    }
+}
 
 struct State {
     options: Options,
@@ -292,10 +327,9 @@ impl WebGlView {
                 return None;
             }
             state.shown = Some(frame);
-            let pixels = readback.read(frame)?;
             // The importer is the application's: it has the state for itself.
             let mut importer = state.importer.take()?;
-            let image = importer(pixels, api);
+            let image = importer(&mut GpuFrame { frame, readback: &mut readback }, api);
             state.importer.get_or_insert(importer);
             image
         })();
@@ -328,7 +362,17 @@ impl WebGlView {
     /// the render thread before each frame of the window.  Set it before the
     /// window is first rendered.  It is not used when Slint renders with
     /// OpenGL.
-    pub fn set_frame_importer(&self, importer: impl FnMut(&Pixels, &slint::GraphicsAPI) -> Option<slint::Image> + 'static) {
+    pub fn set_frame_importer(&self, mut importer: impl FnMut(&Pixels, &slint::GraphicsAPI) -> Option<slint::Image> + 'static) {
+        self.set_gpu_frame_importer(move |frame, api| importer(frame.pixels()?, api));
+    }
+
+    /// As [`set_frame_importer`](Self::set_frame_importer), for an importer
+    /// that gets the frame as an OpenGL ES texture and need not copy it
+    /// through memory: it can draw the texture into an image that the
+    /// renderer shares with OpenGL ES (a dma-buf of a Vulkan device, for
+    /// example).  [`GpuFrame::pixels`] is still there for a renderer that
+    /// cannot share.
+    pub fn set_gpu_frame_importer(&self, importer: impl FnMut(&mut GpuFrame, &slint::GraphicsAPI) -> Option<slint::Image> + 'static) {
         self.state.lock().unwrap().importer = Some(Box::new(importer));
     }
 

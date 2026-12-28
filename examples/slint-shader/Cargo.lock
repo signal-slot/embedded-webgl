@@ -3649,8 +3649,11 @@ dependencies = [
 name = "slint-shader"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "embedded-webgl",
+ "glow",
  "slint",
+ "wgpu",
 ]
 
 [[package]]

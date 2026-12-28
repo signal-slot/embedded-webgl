@@ -176,8 +176,9 @@ cargo run --example three
   Wayland and with linuxkms + FemtoVG.
   With another renderer (wgpu on Vulkan, which Slint's `ShaderEffect`
   needs) the view works when the application gives it a frame importer
-  (`WebGlView::set_frame_importer`); each frame is then copied.
-  `examples/slint-shader` of the repository shows it. Not in 0.1.0.
+  (`WebGlView::set_frame_importer` for one that copies the pixels,
+  `set_gpu_frame_importer` for one that shares an image with OpenGL ES).
+  `examples/slint-shader` of the repository shows both. Not in 0.1.0.
 - One `WebGLView` per window. The view uses the window's rendering
   notifier; an application that needs the notifier too sets its own with
   `WebGlView::set_rendering_notifier`.

@@ -8,6 +8,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+mod share;
+
 slint::include_modules!();
 
 const MEASURE: &str = r#"
@@ -78,13 +80,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let options = Options { base_url: web.as_ref().map(directory_url), ..Options::default() };
     let view = embedded_webgl::slint_view!(app, WebGL, options)?;
+    // A frame goes to Slint in an image that Vulkan and OpenGL ES share
+    // (share.rs).  Where the drivers cannot share, or with PANEL_COPY set,
+    // its pixels are copied through memory (import()).
+    let mut shared = if std::env::var_os("PANEL_COPY").is_some() { Some(Err("PANEL_COPY is set".to_string())) } else { None };
     let mut texture = None;
     let copy = Rc::new(RefCell::new(Duration::ZERO));
-    view.set_frame_importer({
+    view.set_gpu_frame_importer({
         let copy = copy.clone();
-        move |pixels, api| {
+        move |frame, api| {
             let began = Instant::now();
-            let image = import(&mut texture, pixels, api);
+            let slint::GraphicsAPI::WGPU31 { device, .. } = api else { return None };
+            let state = shared.get_or_insert_with(|| share::Shared::new(frame));
+            let image = match state.as_mut().map_err(|why| why.clone()).and_then(|shared| shared.import(frame, device)) {
+                Ok(image) => Some(image),
+                Err(why) => {
+                    if state.is_ok() || texture.is_none() {
+                        eprintln!("the page's frames are copied through memory: {why}");
+                    }
+                    *state = Err(why);
+                    import(&mut texture, frame.pixels()?, api)
+                }
+            };
             *copy.borrow_mut() += began.elapsed();
             image
         }
