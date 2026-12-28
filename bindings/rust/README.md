@@ -142,6 +142,10 @@ there).  It needs:
 - EGL with OpenGL ES 3 (`libEGL.so.1`);
 - for pages over HTTP, libcurl 7.68 or later (`libcurl.so.4` or
   `libcurl-gnutls.so.4`), loaded when the first request is made.
+- for text in Canvas 2D, font files where the system keeps them
+  (`/usr/share/fonts`, `/usr/local/share/fonts`, `~/.fonts`,
+  `~/.local/share/fonts`).
+  Without any font the text is not drawn.
 
 ## A program on another machine
 
