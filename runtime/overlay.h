@@ -21,6 +21,7 @@ struct MapOverlay {
         Corner corner = Corner::BottomLeft;
         bool compact = false; // the mark without the name, on a narrow map
         std::string href;     // where a click leads
+        bool operator==(const Logo &) const = default;
     } logo;
 
     struct Attribution {
@@ -32,25 +33,14 @@ struct MapOverlay {
             std::string text;
             std::string href; // empty for plain text
             bool strong = false; // "Improve this map"
+            bool operator==(const Item &) const = default;
         };
         std::vector<Item> items;
+        bool operator==(const Attribution &) const = default;
     } attribution;
 
     bool operator==(const MapOverlay &) const = default;
 };
-inline bool operator==(const MapOverlay::Logo &a, const MapOverlay::Logo &b)
-{
-    return a.visible == b.visible && a.corner == b.corner && a.compact == b.compact && a.href == b.href;
-}
-inline bool operator==(const MapOverlay::Attribution::Item &a, const MapOverlay::Attribution::Item &b)
-{
-    return a.text == b.text && a.href == b.href && a.strong == b.strong;
-}
-inline bool operator==(const MapOverlay::Attribution &a, const MapOverlay::Attribution &b)
-{
-    return a.visible == b.visible && a.corner == b.corner && a.compact == b.compact && a.open == b.open && a.items == b.items;
-}
-
 namespace overlay {
 
 // The user pressed the button of a compact attribution: opens or closes it,

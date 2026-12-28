@@ -525,19 +525,19 @@ void CurlHttpClient::finished(RequestId id, HttpResponse response)
 namespace {
 namespace check {
 using namespace api;
-static_assert(Ok == CURLE_OK && MultiOk == CURLM_OK && GlobalDefault == CURL_GLOBAL_DEFAULT && ErrorSize == CURL_ERROR_SIZE);
-static_assert(MessageDone == CURLMSG_DONE && MaxHostConnections == CURLMOPT_MAX_HOST_CONNECTIONS);
-static_assert(WriteData == CURLOPT_WRITEDATA && Url == CURLOPT_URL && ErrorBuffer == CURLOPT_ERRORBUFFER && PostFields == CURLOPT_POSTFIELDS);
-static_assert(HttpHeader == CURLOPT_HTTPHEADER && HeaderData == CURLOPT_HEADERDATA && CustomRequest == CURLOPT_CUSTOMREQUEST);
-static_assert(NoBody == CURLOPT_NOBODY && Post == CURLOPT_POST && FollowLocation == CURLOPT_FOLLOWLOCATION && MaxRedirs == CURLOPT_MAXREDIRS);
-static_assert(NoSignal == CURLOPT_NOSIGNAL && AcceptEncoding == CURLOPT_ACCEPT_ENCODING && Private == CURLOPT_PRIVATE);
-static_assert(WriteFunction == CURLOPT_WRITEFUNCTION && HeaderFunction == CURLOPT_HEADERFUNCTION && PostFieldSizeLarge == CURLOPT_POSTFIELDSIZE_LARGE);
-static_assert(EffectiveUrl == CURLINFO_EFFECTIVE_URL && PrivateInfo == CURLINFO_PRIVATE && ResponseCode == CURLINFO_RESPONSE_CODE && RedirectCount == CURLINFO_REDIRECT_COUNT);
-static_assert(ProtocolHttp == CURLPROTO_HTTP && ProtocolHttps == CURLPROTO_HTTPS);
+static_assert(int(Ok) == int(CURLE_OK) && int(MultiOk) == int(CURLM_OK) && int(GlobalDefault) == int(CURL_GLOBAL_DEFAULT) && int(ErrorSize) == int(CURL_ERROR_SIZE));
+static_assert(int(MessageDone) == int(CURLMSG_DONE) && int(MaxHostConnections) == int(CURLMOPT_MAX_HOST_CONNECTIONS));
+static_assert(int(WriteData) == int(CURLOPT_WRITEDATA) && int(Url) == int(CURLOPT_URL) && int(ErrorBuffer) == int(CURLOPT_ERRORBUFFER) && int(PostFields) == int(CURLOPT_POSTFIELDS));
+static_assert(int(HttpHeader) == int(CURLOPT_HTTPHEADER) && int(HeaderData) == int(CURLOPT_HEADERDATA) && int(CustomRequest) == int(CURLOPT_CUSTOMREQUEST));
+static_assert(int(NoBody) == int(CURLOPT_NOBODY) && int(Post) == int(CURLOPT_POST) && int(FollowLocation) == int(CURLOPT_FOLLOWLOCATION) && int(MaxRedirs) == int(CURLOPT_MAXREDIRS));
+static_assert(int(NoSignal) == int(CURLOPT_NOSIGNAL) && int(AcceptEncoding) == int(CURLOPT_ACCEPT_ENCODING) && int(Private) == int(CURLOPT_PRIVATE));
+static_assert(int(WriteFunction) == int(CURLOPT_WRITEFUNCTION) && int(HeaderFunction) == int(CURLOPT_HEADERFUNCTION) && int(PostFieldSizeLarge) == int(CURLOPT_POSTFIELDSIZE_LARGE));
+static_assert(int(EffectiveUrl) == int(CURLINFO_EFFECTIVE_URL) && int(PrivateInfo) == int(CURLINFO_PRIVATE) && int(ResponseCode) == int(CURLINFO_RESPONSE_CODE) && int(RedirectCount) == int(CURLINFO_REDIRECT_COUNT));
+static_assert(int(ProtocolHttp) == int(CURLPROTO_HTTP) && int(ProtocolHttps) == int(CURLPROTO_HTTPS));
 static_assert(sizeof(Message) == sizeof(CURLMsg) && offsetof(Message, easy_handle) == offsetof(CURLMsg, easy_handle) && offsetof(Message, data) == offsetof(CURLMsg, data));
 static_assert(sizeof(Offset) == sizeof(curl_off_t));
 #if LIBCURL_VERSION_NUM >= 0x075500
-static_assert(ProtocolsStr == CURLOPT_PROTOCOLS_STR && RedirProtocolsStr == CURLOPT_REDIR_PROTOCOLS_STR);
+static_assert(int(ProtocolsStr) == int(CURLOPT_PROTOCOLS_STR) && int(RedirProtocolsStr) == int(CURLOPT_REDIR_PROTOCOLS_STR));
 #endif
 } // namespace check
 } // namespace

@@ -8,6 +8,14 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
+# EWGL_V8_LIBCXX: the C++ library is the libc++ that V8 was built with
+# (use_custom_libcxx), and it goes into what is linked.  For the library
+# that is given out (cmake/toolchain-dist.cmake): the result then needs no
+# C++ library of the system it runs on.  The flags are those of V8's own
+# build; code built with others would not agree with V8 about the layout of
+# the standard library's types.
+option(EWGL_V8_LIBCXX "Use V8's own libc++ and link it in" OFF)
+
 # EWGL_QT=OFF builds what needs no Qt: the core, the adapter without Qt, the
 # C library and ewgl-run-native.  That is the build for a system without Qt,
 # and for cross compiling.  The tests are not registered then: most of them
@@ -48,6 +56,20 @@ target_include_directories(v8 SYSTEM INTERFACE "${V8_ROOT}/include")
 # The V8 objects need lld; GNU ld rejects them.
 target_link_options(v8 INTERFACE -fuse-ld=lld -Wl,--gc-sections)
 target_link_libraries(v8 INTERFACE "${v8_mono}/obj/libv8_monolith.a" pthread dl atomic)
+if(EWGL_V8_LIBCXX)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-isystem${V8_ROOT}/third_party/libc++/src/include>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-isystem${V8_ROOT}/third_party/libc++abi/src/include>"
+        "$<$<COMPILE_LANGUAGE:CXX>:-isystem${V8_ROOT}/buildtools/third_party/libc++>")
+    add_compile_definitions(
+        "$<$<COMPILE_LANGUAGE:CXX>:_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE>"
+        "$<$<COMPILE_LANGUAGE:CXX>:_LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS>"
+        "$<$<COMPILE_LANGUAGE:CXX>:_LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS>"
+        "$<$<COMPILE_LANGUAGE:CXX>:_LIBCPP_INSTRUMENTED_WITH_ASAN=0>")
+    # No C++ library of the system; V8's is in its build directory.
+    add_link_options(-nostdlib++)
+endif()
 # The same V8 built for use inside a shared library (v8_monolithic_for_shared_library,
 # out/shared): what a plugin links.  The build for executables cannot be linked into one.
 if(EXISTS "${v8_shared}/obj/libv8_monolith.a")
@@ -208,7 +230,14 @@ endif()
 # EGL alone: CMake's OpenGL::EGL also links libOpenGL, which the adapter does
 # not use and an embedded system may not have.
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(egl REQUIRED IMPORTED_TARGET egl)
+pkg_check_modules(egl IMPORTED_TARGET egl)
+if(NOT egl_FOUND)
+    # A sysroot without .pc files (V8's, cmake/toolchain-dist.cmake).
+    find_path(egl_include EGL/egl.h REQUIRED)
+    find_library(egl_library EGL REQUIRED)
+    add_library(PkgConfig::egl UNKNOWN IMPORTED)
+    set_target_properties(PkgConfig::egl PROPERTIES IMPORTED_LOCATION "${egl_library}" INTERFACE_INCLUDE_DIRECTORIES "${egl_include}")
+endif()
 # libcurl is loaded when a page first asks for something over HTTP
 # (curlhttpclient.cpp) and is not linked.  Its header, where there is one,
 # only checks the numbers that file has of it.

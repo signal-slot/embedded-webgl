@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #ifdef __GLIBC__
-#include <malloc.h>
+#include <dlfcn.h>
 #endif
 
 namespace ewgl {
@@ -162,10 +162,19 @@ void Host::logMemory(const char *when, double intervalMs)
         if (m_options.kind == HostOptions::Kind::Window) {
             // Of the whole process: what malloc has handed out, what it keeps
             // for later, and its large blocks, which are mappings of their own.
-            const struct mallinfo2 info = mallinfo2();
-            snprintf(text, sizeof text, "; malloc of the process: %.1f MB in use, %.1f MB free but held, %.1f MB of the use in mappings",
-                     (info.uordblks + info.hblkhd) / 1048576.0, info.fordblks / 1048576.0, info.hblkhd / 1048576.0);
-            line += text;
+            // mallinfo2() is of glibc 2.33.  It is looked up when the program
+            // runs, so that a library built against an older glibc (the one
+            // that is given out) still has these figures on a newer one.
+            struct Info {
+                size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost;
+            };
+            static const auto mallinfo2 = reinterpret_cast<Info (*)()>(dlsym(RTLD_DEFAULT, "mallinfo2"));
+            if (mallinfo2) {
+                const Info info = mallinfo2();
+                snprintf(text, sizeof text, "; malloc of the process: %.1f MB in use, %.1f MB free but held, %.1f MB of the use in mappings",
+                         (info.uordblks + info.hblkhd) / 1048576.0, info.fordblks / 1048576.0, info.hblkhd / 1048576.0);
+                line += text;
+            }
         }
 #endif
         log("memory", line);
