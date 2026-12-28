@@ -11,12 +11,14 @@ over it. The frames are not copied.
 
 ```toml
 [dependencies]
-embedded-webgl = "0.1"
+embedded-webgl = { git = "https://github.com/signal-slot/embedded-webgl", tag = "v0.1.0" }
 slint = "1.19"
 
 [build-dependencies]
-embedded-webgl = { version = "0.1", default-features = false, features = ["build"] }
+embedded-webgl = { git = "https://github.com/signal-slot/embedded-webgl", tag = "v0.1.0", default-features = false, features = ["build"] }
 ```
+
+The crate is not on crates.io yet, so the lines above name the repository.
 
 `build.rs`:
 
