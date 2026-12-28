@@ -5,16 +5,35 @@ name = "embedded-webgl"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+description = "Web pages with WebGL 2 (three.js, MapLibre GL JS) inside a Rust and Slint application, without a browser"
+repository = "https://github.com/signal-slot/embedded-webgl"
+readme = "README.md"
+keywords = ["webgl", "slint", "threejs", "embedded", "v8"]
+categories = ["graphics", "gui", "rendering"]
+include = ["/src", "/slint", "/examples", "/build.rs", "/prebuilt.sha256", "/README.md", "/LICENSE-*"]
 publish = false
 links = "embedded-webgl"
 
 [features]
 default = ["slint"]
+# The page itself (View) and the library it is in.  Off only in the copy an
+# application has in its [build-dependencies] (feature "build").
+runtime = []
 # The item for Slint windows (src/slint.rs).  Without it: the view alone.
-slint = ["dep:slint"]
+slint = ["runtime", "dep:slint"]
+# For an application's build script: embedded_webgl::build::compile().
+build = ["dep:slint-build"]
 
 [dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2"], optional = true }
+slint-build = { version = "1.19", optional = true }
+
+[build-dependencies]
+# To get the library for the target: download, check, unpack.
+ureq = "2.12"
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
 
 [dev-dependencies]
 # What the example runs on; an application chooses its own backend and renderer.

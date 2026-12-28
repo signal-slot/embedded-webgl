@@ -1,0 +1,2 @@
+# The libraries made for this version: SHA-256 and file name, one a line.
+# tools/package-prebuilt.sh writes the lines.

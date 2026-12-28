@@ -10,6 +10,8 @@
 #include "platform/native/nativegraphics.h"
 #include "platform/native/threadfactory.h"
 
+#include <dlfcn.h>
+
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,23 @@ namespace {
 std::string text(const char *value)
 {
     return value ? value : "";
+}
+
+// V8's ICU data beside this library (icudtl.dat in the directory of
+// libembedded-webgl.so, or of the program when the library is linked into
+// it): what a view uses when the application names no file.  Empty when
+// there is none.
+std::string icuDataBesideLibrary()
+{
+    Dl_info info;
+    if (!dladdr(reinterpret_cast<const void *>(&icuDataBesideLibrary), &info) || !info.dli_fname)
+        return {};
+    std::error_code ignored;
+    const std::filesystem::path library = std::filesystem::canonical(info.dli_fname, ignored);
+    if (ignored)
+        return {};
+    const std::filesystem::path file = library.parent_path() / "icudtl.dat";
+    return std::filesystem::is_regular_file(file, ignored) ? file.string() : std::string();
 }
 
 // The file: address of a directory of this machine.
@@ -257,7 +276,7 @@ ewgl_view *ewgl_view_create(const ewgl_view_options *options, char **error)
     ewgl::HostOptions &host = view->hostOptions;
     host.kind = ewgl::HostOptions::Kind::Window;
     host.audioOutput = !o.audio_disabled;
-    host.engine.icuDataFile = text(o.icu_data_file);
+    host.engine.icuDataFile = o.icu_data_file ? std::string(o.icu_data_file) : icuDataBesideLibrary();
     if (const char *flags = getenv("EWGL_V8_FLAGS"))
         host.engine.flags = flags;
     ewgl::Environment &environment = host.environment;

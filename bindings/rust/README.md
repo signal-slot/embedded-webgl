@@ -5,20 +5,28 @@ MapLibre GL JS and other libraries run unchanged. The page draws into OpenGL
 textures. The Slint scene shows them as an image, with Slint items under and
 over it. The frames are not copied.
 
-## Build
-
-1. Build the repository with CMake (see the README at the top). This makes
-   `build/libembedded-webgl.so`. It needs the `shared-pc` build of V8
-   (`tools/build-v8.sh <version> shared-pc`).
-2. Build the crate: `cargo build` in this directory.
-
-The build script looks for the library in `../../build`. Set `EWGL_LIB_DIR`
-to use another directory. At run time the application must find the library
-too (`LD_LIBRARY_PATH` or an rpath).
-
 ## Use it in a Slint application
 
-In the `.slint` file:
+`Cargo.toml`:
+
+```toml
+[dependencies]
+embedded-webgl = "0.1"
+slint = "1.19"
+
+[build-dependencies]
+embedded-webgl = { version = "0.1", default-features = false, features = ["build"] }
+```
+
+`build.rs`:
+
+```rust
+fn main() {
+    embedded_webgl::build::compile("ui/app.slint");
+}
+```
+
+`ui/app.slint`:
 
 ```slint
 import { WebGLView, WebGL } from "@embedded-webgl/webgl.slint";
@@ -29,14 +37,15 @@ export component App inherits Window {
 }
 ```
 
-In `build.rs`, tell slint-build where `@embedded-webgl` is:
+That is all the set-up.  The build gets the library with the runtime and V8
+inside (`libembedded-webgl.so`) for your target by itself, and `cargo run`
+finds it.  You do not build V8.
 
-```rust
-let library = std::path::PathBuf::from(std::env::var("DEP_EMBEDDED_WEBGL_SLINT_DIR").unwrap());
-let config = slint_build::CompilerConfiguration::new()
-    .with_library_paths([("embedded-webgl".to_string(), library)].into());
-slint_build::compile_with_config("ui/app.slint", config).unwrap();
-```
+`embedded_webgl::build::compile` is `slint_build::compile` with
+`@embedded-webgl` known to the Slint compiler.  An application that calls
+`slint_build` itself gives it the library path
+`embedded_webgl::build::slint_directory()` and calls
+`embedded_webgl::build::link()`.
 
 In Rust:
 
@@ -96,7 +105,40 @@ With the plain `View` (no Slint), the application does this itself:
 `Callbacks::on_pointer_lock` says when to hide the pointer, and
 `View::mouse_motion` takes the motion from a toolkit that has it.
 
+## Where the library comes from
+
+The build script of the crate takes the first of these:
+
+1. `EWGL_LIB_DIR`: a directory with your own build of
+   `libembedded-webgl.so` (the README at the top of the repository says how
+   to build it).
+2. The crate inside its repository, when the repository is built with CMake:
+   the directory `build` of the repository.
+3. The library made for the crate's version and your target.  The build
+   script downloads its archive from the release on GitHub and checks its
+   SHA-256 against the list in the crate (`prebuilt.sha256`).
+   `EWGL_PREBUILT_ARCHIVE` names the archive as a file, for a build without
+   a network.  `EWGL_PREBUILT_URL` names another place to download from.
+
+`prebuilt.sha256` names the targets that a version has a library for.  For
+another target, build the library yourself and set `EWGL_LIB_DIR`.
+
+The library needs these on the machine, and nothing else: EGL and OpenGL ES
+(`libEGL.so.1`), libcurl (`libcurl.so.4`), and the C and C++ standard
+libraries.
+
+## A program on another machine
+
+Copy three files into one directory: the program, `libembedded-webgl.so.0`
+and `icudtl.dat` (V8's data for `Intl`).  The last two are in the directory
+that `embedded_webgl::build::library_directory()` returns in your build
+script; the licences of what the library contains are there too, in
+`LICENSES`.  The program looks for the library beside itself, and the
+library looks for `icudtl.dat` beside itself.
+
 ## Example
+
+In the repository:
 
 ```sh
 tools/fetch-three.sh            # once, at the top of the repository

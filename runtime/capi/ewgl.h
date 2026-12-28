@@ -63,7 +63,9 @@ typedef struct ewgl_view_options {
     /* An import map as JSON text ({"imports": {...}}), or null.  Its
      * relative addresses are resolved against base_url. */
     const char *import_map;
-    /* The file with V8's ICU data (icudtl.dat).  Null: Intl has only the root locale. */
+    /* The file with V8's ICU data (icudtl.dat).  Null: icudtl.dat in the
+     * directory of this library, and without that file Intl has only the
+     * root locale. */
     const char *icu_data_file;
 
     /* Passed to every callback. */

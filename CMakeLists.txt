@@ -240,6 +240,10 @@ if(TARGET v8-shared)
     target_link_options(embedded-webgl PRIVATE -Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/runtime/capi/ewgl.map -Wl,--no-undefined)
     set_target_properties(embedded-webgl PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/runtime/capi/ewgl.map)
     set_target_properties(embedded-webgl PROPERTIES SOVERSION 0)
+    # V8's ICU data beside the library: where a view looks for it when the
+    # application names no file (ewgl_view_options.icu_data_file).
+    add_custom_command(TARGET embedded-webgl POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${v8_icu}/icudtl.dat" "$<TARGET_FILE_DIR:embedded-webgl>/icudtl.dat")
 endif()
 
 if(EWGL_QT)
