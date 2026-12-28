@@ -1,7 +1,7 @@
 // A Mapbox style drawn by the unmodified Mapbox GL JS bundle: Streets around
 // Tokyo Station by default.
 //
-//   set -a; . ~/.env; set +a      # MAPBOX_ACCESS_TOKEN
+//   export MAPBOX_ACCESS_TOKEN=...      # a Mapbox access token
 //   ewgl-run --window 800x600 --timeout 0 --wait third_party/mapbox-gl-js/npm/dist/mapbox-gl.js examples/streets/streets.js
 //
 // Every run with a token is a map load on the account of the token.

@@ -1,5 +1,5 @@
 # The GN toolchain for V8 on Zephyr: the Zephyr SDK's aarch64 gcc (the build
-# with C++ threads, ~/org/zephyrproject/toolchain-threads), with the flags a
+# with C++ threads, docs/zephyr.md section 2), with the flags a
 # Zephyr application is compiled with.  tools/build-v8-zephyr.sh links this
 # directory into V8's tree as //build/toolchain/zephyr and passes the flags
 # (from the compile_commands.json of a configured Zephyr application) in

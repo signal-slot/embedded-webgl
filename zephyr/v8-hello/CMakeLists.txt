@@ -19,7 +19,7 @@ target_compile_definitions(app PRIVATE V8_GN_HEADER "V8_HELLO_FLAGS=\"${V8_HELLO
 target_link_libraries(app PRIVATE "${V8_ZEPHYR_OUT}/obj/libv8_monolith.a")
 
 # Zephyr's lib/libc/common/include/threads.h is C only: _Noreturn and a
-# thread_local macro break C++ (see ~/org/zephyrproject/toolchain-threads).
+# thread_local macro break C++.
 target_compile_options(app PRIVATE
   "$<$<COMPILE_LANGUAGE:CXX>:-D_Noreturn=__attribute__((__noreturn__))>"
   "$<$<COMPILE_LANGUAGE:CXX>:-Dthread_local=thread_local>"
