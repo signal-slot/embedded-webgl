@@ -10,7 +10,7 @@
 # Environment:
 #   ZEPHYR_BASE             the Zephyr sources
 #   ZEPHYR_SDK_INSTALL_DIR  an SDK whose aarch64 toolchain has C++ threads
-#                           (~/org/zephyrproject/toolchain-threads/sdk)
+#                           (docs/zephyr.md, section 2)
 #   WEST_PYTHON             optional: the Python with Zephyr's requirements
 #   V8_ZEPHYR_BOARD         optional: the board whose flags are taken
 #                           (qemu_cortex_a53/qemu_cortex_a53/smp)

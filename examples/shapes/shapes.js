@@ -1,6 +1,6 @@
 // A map of a few shapes, drawn by the unmodified Mapbox GL JS bundle.
 //
-//   set -a; . ~/.env; set +a      # MAPBOX_ACCESS_TOKEN
+//   export MAPBOX_ACCESS_TOKEN=...      # a Mapbox access token
 //   ewgl-run --window 800x600 --timeout 0 --wait third_party/mapbox-gl-js/npm/dist/mapbox-gl.js examples/shapes/shapes.js
 //
 // The style and its data are in this file; nothing is fetched from Mapbox

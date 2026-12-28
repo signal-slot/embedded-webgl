@@ -5,3 +5,7 @@ node_modules/
 isolate-*-v8.log
 /.target/
 .target/
+target/
+__pycache__/
+*.pyc
+.env
