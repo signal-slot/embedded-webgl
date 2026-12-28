@@ -23,6 +23,8 @@ export component App inherits Window {
     in property <float> ui-ms;
     // The library of the page, for the title bar.
     in property <string> page-name;
+    // The text at the left of the bar; examples/slint-panel sets its own.
+    in property <string> heading: "Slint on Zephyr";
     // Where the page is in the window, for the pixel check of src/main.cpp.
     out property <length> view-x: view.x;
     out property <length> view-y: view.y;
@@ -35,7 +37,7 @@ export component App inherits Window {
     Rectangle {
         x: 0; y: 0; width: 100%; height: 56px;
         background: #152130;
-        Text { x: 20px; y: (parent.height - self.height) / 2; text: "Slint on Zephyr"; color: #ffffff; font-size: 24px; font-family: "Noto Sans"; }
+        Text { x: 20px; y: (parent.height - self.height) / 2; text: root.heading; color: #ffffff; font-size: 24px; font-family: "Noto Sans"; }
         Text { x: parent.width - self.width - 20px; y: (parent.height - self.height) / 2; text: round(root.frames-per-second) + " fps"; color: #7fd4a0; font-size: 24px; font-family: "Noto Sans"; }
     }
 
