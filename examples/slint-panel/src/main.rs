@@ -50,6 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A page from its address, as a browser loads it.
         Ok(address) => {
             app.set_page_name(address.as_str().into());
+            // The page chooses WebGL or WebGPU itself.
+            app.set_page_api("".into());
             let view = embedded_webgl::slint_view!(app, WebGL, Options::default())?;
             view.run_script(MEASURE, "measure.js");
             view.load_page(&address);

@@ -23,6 +23,8 @@ export component App inherits Window {
     in property <float> ui-ms;
     // The library of the page, for the title bar.
     in property <string> page-name;
+    // What the page draws with, after the name; empty when it is not known.
+    in property <string> page-api: "WebGL 2";
     // The text at the left of the bar; examples/slint-panel sets its own.
     in property <string> heading: "Slint on Zephyr";
     // Where the page is in the window, for the pixel check of src/main.cpp.
@@ -84,6 +86,6 @@ export component App inherits Window {
     Rectangle {
         x: view.x + 16px; y: view.y + 16px; width: title.preferred-width + 36px; height: 36px;
         border-radius: 18px; background: #0c131bb0;
-        title := Text { x: 18px; y: (parent.height - self.height) / 2; text: page-name + " / WebGL 2"; color: #ffffff; font-size: 16px; font-family: "Noto Sans"; }
+        title := Text { x: 18px; y: (parent.height - self.height) / 2; text: page-api == "" ? page-name : page-name + " / " + page-api; color: #ffffff; font-size: 16px; font-family: "Noto Sans"; }
     }
 }

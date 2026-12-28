@@ -26,7 +26,7 @@ scene:
     PANEL_PAGE=https://norio.github.io/tokyo-platform/ PANEL_WINDOWED=1 cargo run --release
 
 Seen on a PC (NVIDIA) on 2026-12-28: that page, which draws with WebGPU,
-inside the panel.  The label over the view still says "WebGL 2".
+inside the panel.
 
 ## Run it straight on a screen (KMS)
 
