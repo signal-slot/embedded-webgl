@@ -8,14 +8,16 @@
 # - The C++ library is V8's own libc++, linked into the result
 #   (EWGL_V8_LIBCXX), so the result needs no C++ library of the system.
 #
-#   V8_DIST=1 tools/build-v8.sh <tag> shared-dist-pc           # or shared-dist-arm64-pc
-#   cmake -S . -B build-dist -G Ninja -DCMAKE_BUILD_TYPE=Release \
+# tools/build-dist.sh does all of it: V8, this build, a check of the result,
+# and the archive.  By hand:
+#
+#   tools/build-v8.sh <tag> shared-dist-pc            # or shared-dist-arm64-pc
+#   cmake -S . -B build-dist-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
 #       -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-dist.cmake -DEWGL_DIST_ARCH=x86_64 \
 #       -DEWGL_QT=OFF -DV8_VARIANT=-dist-pc
-#   ninja -C build-dist embedded-webgl
+#   ninja -C build-dist-x86_64 embedded-webgl
 #
-# EWGL_DIST_ARCH: x86_64 (default) or aarch64.  For aarch64 add
-# -DV8_VARIANT=-dist-arm64-pc -DEWGL_RUST_TARGET=aarch64-unknown-linux-gnu.
+# EWGL_DIST_ARCH: x86_64 (default) or aarch64 (with -DV8_VARIANT=-dist-arm64-pc).
 set(CMAKE_SYSTEM_NAME Linux)
 set(EWGL_DIST_ARCH "x86_64" CACHE STRING "CPU of the library that is given out: x86_64 or aarch64")
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES EWGL_DIST_ARCH EWGL_SYSROOT EWGL_CLANG_DIR)
@@ -52,6 +54,8 @@ add_link_options(-fuse-ld=lld -Wl,--as-needed)
 
 # The C++ library is V8's (CMakeLists.txt, EWGL_V8_LIBCXX).
 set(EWGL_V8_LIBCXX ON CACHE BOOL "" FORCE)
+# The Rust library for the same target.
+set(EWGL_RUST_TARGET "${EWGL_DIST_ARCH}-unknown-linux-gnu" CACHE STRING "" FORCE)
 
 # Programs come from this machine; headers and libraries from the sysroot.
 set(CMAKE_FIND_ROOT_PATH "${EWGL_SYSROOT}")
