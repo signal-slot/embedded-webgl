@@ -165,7 +165,7 @@ Mapbox GL JS は、GeoJSON ソースのデータが変わるたびに、その�
 ```sh
 cmake -S . -B build/runtime -G Ninja
 cmake --build build/runtime
-MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-demo --drive
+MAPBOX_ACCESS_TOKEN=... build/ewgl-quick-demo --drive
 ```
 
 `--grab FILE.png` は、地図を読み込んでから 5 秒後のウィンドウを保存して終わる。
@@ -235,7 +235,7 @@ CMake のターゲットは `v8-shared` である。
 トークンが要り、1 回の実行が地図の読み込み 2 回になるので、`ctest` には入れていない。
 
 ```sh
-MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-check
+MAPBOX_ACCESS_TOKEN=... build/ewgl-quick-check
 ```
 
 `ewgl-quick-check life` は、3 つの地図から後ろの 7 行を確かめる。
@@ -246,7 +246,7 @@ MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-check
 開発機では、この場合も通った。
 
 ```sh
-MAPBOX_ACCESS_TOKEN=... build/runtime/ewgl-quick-check life 8
+MAPBOX_ACCESS_TOKEN=... build/ewgl-quick-check life 8
 ```
 
 地図のコンテキストは、シーンのコンテキストとテクスチャを共有している。
