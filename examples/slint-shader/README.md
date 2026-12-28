@@ -32,6 +32,12 @@ The importer has two ways:
   an image, or with `PANEL_COPY` set: the frame is read as pixels and
   written into a wgpu texture.
 
+An image is shared only in a layout of the GPU's own.  Where the drivers
+have only the linear layout in common, the frame is copied, because a GPU
+can be slow with a linear image (the board below is).  `PANEL_SHARE_LINEAR`
+shares it all the same, and `PANEL_SHARE_LOG` prints what the drivers say
+about each layout.
+
 The program says so on its error output when it copies.  In both ways the
 page keeps its own pace; nothing waits for its thread.
 
@@ -57,4 +63,23 @@ view 976x512 pixels, under the waves and lines:
 | three.js scene, copy | 56 to 57 | 3.0 ms |
 | the page above (WebGPU), shared image | 58 to 59 | 0.4 to 0.5 ms |
 
-Not yet run on a board.
+Seen on a Verdin AM62P (PowerVR BXS-4-64, Torizon OS 7, in a container, on
+the 1024x600 screen with `--features kms` and
+`SLINT_BACKEND=linuxkms-femtovg-wgpu`) on 2026-12-28, the same view and
+scene:
+
+| | the window | Slint's drawing, a frame | of that, the importer |
+| --- | --- | --- | --- |
+| copy (what the program chooses there) | 53 frames per second | 8.5 ms | 5.3 ms |
+| shared image, linear (`PANEL_SHARE_LINEAR`) | 46 to 48 | 15.3 ms | 1.2 ms |
+
+The shader costs nothing that shows: the numbers are the same without it.
+The Vulkan driver of that board exports only the linear layout, and Slint
+is slow to draw from a linear image, also when OpenGL ES no longer draws
+into it.  Of the copy, 3.7 ms are the reading of the pixels and 1.6 ms the
+writing into the texture.  The program's choice of the copy on that board
+was made after these runs and has not run there.
+
+The page above did not run on that board: it needs more memory than the
+board has (the process had 1.2 GB when the kernel stopped it; the board
+has 1.8 GB).

@@ -19,6 +19,13 @@
 //! Where one of them is missing, `Shared::new` or `Shared::import` says so,
 //! and the application copies the frame's pixels.
 //!
+//! The linear layout (rows of pixels, one after the other) is not used
+//! unless PANEL_SHARE_LINEAR is set: every driver knows it, but a GPU can be
+//! slow with it.  On a Verdin AM62P (PowerVR BXS-4-64), where it is the only
+//! layout that Vulkan exports, Slint took 14 ms to draw a frame that reads a
+//! linear image and 3 ms with a texture of its own; the copy costs 5 ms.
+//! PANEL_SHARE_LOG prints what the drivers say about each layout.
+//!
 //! Order: `glFinish` after the blit, so that the GPU has drawn the frame
 //! before Vulkan samples the image.  The images take the frames in turn, so
 //! that a frame is not drawn into an image that the GPU may still sample
@@ -63,10 +70,15 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The images take the frames in turn.
 const IMAGES: usize = 3;
 
+/// The linear layout (DRM_FORMAT_MOD_LINEAR).
+const LINEAR: u64 = 0;
+
 /// One image: a texture of wgpu (Vulkan) and a texture of OpenGL ES on the same memory.
 struct Image {
     vulkan: wgpu::Texture,
     gl: glow::Texture,
+    /// The layout of the memory (a DRM format modifier) that the driver chose.
+    layout: u64,
 }
 
 /// The functions of EGL that are not in an OpenGL binding.
@@ -90,6 +102,8 @@ pub struct Shared {
     size: (u32, u32),
     /// The image that takes the next frame.
     next: usize,
+    /// The layout of the images has been said on the error output.
+    told: bool,
 }
 
 fn has(list: &str, name: &str) -> bool {
@@ -133,7 +147,7 @@ impl Shared {
         }
         // SAFETY: the context is current.
         let (from, to) = unsafe { (gl.create_framebuffer()?, gl.create_framebuffer()?) };
-        Ok(Shared { gl, egl, from, to, images: Vec::new(), size: (0, 0), next: 0 })
+        Ok(Shared { gl, egl, from, to, images: Vec::new(), size: (0, 0), next: 0, told: false })
     }
 
     /// With the view's context current (in the importer): draws the frame
@@ -155,6 +169,10 @@ impl Shared {
         }
         if self.next == self.images.len() {
             self.images.push(self.create(device, size)?);
+            if !self.told {
+                self.told = true;
+                eprintln!("the page's frames are shared with Vulkan as dma-bufs (layout 0x{:016x})", self.images[self.next].layout);
+            }
         }
         let image = &self.images[self.next];
         self.next = (self.next + 1) % IMAGES;
@@ -237,12 +255,8 @@ impl Shared {
             let mut properties = vk::FormatProperties2::default().push_next(&mut list);
             instance.get_physical_device_format_properties2(physical, VK_FORMAT, &mut properties);
         }
-        let modifiers: Vec<u64> = known
-            .iter()
-            .filter(|layout| layout.drm_format_modifier_plane_count == 1 && layout.drm_format_modifier_tiling_features.contains(features))
-            .map(|layout| layout.drm_format_modifier)
-            .filter(|modifier| wanted.contains(modifier))
-            .filter(|&modifier| {
+        // Vulkan can make an image of that layout for that use and export its memory.
+        let external = |modifier: u64, usage: vk::ImageUsageFlags| {
                 let mut layout = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default().drm_format_modifier(modifier).sharing_mode(vk::SharingMode::EXCLUSIVE);
                 let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
                 let info = vk::PhysicalDeviceImageFormatInfo2::default()
@@ -256,11 +270,37 @@ impl Shared {
                 let mut properties = vk::ImageFormatProperties2::default().push_next(&mut exported);
                 // SAFETY: a plain query.
                 let supported = unsafe { instance.get_physical_device_image_format_properties2(physical, &info, &mut properties) }.is_ok();
-                supported && exported.external_memory_properties.external_memory_features.contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
-            })
+                supported.then_some(exported.external_memory_properties.external_memory_features)
+        };
+        let exportable = |modifier: u64, usage: vk::ImageUsageFlags| external(modifier, usage).is_some_and(|features| features.contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE));
+        let linear = std::env::var_os("PANEL_SHARE_LINEAR").is_some();
+        let common: Vec<u64> = known
+            .iter()
+            .filter(|layout| layout.drm_format_modifier_plane_count == 1 && layout.drm_format_modifier_tiling_features.contains(features))
+            .map(|layout| layout.drm_format_modifier)
+            .filter(|modifier| wanted.contains(modifier))
+            .filter(|&modifier| exportable(modifier, usage))
             .collect();
+        let modifiers: Vec<u64> = common.iter().copied().filter(|&modifier| linear || modifier != LINEAR).collect();
+        if std::env::var_os("PANEL_SHARE_LOG").is_some() {
+            eprintln!("layouts of EGL {wanted:x?}, in common {common:x?}, used {modifiers:x?}");
+            for layout in &known {
+                eprintln!(
+                    "Vulkan layout 0x{:016x}: {} planes, {:?}, as a dma-buf for sampling {:?}, for sampling and drawing {:?}",
+                    layout.drm_format_modifier,
+                    layout.drm_format_modifier_plane_count,
+                    layout.drm_format_modifier_tiling_features,
+                    external(layout.drm_format_modifier, vk::ImageUsageFlags::SAMPLED),
+                    external(layout.drm_format_modifier, usage),
+                );
+            }
+        }
         if modifiers.is_empty() {
-            return Err("Vulkan and EGL have no image layout (DRM format modifier) in common for RGBA".into());
+            return Err(if common.is_empty() {
+                "Vulkan and EGL have no image layout (DRM format modifier) in common for RGBA".into()
+            } else {
+                "Vulkan and EGL have only the linear image layout in common, which a GPU can be slow with (PANEL_SHARE_LINEAR shares it all the same)".into()
+            });
         }
 
         // The image and its memory.  wgpu owns both once its texture is made; until then they are freed here.
@@ -387,6 +427,6 @@ impl Shared {
             }
             texture
         };
-        Ok(Image { vulkan, gl: texture })
+        Ok(Image { vulkan, gl: texture, layout: modifier })
     }
 }
