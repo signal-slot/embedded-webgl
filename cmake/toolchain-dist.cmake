@@ -45,7 +45,10 @@ set(CMAKE_CXX_COMPILER_TARGET ${ewgl_dist_triple})
 set(CMAKE_AR "${EWGL_CLANG_DIR}/llvm-ar" CACHE FILEPATH "")
 # llvm-ar writes the index itself, and V8's toolchain has no llvm-ranlib.
 set(CMAKE_RANLIB "/bin/true" CACHE FILEPATH "")
-add_link_options(-fuse-ld=lld)
+# --as-needed: libraries the result does not use are not asked for where it
+# runs (libatomic, which V8 names but x86-64 and 64-bit Arm do not need, is
+# not on every small system).
+add_link_options(-fuse-ld=lld -Wl,--as-needed)
 
 # The C++ library is V8's (CMakeLists.txt, EWGL_V8_LIBCXX).
 set(EWGL_V8_LIBCXX ON CACHE BOOL "" FORCE)

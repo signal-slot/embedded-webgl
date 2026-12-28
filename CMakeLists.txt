@@ -77,6 +77,13 @@ if(EXISTS "${v8_shared}/obj/libv8_monolith.a")
     target_include_directories(v8-shared SYSTEM INTERFACE "${V8_ROOT}/include")
     target_link_options(v8-shared INTERFACE -fuse-ld=lld -Wl,--gc-sections)
     target_link_libraries(v8-shared INTERFACE "${v8_shared}/obj/libv8_monolith.a" pthread dl atomic)
+    if(EWGL_V8_LIBCXX)
+        # V8's libc++, after everything that uses it (the runtime's own
+        # objects and V8).  V8's build leaves the two as archives of their own.
+        target_link_libraries(v8-shared INTERFACE
+            "${v8_shared}/obj/buildtools/third_party/libc++/libc++.a"
+            "${v8_shared}/obj/buildtools/third_party/libc++abi/libc++abi.a")
+    endif()
 endif()
 # The libraries below go into executables and into plugins.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
