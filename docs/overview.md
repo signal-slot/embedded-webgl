@@ -94,6 +94,7 @@ HTML の文書から始めると、スクリプトは HTML の仕様の順で実
 | そのほか | `runtime/capi/ewgl.h` | EGL の上の OpenGL ES コンテキストがあれば、C から使える |
 
 対象は Linux（x86-64 と 64 ビットの Arm）である。
+Zephyr の上でも動く（`docs/zephyr.md`）。
 
 ## 6. ランナーと試験
 
@@ -114,5 +115,7 @@ HTML の文書から始めると、スクリプトは HTML の仕様の順で実
 | `docs/webaudio.md`（英語） | Web Audio の作り、スレッド、音の出力先、未対応のもの、計算の精度 |
 | `docs/glthread.md` | WebGL の描画命令を別のスレッドへ送る仕組み |
 | `docs/performance.md` | 計測の方法と結果 |
-| `docs/rpi4.md` | Raspberry Pi 4 での構築と計測 |
+| `docs/rpi4.md` | Raspberry Pi 4（Linux）での構築と計測 |
+| `docs/nanopc-t6.md` | NanoPC-T6（RK3588）での構築と計測 |
+| `docs/zephyr.md` | Zephyr での構築、設定、ボードごとの結果 |
 | `docs/quick.md` | Qt Quick のアイテム |
