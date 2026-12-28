@@ -1,0 +1,37 @@
+// A three.js page under a ShaderEffect: the shader bends the page's picture.
+import { WebGLView, WebGL } from "@embedded-webgl/webgl.slint";
+export { WebGL }
+
+export component App inherits Window {
+    in property <float> frames-per-second;
+    in property <string> heading: "three.js under a Slint ShaderEffect";
+    in-out property <bool> effect-on: true;
+    preferred-width: 1024px;
+    preferred-height: 600px;
+    background: #101820;
+
+    Text {
+        x: 24px; y: 16px;
+        text: root.heading;
+        color: white; font-size: 24px;
+    }
+    Text {
+        x: parent.width - self.width - 24px; y: 16px;
+        text: round(root.frames-per-second) + " fps";
+        color: white; font-size: 24px;
+    }
+    ShaderEffect {
+        x: 24px; y: 64px;
+        width: parent.width - 48px;
+        height: parent.height - 88px;
+        in property <duration> time: animation-tick();
+        in property <Point> center: touch.has-hover ? { x: touch.mouse-x, y: touch.mouse-y } : { x: self.width / 2, y: self.height / 2 };
+        property <float> strength: root.effect-on ? 1.0 : 0.0;
+        animate strength { duration: 400ms; }
+        fragment-shader: @shader-url("wave.wgsl");
+        WebGLView { }
+        touch := TouchArea {
+            clicked => { root.effect-on = !root.effect-on; }
+        }
+    }
+}

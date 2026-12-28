@@ -15,6 +15,13 @@
 //! ES on EGL (FemtoVG or Skia's OpenGL renderer, on Wayland, on X11 with EGL,
 //! or with the linuxkms backend).
 //!
+//! In a window that Slint renders in another way (wgpu on Vulkan, which
+//! Slint's `ShaderEffect` needs), the view works when the application gives
+//! it a frame importer ([`WebGlView::set_frame_importer`]).  The page then
+//! draws with an OpenGL ES context of its own, and each of its frames is
+//! copied: from the GPU to memory, and by the importer into an image of
+//! Slint's renderer.
+//!
 //! Pointer lock: while the page has the pointer (`requestPointerLock()`), the
 //! `WebGLView` hides the mouse cursor.  Slint has no way to keep the pointer
 //! inside the window or to get motion without a position, so the page gets
@@ -35,13 +42,14 @@
 //! slint_build::compile_with_config("ui/app.slint", config).unwrap();
 //! ```
 
-use crate::{Callbacks, Error, Frame, MouseEvent, Options, Scene, View};
+use crate::{Callbacks, Error, Frame, MouseEvent, Options, Pixels, Scene, View};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Handler<A> = Arc<Mutex<Option<Arc<dyn Fn(A) + Send + Sync>>>>;
 type Notifier = Box<dyn FnMut(slint::RenderingState, &slint::GraphicsAPI)>;
+type Importer = Box<dyn FnMut(&Pixels, &slint::GraphicsAPI) -> Option<slint::Image>>;
 
 struct State {
     options: Options,
@@ -57,6 +65,10 @@ struct State {
     last_press: Option<(Instant, f64, f64, i32, i32)>, // when, where, button, click count
     /// The application's own rendering notifier.
     notifier: Option<Notifier>,
+    /// Makes an image of a frame's pixels, for a renderer without OpenGL.
+    importer: Option<Importer>,
+    /// The page has no scene: its frames are read as pixels for the importer.
+    copies: bool,
 }
 
 /// The page of a Slint window.  Clones are the same page.  For the thread of
@@ -94,6 +106,8 @@ impl WebGlView {
                 buttons: 0,
                 last_press: None,
                 notifier: None,
+                importer: None,
+                copies: false,
             })),
             message: Arc::default(),
             error: Arc::default(),
@@ -108,7 +122,7 @@ impl WebGlView {
                 match state {
                     slint::RenderingState::RenderingSetup => view.begin(&app, api),
                     slint::RenderingState::BeforeRendering => {
-                        if let Some(image) = view.next_image(app.window().scale_factor() as f64) {
+                        if let Some(image) = view.next_image(app.window().scale_factor() as f64, api) {
                             set_frame(&app, image);
                         }
                     }
@@ -145,13 +159,23 @@ impl WebGlView {
     /// On the render thread, with the renderer's context current: makes the page.
     fn begin<T: ComponentHandle + 'static>(&self, app: &T, api: &slint::GraphicsAPI) {
         let mut state = self.state.lock().unwrap();
-        if !matches!(api, slint::GraphicsAPI::NativeOpenGL { .. }) {
+        let mut options = state.options.clone();
+        if matches!(api, slint::GraphicsAPI::NativeOpenGL { .. }) {
+            // The page's frames are textures of the renderer's context.
+            options.scene = Scene::Current;
+        } else if state.importer.is_some() {
+            // The page has a context of its own; its frames are copied.
+            options.scene = Scene::None;
+            state.copies = true;
+        } else {
             drop(state);
-            self.fail("the Slint renderer does not draw with OpenGL: use renderer-femtovg or renderer-skia-opengl".into());
+            self.fail(
+                "the Slint renderer does not draw with OpenGL: use renderer-femtovg or renderer-skia-opengl, \
+                 or give the view a frame importer (WebGlView::set_frame_importer)"
+                    .into(),
+            );
             return;
         }
-        let mut options = state.options.clone();
-        options.scene = Scene::Current;
         state.scale = app.window().scale_factor() as f64;
         options.device_pixel_ratio = state.scale;
         if let Some((width, height)) = state.size {
@@ -215,15 +239,24 @@ impl WebGlView {
 
     /// On the render thread, before the scene is rendered: the image of the
     /// page's newest frame, when it is not the one the scene has.
-    fn next_image(&self, scale: f64) -> Option<slint::Image> {
+    fn next_image(&self, scale: f64, api: &slint::GraphicsAPI) -> Option<slint::Image> {
         let mut state = self.state.lock().unwrap();
-        let frame = state.view.as_ref()?.take_frame();
         if state.scale != scale {
             state.scale = scale;
             if let (Some(page), Some((width, height))) = (&state.view, state.size) {
                 page.resize(width, height, scale);
             }
         }
+        if state.copies {
+            let pixels = state.view.as_ref()?.grab()?;
+            // Not while the state is locked: the importer is the application's.
+            let mut importer = state.importer.take()?;
+            drop(state);
+            let image = importer(&pixels, api);
+            self.state.lock().unwrap().importer.get_or_insert(importer);
+            return image;
+        }
+        let frame = state.view.as_ref()?.take_frame();
         let frame = frame?;
         if state.shown == Some(frame) {
             return None;
@@ -255,6 +288,17 @@ impl WebGlView {
     /// after the view has done its part.
     pub fn set_rendering_notifier(&self, notifier: impl FnMut(slint::RenderingState, &slint::GraphicsAPI) + 'static) {
         self.state.lock().unwrap().notifier = Some(Box::new(notifier));
+    }
+
+    /// For a window that Slint does not render with OpenGL: `importer` makes
+    /// the image that shows a frame of the page from the frame's pixels, with
+    /// the renderer's own means (for wgpu: a texture of the device in
+    /// `GraphicsAPI`, written with `Queue::write_texture`).  It is called on
+    /// the render thread before each frame of the window.  Set it before the
+    /// window is first rendered.  It is not used when Slint renders with
+    /// OpenGL.
+    pub fn set_frame_importer(&self, importer: impl FnMut(&Pixels, &slint::GraphicsAPI) -> Option<slint::Image> + 'static) {
+        self.state.lock().unwrap().importer = Some(Box::new(importer));
     }
 
     /// Why the page could not begin, if it could not.

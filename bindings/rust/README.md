@@ -173,7 +173,11 @@ cargo run --example three
 
 - The Slint renderer must draw with OpenGL ES on EGL: FemtoVG or Skia's
   OpenGL renderer, on Wayland or linuxkms. Tested with winit + FemtoVG on
-  Wayland only.
+  Wayland and with linuxkms + FemtoVG.
+  With another renderer (wgpu on Vulkan, which Slint's `ShaderEffect`
+  needs) the view works when the application gives it a frame importer
+  (`WebGlView::set_frame_importer`); each frame is then copied.
+  `examples/slint-shader` of the repository shows it. Not in 0.1.0.
 - One `WebGLView` per window. The view uses the window's rendering
   notifier; an application that needs the notifier too sets its own with
   `WebGlView::set_rendering_notifier`.

@@ -1,0 +1,27 @@
+# A three.js page under a Slint ShaderEffect.  See README.md.
+[package]
+name = "slint-shader"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# From the repository: WebGlView::set_frame_importer is newer than 0.1.0.
+embedded-webgl = { path = "../../bindings/rust" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "unstable-wgpu-31"] }
+
+[features]
+# The window straight on the screen (KMS), for a system without a compositor.
+kms = ["slint/backend-linuxkms-noseat"]
+
+[build-dependencies]
+embedded-webgl = { path = "../../bindings/rust", default-features = false, features = ["build"] }
+
+# ShaderEffect is experimental and not in a release of Slint: the branch
+# that has it.
+[patch.crates-io]
+slint = { git = "https://github.com/slint-ui/slint", branch = "simon/fx" }
+slint-build = { git = "https://github.com/slint-ui/slint", branch = "simon/fx" }
+
+[workspace]
