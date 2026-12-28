@@ -2,7 +2,6 @@
 
 このランタイムで無改造の Mapbox GL JS を動かしたときに、何が動き、何が動かないかをまとめる。
 
-- 更新日：2026-11-21（Phase 1 の手順 6 まで）
 - 対象：Mapbox GL JS 3.35.0、V8 15.2、Qt 6.11.3、x86_64 Linux（Wayland、Mesa の OpenGL ES 3.2）
 - いまの構成は [overview.md](overview.md)、API の使用状況の調査は [research/](research/) にある。
 
@@ -107,7 +106,7 @@ Mapbox GL JS は戻った後に失う前のオブジェクトを削除しよう�
 | --- | --- | --- |
 | Mapbox のロゴ | 確認済み | `mapbox-gl.css` から取り出して Qt の側で描く。クリックでリンク先を開ける |
 | 帰属表示（通常の形と、幅 640 画素以下の折りたたみ） | 確認済み | 同上。リンクと、折りたたみのボタンが押せる |
-| `Marker`、`Popup` | 未対応 | DOM と CSS で描かれる。位置を Qt に知らせて QML で描く方法を Phase 2 で用意する |
+| `Marker`、`Popup` | 未対応 | DOM と CSS で描かれる。位置を Qt に知らせて QML で描く方法は、まだない |
 | `NavigationControl`、`ScaleControl`、`FullscreenControl` | 未対応 | 同上。要素は作られるが、表示も当たり判定もない |
 | `GeolocateControl` | 未対応 | `navigator.geolocation` がない |
 
@@ -192,7 +191,7 @@ Mapbox GL JS 3.35.0 は、これらがなくても動く。
 | Qt 6.12（基準の版） | 未確認。システムの Qt が 6.12 になってから確かめる |
 | aarch64、Raspberry Pi 4（V3D 4.2、Mesa、Qt 6.8.2、eglfs） | 確認済み（2026-12-02）。試験は 32 本すべてが通り、地形を含む 17 種類の地図がエラーなしで描ける（[rpi4.md](rpi4.md) 2 節）。走行デモは、地図を画面と同じ 1080×1080 で描くと毎秒 60 フレーム |
 | ARM（Jetson Orin Nano） | 未確認 |
-| X11（`xcb`） | 未確認。Phase 0 で OpenGL ES のコンテキストを作れることだけ確かめた |
+| X11（`xcb`） | 未確認。調査で OpenGL ES のコンテキストを作れることだけ確かめた |
 | ウィンドウなし（`offscreen`） | 確認済み。自動試験はこの形で動く |
 
 ### 4.4 ES モジュール

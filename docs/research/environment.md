@@ -37,12 +37,12 @@
 | Qt GUI の機能 | `opengl`（デスクトップ GL）、`egl`、`vulkan` が有効。`opengles2`／`opengles3` 系は無効 |
 | Private ヘッダ | 導入済み（`QtQml/6.11.3/QtQml/private/qv4arraybuffer_p.h` など） |
 | Canvas Painter | モジュールは未導入 |
-| Qt WebEngine | 導入済み（Phase 3 の比較対象として利用可能） |
+| Qt WebEngine | 導入済み（比較対象として利用可能） |
 
 Qt GUI はデスクトップ OpenGL 向けのビルドである。
 GLES 3.x コンテキストを実行時に要求できるかは WebGL 2 調査で確認する。
 
-SoW 4.3 が指定する Qt 6.12 の Canvas 関連機能は、この環境では検証できない。
+Qt 6.12 の Canvas 関連機能は、この環境では検証できない。
 
 ## OS／ハードウェア
 

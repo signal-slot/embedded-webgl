@@ -1,7 +1,7 @@
 # Worker、DOM、その他の Web API の調査
 
 対象は Mapbox GL JS 3.35.0 である（[environment.md](environment.md)）。
-SoW 4.6 の成果物であり、API の全体の棚卸しは [api-inventory.md](api-inventory.md) にある。
+API の全体の棚卸しは [api-inventory.md](api-inventory.md) にある。
 
 ## 1. 結論
 
@@ -73,7 +73,7 @@ Mapbox のスタイルを使う実行は、地図ロード 1 回として課金�
 セッションの計測（`map-sessions/v1`）とイベントの送信（`events/v2`）は、Mapbox のコードがそのまま行う。
 出力には URL のクエリ文字列を書かないので、トークンは残らない。
 
-| 出力（`docs/research/data/`） | 内容 |
+| 出力（リポジトリには入れていない） | 内容 |
 | --- | --- |
 | `web-host-<名前>.csv` | スレッド、メンバー、種類（`get`、`set`、`call`、`in`、`missing`）、回数、最初に現れた段階 |
 | `web-host-<名前>.json` | 到達したイベント、エラー、通信の一覧と時刻、メッセージに含まれた型 |
@@ -555,7 +555,7 @@ Qt のネットワーク層での挙動は確かめていない。
 
 **`window.screen` がないと、描画フレームの中で例外が出る。**
 最初の実験はここで止まった。
-SoW 3.1 が計測の迂回を禁じているので、このイベントを止めるのではなく、値を与える。
+利用計測を迂回しないために、このイベントを止めるのではなく、値を与える。
 
 ## 8. 依存グラフ
 
@@ -676,7 +676,7 @@ sequenceDiagram
 - **描画は確かめていない。**
   WebGL と Canvas 2D の代用品は何も描かないので、この実験が示すのは「初期化、通信、入力、破棄の経路が通る」ことである。
   描画の結果は [webgl2.md](webgl2.md) と [canvas2d.md](canvas2d.md) で、別々に確かめた。
-  全体を結合した確認は Phase 1 で行う。
+  全体を結合した描画は、ランタイムで確かめた（[../performance.md](../performance.md) 3 節）。
 - **ホストは Node.js であり、多くの Web API を Node.js が提供している。**
   `fetch`、`Blob`、`URL`、`TextDecoder`、`AbortController`、`MessageChannel`、`structuredClone`、`performance`、`WebAssembly` の実装の細部が Mapbox の期待と合うかは、ランタイムの実装で改めて確かめる必要がある。
 - **「必要だった」メンバーは、2 つのスタイル、1 つの場所、1 つの操作手順でのものである。**

@@ -33,7 +33,7 @@ Mapbox GL JS のソースは TypeScript なので、型検査器でシンボル�
 
 | 列 | 内容 |
 | --- | --- |
-| `category` | SoW 4.2 の分類 |
+| `category` | API の分類 |
 | `api` | `所有する型.メンバー`、またはグローバル名 |
 | `lib`／`edition` | 宣言がある標準ライブラリと、ECMAScript の版 |
 | `bundle` | `main`、`worker`、`main+worker`（両方から到達できるファイル） |
@@ -265,7 +265,7 @@ node tools/api-inventory/join-trace.mjs
 | ファイル | 内容 |
 | --- | --- |
 | `runtime-trace-<スタイル>.csv` | スレッド、API、フェーズごとの呼び出し回数 |
-| `runtime-trace-<スタイル>.json` | 実行条件、フェーズの所要時間、転送量、コンソール出力 |
+| `runtime-trace-<スタイル>.json` | 実行条件、フェーズの所要時間、転送量、コンソール出力（リポジトリには入れていない） |
 | `api-usage-matrix.csv` | 静的な棚卸しの各 API に、最初に呼ばれた段階を付けたもの |
 | `api-usage-unmatched.csv` | 実行時に呼ばれたが、静的な棚卸しにない API |
 
@@ -354,7 +354,7 @@ Standard スタイル:
 - `https://api.mapbox.com/map-sessions/v1`（地図セッションの計測）
 - `https://events.mapbox.com/events/v2`（イベントの送信）
 
-SoW 3.1 は利用計測を迂回しないことを求めるので、ランタイムはこれらの通信を妨げてはならない。
+利用計測を迂回しないために、ランタイムはこれらの通信を妨げてはならない（[licenses.md](licenses.md)）。
 
 ### 6.7 静的な棚卸しになかった呼び出し
 
