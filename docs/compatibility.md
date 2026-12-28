@@ -4,7 +4,7 @@
 
 - 更新日：2026-11-21（Phase 1 の手順 6 まで）
 - 対象：Mapbox GL JS 3.35.0、V8 15.2、Qt 6.11.3、x86_64 Linux（Wayland、Mesa の OpenGL ES 3.2）
-- 設計は [architecture.md](architecture.md)、API の使用状況の調査は [research/](research/) にある。
+- いまの構成は [overview.md](overview.md)、API の使用状況の調査は [research/](research/) にある。
 
 ## 1. 要点
 
@@ -128,7 +128,7 @@ Mapbox GL JS は戻った後に失う前のオブジェクトを削除しよう�
   Mapbox GL JS は、`file:` の URL（と、ページの URL が `file:` のときの相対 URL）を `XMLHttpRequest` で読もうとする。
   ランタイムにはこれがないので、`XMLHttpRequest is not defined` のエラーになり、地図は読み込まれない（2026-12-02 に確かめた）。
   機器に置いたスタイルは、今は `data:` の URL で渡す。機器に置いたタイルは、同じ機器の HTTP のサーバーから配る必要がある。
-  `file:` を読めるようにするには、どのディレクトリを読んでよいかをアプリケーションが指定する仕組みが要る（[architecture.md](architecture.md) 4.5 節）。
+  `file:` を読めるようにするには、どのディレクトリを読んでよいかをアプリケーションが指定する仕組みが要る。
 
 ## 4. Web API
 

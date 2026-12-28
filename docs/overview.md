@@ -2,8 +2,6 @@
 
 embedded-webgl は、WebGL や WebGPU で描く Web ページを、ブラウザなしでアプリケーションに組み込むランタイムである。
 この文書は、いまの構成を 1 か所で説明する。
-`docs/architecture.md` は、Mapbox GL JS を Qt で動かす計画として書いた最初の設計書で、当時の判断の根拠を残している。
-いまの構成と食い違う箇所は、この文書が正しい。
 
 ## 1. 何をするものか
 
@@ -118,4 +116,3 @@ HTML の文書から始めると、スクリプトは HTML の仕様の順で実
 | `docs/performance.md` | 計測の方法と結果 |
 | `docs/rpi4.md` | Raspberry Pi 4 での構築と計測 |
 | `docs/quick.md` | Qt Quick のアイテム |
-| `docs/architecture.md` | 最初の設計書（Mapbox GL JS と Qt）。判断の根拠 |

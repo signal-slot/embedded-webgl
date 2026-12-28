@@ -1,4 +1,4 @@
-// What a Host uses from the platform (docs/architecture.md, 4.6).
+// What a Host uses from the platform.
 
 #pragma once
 

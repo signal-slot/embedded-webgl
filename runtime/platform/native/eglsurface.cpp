@@ -230,7 +230,7 @@ bool EglSurface::ensureSharer()
         }
     }
     m_config = config;
-    // WebGL 2 is OpenGL ES 3.0 (docs/architecture.md, D6).
+    // WebGL 2 calls go straight to OpenGL ES 3.0, without ANGLE.
     const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE};
     // The scene's context keeps the textures when it is on the GL thread: a
     // driver that takes the calls of one thread may also have few contexts

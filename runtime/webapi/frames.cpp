@@ -1,4 +1,4 @@
-// Animation frames that follow the display (docs/architecture.md, 3.3).
+// Animation frames that follow the display.
 //
 // internal.requestFrame(callback) asks the surface for one frame.  The
 // script that implements requestAnimationFrame (js/40-window.js) uses it when

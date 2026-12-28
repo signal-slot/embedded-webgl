@@ -1,5 +1,5 @@
 // ewgl::EventLoop without a UI toolkit: a loop of its own on the thread that
-// runs it (docs/architecture.md, 4.6).  The Slint and Flutter bindings use
+// runs it.  The Slint and Flutter bindings use
 // it: the runtime's threads are not the toolkit's.
 
 #pragma once

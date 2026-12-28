@@ -19,9 +19,9 @@ namespace {
 
 QSurfaceFormat surfaceFormat()
 {
-    // WebGL 2 is OpenGL ES 3.0 (docs/architecture.md, D6).  The map is drawn
-    // into a framebuffer object of the runtime, so the surface itself needs
-    // neither depth nor stencil.
+    // WebGL 2 calls go straight to OpenGL ES 3.0, without ANGLE.  The map is
+    // drawn into a framebuffer object of the runtime, so the surface itself
+    // needs neither depth nor stencil.
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGLES);
     format.setVersion(3, 0);

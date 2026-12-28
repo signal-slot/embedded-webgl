@@ -1,5 +1,5 @@
 // The part of the platform that runs tasks: Qt's event loop in the Qt
-// adapter (docs/architecture.md, 4.6).
+// adapter.
 
 #pragma once
 

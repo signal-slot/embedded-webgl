@@ -1,8 +1,8 @@
 // The JavaScript engine as the rest of the runtime sees it.
 //
 // Web API code is written against this interface and never includes an
-// engine's own headers, so that the engine can be replaced (docs/architecture.md,
-// 4.1).  The interface is deliberately small and grows with the Web APIs that
+// engine's own headers, so that the engine can be replaced.
+// The interface is deliberately small and grows with the Web APIs that
 // need it.  Calls that happen thousands of times per frame (WebGL) will get a
 // dedicated binding path instead of going through Value.
 //
