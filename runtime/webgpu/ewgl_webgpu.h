@@ -48,6 +48,13 @@ enum {
 /* Set in `flags` when a device has errors that the caller has not taken
  * yet (the operation TakeErrors). */
 #define EWGPU_FLAG_ERRORS 1u
+/* Set in `flags` by the caller before a call: when the GPU has no memory
+ * for an object, the caller can free memory and call again. */
+#define EWGPU_FLAG_MAY_RETRY 2u
+/* The answer to it: the GPU had no memory for an object.  The call made
+ * nothing and reported no error; free memory and call again, without
+ * EWGPU_FLAG_MAY_RETRY. */
+#define EWGPU_FLAG_RETRY 4u
 
 /* What a call answers.  `text` is UTF-8, not terminated; it belongs to the
  * context and is valid until the next call with that context. */
@@ -108,7 +115,8 @@ bool ewgpu_present(ewgpu_context *context, uint32_t device, uint32_t texture, bo
                    ewgpu_frame *frame);
 
 /* Runs the operation `op` with its numbers, its text (UTF-8, `text_size`
- * bytes) and its byte ranges, and writes the answer to `result`. */
+ * bytes) and its byte ranges, and writes the answer to `result`, whose
+ * `flags` the caller sets before the call: 0 or EWGPU_FLAG_MAY_RETRY. */
 void ewgpu_call(ewgpu_context *context, uint32_t op, const double *numbers, size_t number_count, const char *text, size_t text_size,
                 const ewgpu_span *spans, size_t span_count, ewgpu_result *result);
 

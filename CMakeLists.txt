@@ -144,6 +144,7 @@ add_library(ewgl STATIC
     ${embedded_scripts}
     runtime/host.cpp
     runtime/platform/allocator.cpp
+    runtime/platform/memorywatch.cpp
     runtime/engine/v8/engine_v8.cpp
     runtime/webapi/console.cpp
     runtime/webapi/frames.cpp
@@ -365,6 +366,12 @@ if(EWGL_YAKOGL_HOST_LIB)
         ewgl-native v8 m pthread dl)
 endif()
 
+# The rule of the memory watch, without the runtime.
+add_executable(ewgl-memory-levels-test tests/platform/memorylevels.cpp runtime/platform/memorywatch.cpp)
+target_include_directories(ewgl-memory-levels-test PRIVATE runtime)
+target_compile_options(ewgl-memory-levels-test PRIVATE -Wall -Wextra)
+target_link_libraries(ewgl-memory-levels-test PRIVATE pthread)
+
 # The C interface, used from a C program.
 # WebGPU through the C interface.
 add_executable(ewgl-capi-webgpu-test tests/capi/webgpu.c)
@@ -443,6 +450,7 @@ foreach(test ${worker_tests})
     add_test(NAME worker.${name} COMMAND ewgl-run --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
     add_test(NAME native.worker.${name} COMMAND ewgl-run-native --worker --wait ${CMAKE_CURRENT_LIST_DIR}/tests/runtime/lib/harness.js ${test})
 endforeach()
+add_test(NAME platform.memory-levels COMMAND ewgl-memory-levels-test)
 add_test(NAME capi.view COMMAND ewgl-capi-test ${v8_icu}/icudtl.dat ${CMAKE_CURRENT_LIST_DIR}/tests/page/order.html)
 set_tests_properties(capi.view PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME capi.webgpu COMMAND ewgl-capi-webgpu-test ${v8_icu}/icudtl.dat)

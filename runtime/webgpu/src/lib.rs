@@ -85,6 +85,11 @@ const STATUS_TYPE_ERROR: i32 = 3;
 const STATUS_OPERATION_ERROR: i32 = 4;
 /// Errors wait for Op::TakeErrors.
 const FLAG_ERRORS: u32 = 1;
+/// Set by the caller in `flags` before the call: it can free memory and call again.
+const FLAG_MAY_RETRY: u32 = 2;
+/// The answer to it: the GPU had no memory for an object, nothing was made
+/// and no error is reported; the caller frees memory and calls again.
+const FLAG_RETRY: u32 = 4;
 
 /// The answer of an operation.
 pub enum Reply {
@@ -453,7 +458,8 @@ pub unsafe extern "C" fn ewgpu_present(
 /// # Safety
 /// `context` is live and used by this thread only.  `numbers`, `text` (UTF-8)
 /// and `spans` point to that many elements; the memory of each span is valid
-/// and not used by anything else during the call.  `result` is writable.
+/// and not used by anything else during the call.  `result` is writable,
+/// and its `flags` are set: 0 or FLAG_MAY_RETRY.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ewgpu_call(
     context: *mut Context, op: u32, numbers: *const f64, number_count: usize, text: *const u8, text_size: usize, spans: *const Span,
@@ -461,6 +467,9 @@ pub unsafe extern "C" fn ewgpu_call(
 ) {
     // SAFETY: the caller's promises, for all of the following.
     let context = unsafe { &mut *context };
+    let may_retry = unsafe { (*result).flags } & FLAG_MAY_RETRY != 0;
+    // What the context has before the call, to take the call back (below).
+    let (objects_before, errors_before) = (context.last_id, context.errors.lock().unwrap().len());
     let numbers = if number_count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(numbers, number_count) } };
     let text = if text_size == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(text, text_size) } };
     let spans = if span_count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(spans, span_count) } };
@@ -484,6 +493,29 @@ pub unsafe extern "C" fn ewgpu_call(
     });
 
     let mut out = CallResult { status: STATUS_NOTHING, flags: 0, number: 0.0, text: std::ptr::null(), text_size: 0 };
+    // The GPU had no memory for an object that this call made (wgpu tells
+    // the device's error handler inside the call).  Much of a machine's
+    // memory can be garbage of the page that its engine has not collected
+    // yet, and on a board the GPU takes its memory from the same RAM.  So
+    // the call is taken back, the objects it made and its errors, and the
+    // caller is asked to collect the garbage and to call again.  The second
+    // call's errors are the page's.  Calls that make no object are not
+    // taken back: what else they changed is not known here.
+    if may_retry && context.last_id > objects_before {
+        let mut errors = context.errors.lock().unwrap();
+        if errors.iter().skip(errors_before).any(|error| matches!(error.kind, ErrorKind::OutOfMemory)) {
+            errors.truncate(errors_before);
+            drop(errors);
+            for id in objects_before + 1..=context.last_id {
+                context.objects.remove(&id);
+            }
+            context.last_id = objects_before;
+            out.flags = FLAG_RETRY;
+            // SAFETY: the caller's promise.
+            unsafe { *result = out };
+            return;
+        }
+    }
     let text_of = |context: &mut Context, text: String| {
         context.text = text;
         (context.text.as_ptr(), context.text.len())

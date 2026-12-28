@@ -2,6 +2,7 @@
 
 #include "engine/engine.h"
 #include "engine/v8/v8access.h"
+#include "platform/memorywatch.h"
 
 #include <libplatform/libplatform.h>
 #include <v8-profiler.h>
@@ -159,6 +160,11 @@ Platform *platform = nullptr;
 std::atomic<unsigned> memoryPressureCalls{0};
 std::atomic<unsigned> memoryPressureCriticalCalls{0};
 
+// The isolates of all engines, for Engine::memoryPressureNow().  An isolate
+// is taken out before it is disposed of, under the mutex.
+std::mutex isolatesMutex;
+std::vector<v8::Isolate *> isolates;
+
 // The bytes of all ArrayBuffers' memory, of every engine: now and at most.
 // They come from malloc, outside V8's heap limits, so a report about a lack of
 // memory needs them (Engine::arrayBufferMemory()).
@@ -298,6 +304,10 @@ void initializeV8(const EngineOptions &options)
         // Without this a heap keeps its garbage while the pool runs out, and V8
         // stops the program when malloc cannot give the next page either.
         v8_page_pool_set_pressure_handler([](bool critical) { Engine::memoryPressure(critical); });
+#else
+        // A heap's limits do not know how much memory the machine has left
+        // either (platform/memorywatch.h).
+        startMemoryWatch([](bool critical) { Engine::memoryPressureNow(critical); });
 #endif
     });
 }
@@ -505,6 +515,8 @@ struct Engine::Private {
     // memoryPressureCalls when this engine last collected for it.
     unsigned memoryPressureSeen = memoryPressureCalls.load(std::memory_order_relaxed);
     unsigned memoryPressureCriticalSeen = memoryPressureCriticalCalls.load(std::memory_order_relaxed);
+    // Engine::collectGarbageNow() has collected in this task.
+    bool collectedNow = false;
     // What this engine last added to the sums of Engine::compilerMemory(), and when.
     size_t compilerCode = 0, compilerZones = 0;
     std::chrono::steady_clock::time_point compilerMeasured{};
@@ -845,6 +857,14 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     static const std::shared_ptr<v8::ArrayBuffer::Allocator> allocator(new CountingArrayBufferAllocator);
     v8::Isolate::CreateParams params;
     params.array_buffer_allocator_shared = allocator;
+    // V8 sets a heap's limits by the machine's memory, when it is told: how
+    // much garbage a heap may hold before it is collected, in the heap and
+    // outside it (ArrayBuffers, canvases, images).  Untold, it takes the
+    // limits of a machine with 8 GB and more, and on a board with 2 GB a
+    // page keeps hundreds of megabytes of garbage.  On Zephyr the page pool
+    // sets the limits.
+    if (const uint64_t memory = machineMemory())
+        params.constraints.ConfigureDefaults(memory, 0);
     size_t codeBytes = options.codeBytes;
 #if defined(__ZEPHYR__)
     // V8 would ask for 256 MB, which on Zephyr is real memory.
@@ -867,6 +887,10 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     d->isolate = v8::Isolate::Allocate();
     platform->add(d->isolate, std::make_shared<ForegroundRunner>(d->isolate, options.post, d->alive, [engine = engine.get()] { engine->runMicrotasks(); }));
     v8::Isolate::Initialize(d->isolate, params);
+    {
+        const std::lock_guard lock(isolatesMutex);
+        isolates.push_back(d->isolate);
+    }
     // Engine::collections().  V8 calls both on the engine's own thread, one
     // pair for a collection, and never one pair inside another.  The marking
     // in steps has a type of its own and is not asked for.
@@ -953,6 +977,10 @@ Engine::~Engine()
     m_d->cloneWrite.Reset();
     m_d->cloneRead.Reset();
     m_d->context.Reset();
+    {
+        const std::lock_guard lock(isolatesMutex);
+        std::erase(isolates, m_d->isolate);
+    }
     m_d->isolate->Dispose();
     platform->remove(m_d->isolate);
 }
@@ -1200,6 +1228,31 @@ void Engine::memoryPressure(bool critical)
     memoryPressureCalls.fetch_add(1, std::memory_order_relaxed);
 }
 
+void Engine::memoryPressureNow(bool critical)
+{
+    // From another thread V8 asks the isolate's thread to interrupt its
+    // script and posts a task to it; whichever comes first collects (at once,
+    // or it starts a collection in steps) and sets the level back to none.
+    // A call that is not critical while a critical one still waits makes it
+    // a collection in steps; the watch asks again when the use grows.
+    const std::lock_guard lock(isolatesMutex);
+    for (v8::Isolate *isolate : isolates)
+        isolate->MemoryPressureNotification(critical ? v8::MemoryPressureLevel::kCritical : v8::MemoryPressureLevel::kModerate);
+}
+
+bool Engine::collectGarbageNow()
+{
+    if (m_d->collectedNow)
+        return false;
+    m_d->collectedNow = true;
+    Private::Scope scope(m_d.get());
+    // On the isolate's thread V8 collects inside the call, all that it can,
+    // and runs the natives' finalizers before it returns.
+    m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kCritical);
+    m_d->isolate->MemoryPressureNotification(v8::MemoryPressureLevel::kNone);
+    return true;
+}
+
 Engine::ArrayBufferMemory Engine::arrayBufferMemory()
 {
     return {arrayBufferBytes.load(std::memory_order_relaxed), arrayBufferBytesMost.load(std::memory_order_relaxed)};
@@ -1242,6 +1295,7 @@ void Engine::runMicrotasks()
 {
     Private::Scope scope(m_d.get());
     m_d->measureCompilerMemory();
+    m_d->collectedNow = false;
     // Pressure is noticed inside an allocation, maybe on another thread, where
     // no collection can start; the end of a task is the first point on this
     // engine's own thread.  A critical call runs one or two whole collections

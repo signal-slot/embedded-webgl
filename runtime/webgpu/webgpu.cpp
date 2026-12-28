@@ -10,6 +10,7 @@
 // resolves with, when a frame is shown.
 
 #include "host.h"
+#include "platform/memorywatch.h"
 #include "platform/surface.h"
 #include "webgpu/ewgl_webgpu.h"
 
@@ -245,8 +246,23 @@ Value Module::call(CallInfo &info)
             spans[spanCount++] = {bytes.data(), bytes.size()};
         }
     }
-    ewgpu_result result;
-    ewgpu_call(context, uint32_t(info.arg(0).toNumber()), numbers, numberCount, text.data(), text.size(), spans, spanCount, &result);
+    const uint32_t op = uint32_t(info.arg(0).toNumber());
+    ewgpu_result result{};
+    result.flags = EWGPU_FLAG_MAY_RETRY;
+    ewgpu_call(context, op, numbers, numberCount, text.data(), text.size(), spans, spanCount, &result);
+    if (result.flags & EWGPU_FLAG_RETRY) {
+        // The GPU has no memory for the object.  The page's garbage goes
+        // first (arrays, canvases, images: on a board the same RAM as the
+        // GPU's), then the call is made again.  The arguments are still
+        // alive: the call has them.
+        const size_t before = Engine::arrayBufferMemory().inUse;
+        const bool collected = info.engine.collectGarbageNow();
+        result = {};
+        ewgpu_call(context, op, numbers, numberCount, text.data(), text.size(), spans, spanCount, &result);
+        if (collected && memoryLog())
+            std::fprintf(stderr, "ewgl: memory: the GPU had no memory for an object (operation %u): garbage collected (ArrayBuffers %zu to %zu MB), the call made again%s\n", op,
+                         before >> 20, Engine::arrayBufferMemory().inUse >> 20, (result.flags & EWGPU_FLAG_ERRORS) ? ", with errors" : "");
+    }
 
     // The text of the result is the context's until its next call: copy it first.
     Value value;

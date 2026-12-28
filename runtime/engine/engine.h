@@ -230,6 +230,23 @@ public:
     // page pool on Zephyr, zephyr/v8/application.c).
     static void memoryPressure(bool critical = true);
 
+    // The same from a thread that is in no engine, for memory that the
+    // engines do not share a limit for (the machine's, platform/memorywatch.h):
+    // every engine is told at once.  One that runs script collects inside its
+    // task, where the script next checks for interrupts; an idle one in a
+    // task of its own.  So a page that loads in one long task collects while
+    // it loads.  Not from inside an engine: V8 takes its locks here.
+    static void memoryPressureNow(bool critical = true);
+
+    // Collects this engine's garbage at once and gives the memory back, on
+    // the engine's thread; a native function may call it.  For memory that
+    // is needed now: what memoryPressure() asks for comes too late for the
+    // allocation that has just failed.  Once in a task: a page that loads
+    // in one task and fails a hundred allocations would spend a second in
+    // each of them on a board, for garbage that the first call has taken.
+    // Answers whether it collected.
+    bool collectGarbageNow();
+
     // The memory of all ArrayBuffers of every engine, in bytes.  It comes from
     // malloc and is outside V8's heap limits.
     struct ArrayBufferMemory {

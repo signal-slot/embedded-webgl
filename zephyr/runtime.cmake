@@ -64,6 +64,7 @@ function(ewgl_zephyr_runtime)
   set(sources
     host.cpp
     platform/allocator.cpp
+    platform/memorywatch.cpp
     engine/v8/engine_v8.cpp
     webapi/console.cpp
     webapi/frames.cpp
