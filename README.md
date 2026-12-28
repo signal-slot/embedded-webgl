@@ -51,19 +51,25 @@ copy (WebGL), or with one copy per frame (WebGPU, for now).
 
 ### Not there yet
 
-- A library to download.  The Rust crate is written to fetch a prebuilt
-  `libembedded-webgl.so` for its target (x86-64 and 64-bit Arm Linux), so
-  that an application does not have to build V8.  `tools/build-dist.sh`
-  makes these libraries, and they are tested; the release that holds them
-  is planned.  Until it is made, build from source.
-- The crate on crates.io: planned.
+- The crate on crates.io: planned.  Until then, use the crate from this
+  repository (`embedded-webgl = { git = "https://github.com/signal-slot/embedded-webgl" }`).
+  Its build script downloads the prebuilt `libembedded-webgl.so` for
+  x86-64 or 64-bit Arm Linux from the release of its version, so an
+  application does not have to build V8.
 - [docs/compatibility.md](docs/compatibility.md) (Japanese) lists what
   differs from a browser.
 
 ## Try it
 
-Today the way to try it is to build it (next section).  Then show a three.js
-scene in a window:
+The quickest way is the Slint example of the Rust crate, which needs no
+build of V8 (it downloads the library):
+
+    tools/fetch-three.sh
+    cd bindings/rust
+    cargo run --example three
+
+For the other programs, build from source (next section).  Then show a
+three.js scene in a window:
 
     tools/fetch-three.sh
     build/ewgl-run --window 800x600 --wait --timeout 0 \

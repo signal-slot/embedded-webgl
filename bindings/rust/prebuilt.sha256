@@ -1,2 +1,4 @@
 # The libraries made for this version: SHA-256 and file name, one a line.
 # tools/package-prebuilt.sh writes the lines.
+cc0c5ebe71c8c2d1a2d98140abead5daa80da1284856d09cbf1d82902f830d8f  embedded-webgl-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+48131888d0ea7464eed63bb416b7aa975047ffae1f9dc32adac57a6757277f23  embedded-webgl-0.1.0-aarch64-unknown-linux-gnu.tar.gz
