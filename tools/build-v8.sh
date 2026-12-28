@@ -21,7 +21,7 @@
 # mono-arm64-pc) is the same with pointer compression: a smaller heap, of at
 # most 4 GB.  The runtime is built with these: a drive on a style of 137
 # layers took 13% less memory and 10% less CPU time on x86-64
-# (docs/rpi4.md, 11.3).
+# (docs/rpi4.md, 7).
 # CMake takes the suffix after mono or shared as V8_VARIANT (-pc by default;
 # "" for the builds without compression, -arm64-pc, -arm64).
 set -eu

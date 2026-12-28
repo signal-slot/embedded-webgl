@@ -175,7 +175,7 @@ private:
         bool alpha = true;
     };
     // With EWGL_FRAME_TRACE: when each step of a frame happened, in ns of
-    // m_clock, for one line per frame on stderr (docs/rpi4.md, 7.3).
+    // m_clock, for one line per frame on stderr (docs/rpi4.md, 3.4).
     struct Trace {
         qint64 held = 0, begin = 0, present = 0, fenced = 0, drawn = 0;
     };
