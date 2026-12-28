@@ -1,7 +1,6 @@
 # Raspberry Pi 4 での動作
 
 本ランタイムを Raspberry Pi 4 で動かした結果をまとめる。
-[roadmap.md](roadmap.md) の段階 1（車載機での裏付け）の最初の実機である。
 
 - 記録日：2026-11-28
 - ボード：connected のファームの Raspberry Pi 4（8 GB）。作業の間は、ほかのプロジェクトが使わないように connected で無効にした。

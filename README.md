@@ -95,3 +95,16 @@ place to start: the layers, the threads, how a page is started, and what
 each other document is about.  `docs/compatibility.md` lists what works and
 what differs from a browser.  `docs/architecture.md` is the first design,
 from when the runtime ran Mapbox GL JS on Qt only.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 (`LICENSE-APACHE`)
+- MIT license (`LICENSE-MIT`)
+
+at your option.
+
+The libraries that the runtime is built with have their own licenses: V8,
+Slint, Qt, wgpu and the others.  The pages you run have theirs too: three.js,
+Mapbox GL JS, MapLibre GL JS.  This repository does not hold them.

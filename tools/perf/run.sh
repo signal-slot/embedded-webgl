@@ -7,7 +7,7 @@
 # down, so times and memory are compared from runs without it.
 #
 # `runtime` is this project's ewgl-run in a window; `webengine` is the same
-# script in Qt WebEngine (tools/webengine-ref), the reference of SoW 7.
+# script in Qt WebEngine (tools/webengine-ref).
 # EWGL_RUN names another ewgl-run to measure (another build, for a comparison).
 # The token comes from ~/.env (MAPBOX_ACCESS_TOKEN); the style and the camera
 # from MAPBOX_STYLE, TOUR_ZOOM and TOUR_PITCH.  Results go to build/perf/NAME/:

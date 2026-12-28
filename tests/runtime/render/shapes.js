@@ -3,7 +3,7 @@
 //
 // The tests run without a Mapbox access token.  Mapbox GL JS then clears the
 // map as soon as it has loaded (Map#_revokeAuth), and the runtime must not
-// stand in its way (SoW 3.1).  So the pixels are read inside the first `idle`
+// stand in its way.  So the pixels are read inside the first `idle`
 // event, which the library fires just before it checks the token, and
 // whatever a test changes, it changes while the map is still loading.
 // tests/runtime/render/manual/ has the same scene for a run with a token.

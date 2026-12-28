@@ -1,5 +1,5 @@
 // webengine-ref: runs a script written for ewgl-run in Qt WebEngine, as the
-// reference to compare the runtime with (SoW 7).
+// reference to compare the runtime with.
 //
 //   webengine-ref [--size WIDTHxHEIGHT] [--frame-csv FILE] [--arg VALUE]... [--module] MAPBOX_GL_DIST_DIR SCRIPT.js
 //

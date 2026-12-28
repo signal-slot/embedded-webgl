@@ -253,7 +253,7 @@ add_library(ewgl-qt-gui STATIC
 target_compile_options(ewgl-qt-gui PRIVATE -Wall -Wextra)
 target_link_libraries(ewgl-qt-gui PUBLIC ewgl-qt Qt6::Gui PRIVATE Qt6::OpenGL Qt6::Svg)
 
-# Qt Quick: the item that shows a map in a scene (SoW 6).
+# Qt Quick: the item that shows a map in a scene.
 find_package(Qt6 QUIET COMPONENTS Quick)
 if(Qt6Quick_FOUND)
     find_package(Qt6 REQUIRED COMPONENTS Positioning)

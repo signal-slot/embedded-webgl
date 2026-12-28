@@ -1,7 +1,7 @@
 # Qt Quick の地図アイテム（MapboxGLMap）
 
 無改造の Mapbox GL JS を、本ランタイム（V8）で動かし、Qt Quick のシーンに地図を表示するアイテムである。
-SoW 6 節の Qt Quick 用アイテムの実装で、ソースは `runtime/quick/` にある。
+ソースは `runtime/quick/` にある。
 
 - 記録日：2026-11-29（5 節と 6 節は 2026-11-30 に更新）
 - 2026-11-28 までは、QtMultiProcessSystem の上で MapLibre と Qt WebEngine の地図と並べて比べる環境が、このリポジトリにあった。
