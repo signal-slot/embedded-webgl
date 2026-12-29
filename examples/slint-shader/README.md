@@ -90,10 +90,10 @@ writing into the texture.
 
 The page above in its mobile mode (`?mobile=1`) on that board, on
 2026-12-29, with the copy that the program chooses there: the whole scene
-under the waves, no out-of-memory error in three runs.  The page draws 12
-to 15 frames per second and the window 7 to 8: the importer takes 40 to
-60 ms a frame, because the read of the pixels waits for the GPU, which the
-page keeps busy.  The board has 1.8 GB; while the page loads, 30 to 50 MB
+under the waves, no out-of-memory error in three runs.  The page draws 7
+frames per second and the window 7 to 8: the importer takes 40 to 60 ms
+a frame, because the read of the pixels waits for the GPU, which the page
+keeps busy.  The board has 1.8 GB; while the page loads, 30 to 50 MB
 are left, and 230 MB some minutes later (docs/webgpu.md, Memory).  With
 `PANEL_SHARE_LINEAR` the board ran out of memory while the page loaded.
 
@@ -115,12 +115,20 @@ because the linear layout is the only one the two drivers share there:
 
 | | the window | the page |
 | --- | --- | --- |
-| the page above (`?mobile=1`), importer waits (`glFinish`, before this change) | 27 frames per second | 54 |
-| the same, importer does not wait | 59.5 to 59.8 | 50 to 52 |
+| the page above (`?mobile=1`), copy (`PANEL_COPY`: the importer waits for the GPU) | 30 frames per second | 30 |
+| the same, shared image (the importer does not wait) | 59.5 to 60 | 25.6 |
+| the same, shared image, at 1920x1080 | 57 to 60 | 21 |
 
-The GPU is busy all the time in the second row (panthor's job times); the
-page's frame takes it about 18 ms.  Mesa 25.0.7 of that system lost the
-Vulkan device while the page loaded (a fault of the GPU's command stream).
+The page's frame takes the GPU 22 ms when nothing else draws
+(`EWGL_WEBGPU_STATS=gpu`: 12 ms for the scene), so the page cannot reach
+60 frames per second on that GPU with this driver.  The effect costs
+nothing that shows (`PANEL_NO_EFFECT`: the same numbers).  Mesa 25.0.7 of
+that system lost the Vulkan device while the page loaded (a fault of the
+GPU's command stream).
+
+The page's rate is counted in frames: a page with two animation loops
+(this one) gets two callbacks a frame.  Before 2026-12-29 the program
+counted callbacks, and printed twice the rate for such a page.
 
 `PANEL_SECONDS` ends the program after that many seconds, the way a closed
 window does: for a profile (`EWGL_PROFILE_DIR`) where there is no window

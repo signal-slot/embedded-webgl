@@ -125,7 +125,7 @@ What was measured on a board with 2 GB (Verdin AM62P, Torizon, about 480 MB in u
 With wgpu's blocks of 128 to 256 MB, 15 to 20 of the page's buffers and textures got no memory at the peak, and parts of the scene were missing.
 With blocks of 8 to 64 MB every buffer and texture is made (three runs under a Slint `ShaderEffect`, no out-of-memory error).
 At the peak the board has 30 to 50 MB left and reads its programs from the disk again and again; some minutes later, when the page has let go of its sources, 230 MB are free.
-The page then draws 12 to 15 frames per second.
+The page then draws 7 frames per second.
 The runtime's own share at the peak was two copies of each image on its way to the GPU: one is gone, the other is freed right after the upload.
 
 ## Mapped buffers

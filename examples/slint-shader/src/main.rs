@@ -15,13 +15,19 @@ slint::include_modules!();
 const MEASURE: &str = r#"
 (() => {
     const request = globalThis.requestAnimationFrame;
-    let frames = 0, inside = 0, since = performance.now();
+    // A page can ask for more than one callback a frame (two loops): the
+    // callbacks of one frame have the same time, and count as one frame.
+    let frames = 0, inside = 0, since = performance.now(), last = -1;
     globalThis.requestAnimationFrame = (callback) => request((time) => {
         const began = performance.now();
         callback(time);
         const now = performance.now();
         inside += now - began;
-        if (++frames, now - since >= 1000) {
+        if (time !== last) {
+            last = time;
+            frames++;
+        }
+        if (frames && now - since >= 1000) {
             embedder.postMessage({fps: frames * 1000 / (now - since), ms: inside / frames});
             frames = 0; inside = 0; since = now;
         }
