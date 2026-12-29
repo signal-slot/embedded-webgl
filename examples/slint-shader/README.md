@@ -33,6 +33,10 @@ The importer has two ways:
   image whose memory is a dma-buf, and EGL imports it as an OpenGL ES
   texture.  OpenGL ES draws the frame into it with one blit, and Slint
   samples it.  The frame is not copied through memory.
+  The importer does not wait for the GPU: a fence follows the blit, and
+  Slint gets the image when the fence has signaled, and shows the frame
+  before until then (`GpuFrame::again`).  So a page that keeps the GPU
+  busy for longer than a frame of the window does not hold the window back.
 - **A copy** (`import()` in `src/main.rs`), where the drivers cannot share
   an image, or with `PANEL_COPY` set: the frame is read as pixels and
   written into a wgpu texture.
@@ -102,6 +106,21 @@ the vertices; the same count of vertices with the simplest shaders takes
 12 ms.  The page's thread needs about 71 ms for a frame beside that.
 A browser gives the GPU the same work: Chrome 158 at 976x512 draws the
 same 11 passes, with the same 61 draws of 2,334,345 vertices in the scene.
+
+Seen on a NanoPC-T6 (RK3588, Mali-G610 MC4, Armbian trixie with Mesa
+26.1.6: Vulkan by PanVK, OpenGL ES by Panfrost) on 2026-12-29, on its HDMI
+output at 1280x720 and 60 Hz (`SLINT_DRM_MODE=1280x720@60
+SLINT_SCALE_FACTOR=1.25`, the view 976x488), with `PANEL_SHARE_LINEAR`,
+because the linear layout is the only one the two drivers share there:
+
+| | the window | the page |
+| --- | --- | --- |
+| the page above (`?mobile=1`), importer waits (`glFinish`, before this change) | 27 frames per second | 54 |
+| the same, importer does not wait | 59.5 to 59.8 | 50 to 52 |
+
+The GPU is busy all the time in the second row (panthor's job times); the
+page's frame takes it about 18 ms.  Mesa 25.0.7 of that system lost the
+Vulkan device while the page loaded (a fault of the GPU's command stream).
 
 `PANEL_SECONDS` ends the program after that many seconds, the way a closed
 window does: for a profile (`EWGL_PROFILE_DIR`) where there is no window

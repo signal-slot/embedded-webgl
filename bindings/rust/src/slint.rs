@@ -58,6 +58,10 @@ type Importer = Box<dyn FnMut(&mut GpuFrame, &slint::GraphicsAPI) -> Option<slin
 /// it may keep objects in it and need not restore its state.
 pub struct GpuFrame<'a> {
     frame: Frame,
+    /// The importer has not seen this frame before.
+    new: bool,
+    /// The importer asked to be called again: see `again()`.
+    again: &'a mut bool,
     readback: &'a mut crate::readback::Readback,
 }
 
@@ -67,6 +71,22 @@ impl GpuFrame<'_> {
     /// frame is imported.
     pub fn frame(&self) -> Frame {
         self.frame
+    }
+
+    /// The importer has not seen this frame before.  It sees a frame a
+    /// second time only after it called [`again`](Self::again).
+    pub fn is_new(&self) -> bool {
+        self.new
+    }
+
+    /// Asks for the importer to be called again when the window is rendered
+    /// next, also when the page has no newer frame by then; the window is
+    /// rendered again for it.  For an importer that does not wait for the
+    /// GPU: it starts the work for a frame, gives the scene the image of an
+    /// earlier frame (or none: the scene keeps what it has), and gives the
+    /// image of this frame in a later call, when the GPU has finished it.
+    pub fn again(&mut self) {
+        *self.again = true;
     }
 
     /// The `EGLDisplay` of the context.
@@ -96,6 +116,10 @@ struct State {
     size: Option<(f64, f64)>,
     scale: f64,
     shown: Option<Frame>,
+    /// The importer asked to be called again (GpuFrame::again).
+    again: bool,
+    /// Asks the window to render again.
+    redraw: Option<Box<dyn Fn()>>,
     buttons: u32,
     last_press: Option<(Instant, f64, f64, i32, i32)>, // when, where, button, click count
     /// The fingers on the view.
@@ -141,6 +165,8 @@ impl WebGlView {
                 size: None,
                 scale: 1.0,
                 shown: None,
+                again: false,
+                redraw: None,
                 buttons: 0,
                 last_press: None,
                 touches: Vec::new(),
@@ -232,6 +258,12 @@ impl WebGlView {
             (options.width, options.height) = (width, height);
         }
         let weak = app.as_weak();
+        state.redraw = Some(Box::new({
+            let weak = weak.clone();
+            move || {
+                let _ = weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+            }
+        }));
         let (message, error) = (self.message.clone(), self.error.clone());
         let (pointer_lock, cursor) = (self.pointer_lock.clone(), self.cursor.clone());
         let callbacks = Callbacks {
@@ -326,14 +358,20 @@ impl WebGlView {
                 return None;
             }
             let frame = state.view.as_ref()?.take_frame()?;
-            if state.shown == Some(frame) {
+            let new = state.shown != Some(frame);
+            if !new && !state.again {
                 return None;
             }
             state.shown = Some(frame);
             // The importer is the application's: it has the state for itself.
             let mut importer = state.importer.take()?;
-            let image = importer(&mut GpuFrame { frame, readback: &mut readback }, api);
+            let mut again = false;
+            let image = importer(&mut GpuFrame { frame, new, again: &mut again, readback: &mut readback }, api);
             state.importer.get_or_insert(importer);
+            state.again = again;
+            if again && let Some(redraw) = &state.redraw {
+                redraw();
+            }
             image
         })();
         readback.release();

@@ -26,10 +26,14 @@
 //! linear image and 3 ms with a texture of its own; the copy costs 5 ms.
 //! PANEL_SHARE_LOG prints what the drivers say about each layout.
 //!
-//! Order: `glFinish` after the blit, so that the GPU has drawn the frame
-//! before Vulkan samples the image.  The images take the frames in turn, so
-//! that a frame is not drawn into an image that the GPU may still sample
-//! for the window's last frame.
+//! Order: Vulkan samples an image only after the GPU has drawn the frame
+//! into it.  Nothing waits for that: a fence follows the blit, and the
+//! image is given to Slint in the first call in which the fence has
+//! signaled.  Until then Slint keeps the image of the frame before.  A page
+//! that keeps the GPU busy for longer than the window's frame so no longer
+//! holds the window back.  There are three images: the one that Slint
+//! shows, the one it showed before (the GPU may still sample it for the
+//! window's last frame), and one for the next frame.
 //!
 //! runtime/webgpu/src/share.rs of the repository shares images the other
 //! way (Vulkan draws, OpenGL ES reads) in the same manner.
@@ -67,7 +71,7 @@ const FOURCC: u32 = u32::from_le_bytes(*b"AB24");
 const VK_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// The images take the frames in turn.
+/// The image that is shown, the one shown before it, and one for the next frame.
 const IMAGES: usize = 3;
 
 /// The linear layout (DRM_FORMAT_MOD_LINEAR).
@@ -100,8 +104,13 @@ pub struct Shared {
     to: glow::Framebuffer,
     images: Vec<Image>,
     size: (u32, u32),
-    /// The image that takes the next frame.
-    next: usize,
+    /// The image that the GPU is drawing a frame into, and the fence after the blit.
+    drawing: Option<(usize, glow::Fence)>,
+    /// The image that Slint shows, and the one it showed before.
+    shown: Option<usize>,
+    before: Option<usize>,
+    /// The frame that was last drawn into an image.
+    drawn: Option<embedded_webgl::Frame>,
     /// The layout of the images has been said on the error output.
     told: bool,
 }
@@ -147,12 +156,14 @@ impl Shared {
         }
         // SAFETY: the context is current.
         let (from, to) = unsafe { (gl.create_framebuffer()?, gl.create_framebuffer()?) };
-        Ok(Shared { gl, egl, from, to, images: Vec::new(), size: (0, 0), next: 0, told: false })
+        Ok(Shared { gl, egl, from, to, images: Vec::new(), size: (0, 0), drawing: None, shown: None, before: None, drawn: None, told: false })
     }
 
-    /// With the view's context current (in the importer): draws the frame
-    /// into the image whose turn it is and gives that image for Slint.
-    pub fn import(&mut self, frame: &GpuFrame, device: &wgpu::Device) -> Result<slint::Image, String> {
+    /// With the view's context current (in the importer): starts the drawing
+    /// of the frame into an image, and gives Slint the image of the newest
+    /// frame that the GPU has finished, when that is not the one Slint has.
+    /// It does not wait for the GPU, except for the first frame.
+    pub fn import(&mut self, frame: &mut GpuFrame, device: &wgpu::Device) -> Result<Option<slint::Image>, String> {
         let page = frame.frame();
         let size = (page.width, page.height);
         if size.0 == 0 || size.1 == 0 {
@@ -160,25 +171,71 @@ impl Shared {
         }
         if size != self.size {
             // The view has another size now: the old images go.
+            if let Some((_, fence)) = self.drawing.take() {
+                // SAFETY: the context is current; the fence is this object's.
+                unsafe { self.gl.delete_sync(fence) };
+            }
             for image in self.images.drain(..) {
                 // SAFETY: the context is current; the texture is this object's.
                 unsafe { self.gl.delete_texture(image.gl) };
             }
             self.size = size;
-            self.next = 0;
+            (self.shown, self.before, self.drawn) = (None, None, None);
         }
-        if self.next == self.images.len() {
-            self.images.push(self.create(device, size)?);
-            if !self.told {
-                self.told = true;
-                eprintln!("the page's frames are shared with Vulkan as dma-bufs (layout 0x{:016x})", self.images[self.next].layout);
+
+        // Has the GPU finished the frame that is on its way?
+        let mut finished = false;
+        if let Some((index, fence)) = self.drawing {
+            // The first frame is waited for (a second at most): there is nothing else to show.
+            let (flags, timeout) = if self.shown.is_none() { (glow::SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000) } else { (0, 0) };
+            // SAFETY: the context is current; the fence is this object's.
+            let state = unsafe { self.gl.client_wait_sync(fence, flags, timeout) };
+            if state == glow::ALREADY_SIGNALED || state == glow::CONDITION_SATISFIED {
+                // SAFETY: as above.
+                unsafe { self.gl.delete_sync(fence) };
+                self.drawing = None;
+                self.before = self.shown.replace(index);
+                finished = true;
             }
         }
-        let image = &self.images[self.next];
-        self.next = (self.next + 1) % IMAGES;
 
+        // Start the next one, when the GPU is not still drawing one.
+        if self.drawing.is_none() && self.drawn != Some(page) {
+            let index = (0..IMAGES).find(|&index| Some(index) != self.shown && Some(index) != self.before).expect("three images, two in use");
+            while self.images.len() <= index {
+                self.images.push(self.create(device, size)?);
+                if !self.told {
+                    self.told = true;
+                    eprintln!("the page's frames are shared with Vulkan as dma-bufs (layout 0x{:016x})", self.images[0].layout);
+                }
+            }
+            let fence = self.draw(page, index)?;
+            self.drawing = Some((index, fence));
+            self.drawn = Some(page);
+            if self.shown.is_none() {
+                // The first frame: this call waits for it above.
+                return self.import(frame, device);
+            }
+        }
+        // Called again for the frame that is on its way, or for a frame of
+        // the page that had to wait for it.
+        if self.drawing.is_some() || self.drawn != Some(page) {
+            frame.again();
+        }
+        match self.shown {
+            Some(index) if finished => slint::Image::try_from(self.images[index].vulkan.clone())
+                .map(Some)
+                .map_err(|error| format!("Slint does not take the shared image: {error}")),
+            _ => Ok(None),
+        }
+    }
+
+    /// Draws the page's frame into the image at `index`, without waiting:
+    /// the fence signals when the GPU has done it.
+    fn draw(&self, page: embedded_webgl::Frame, index: usize) -> Result<glow::Fence, String> {
         let gl = &self.gl;
-        let (width, height) = (size.0 as i32, size.1 as i32);
+        let image = &self.images[index];
+        let (width, height) = (page.width as i32, page.height as i32);
         // SAFETY: the context is current; the objects are the context's.
         unsafe {
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.from));
@@ -187,23 +244,23 @@ impl Shared {
             gl.framebuffer_texture_2d(glow::DRAW_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(image.gl), 0);
             let complete = gl.check_framebuffer_status(glow::READ_FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE
                 && gl.check_framebuffer_status(glow::DRAW_FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+            let mut fence = Err("OpenGL ES cannot draw into the shared image (the framebuffer is not complete)".to_string());
             if complete {
                 gl.disable(glow::SCISSOR_TEST);
                 // The page's first row is at the bottom, wgpu's at the top.
                 gl.blit_framebuffer(0, 0, width, height, 0, height, width, 0, glow::COLOR_BUFFER_BIT, glow::NEAREST);
-                // The GPU has drawn the frame before Vulkan samples the image.
-                gl.finish();
+                fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).map_err(|error| format!("glFenceSync failed: {error}"));
+                // The blit and the fence go to the GPU now.
+                gl.flush();
             }
             // The page's texture is the page's again after the next frame is taken.
             gl.framebuffer_texture_2d(glow::READ_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, None, 0);
             gl.framebuffer_texture_2d(glow::DRAW_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, None, 0);
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            if !complete {
-                return Err("OpenGL ES cannot draw into the shared image (the framebuffer is not complete)".into());
-            }
+            fence
         }
-        slint::Image::try_from(image.vulkan.clone()).map_err(|error| format!("Slint does not take the shared image: {error}"))
     }
+
 
     /// The layouts of an image of FOURCC that EGL imports as a 2D texture.
     fn egl_modifiers(&self) -> Vec<u64> {

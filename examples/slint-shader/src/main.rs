@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let slint::GraphicsAPI::WGPU31 { device, .. } = api else { return None };
             let state = shared.get_or_insert_with(|| share::Shared::new(frame));
             let image = match state.as_mut().map_err(|why| why.clone()).and_then(|shared| shared.import(frame, device)) {
-                Ok(image) => Some(image),
+                Ok(image) => image,
                 Err(why) => {
                     if state.is_ok() || texture.is_none() {
                         eprintln!("the page's frames are copied through memory: {why}");
