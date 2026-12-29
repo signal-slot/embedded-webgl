@@ -226,6 +226,9 @@ impl Context {
             "id": id,
             "features": adapter::feature_names(device.features()),
             "limits": adapter::limits_json(&device.limits()),
+            // OpenGL ES has no texture views: a texture has one range of mip
+            // levels at a time (checkViews() in 36-webgpu.js).
+            "textureViews": backend != wgpu::Backend::Gl,
         });
         self.add(Object::Device(DeviceState { device, queue, backend, readback: None }));
         Ok(Reply::Text(json.to_string()))

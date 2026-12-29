@@ -262,6 +262,7 @@ three.js knows compatibility mode. What follows from it, as seen on Mesa llvmpip
   The standard makes this a validation error ("Validate encoder bind groups").
   wgpu 31 does not check it, and its OpenGL backend then silently drops what the shader writes.
   So the JavaScript layer checks it (`checkViews` in `36-webgpu.js`): the encoder becomes invalid and `finish()` reports the error.
+  It checks this on the OpenGL backend only. A Vulkan device can be in compatibility mode too (Mesa's driver for the Mali-G610 allows 3D textures of 512 only, where the core needs 2048), but there such a draw works.
   This is the one rule that the runtime validates itself.
 - The features `timestamp-query` and `indirect-first-instance` are missing.
 

@@ -512,6 +512,9 @@
     // the same aspect, with the same swizzle.  OpenGL ES has no texture
     // views: it keeps one such choice for each texture.  wgpu does not check
     // this, and its OpenGL backend then drops what a shader writes.
+    // So the rule is checked where the backend has no texture views.  A
+    // Vulkan device without the core limits is in compatibility mode too,
+    // but there such a draw works, and a page that does it is left alone.
     // A failure makes the encoder invalid, like every failure of a draw.
     const sameSubresources = (a, b) =>
         a.baseMipLevel === b.baseMipLevel && a.mipLevelCount === b.mipLevelCount && a.aspect === b.aspect && a.swizzle === b.swizzle;
@@ -537,7 +540,7 @@
     };
     // Called by every draw and dispatch before it is recorded.
     const drawing = (state) => {
-        if (S(state.device).compatibility && !state.ended) checkViews(state);
+        if (S(state.device).oneViewOfATexture && !state.ended) checkViews(state);
         return state;
     };
 
@@ -888,9 +891,9 @@
             // The entries are read once: they may be any iterable.
             const entries = descriptor.entries === undefined || descriptor.entries === null ? descriptor.entries : Array.from(descriptor.entries);
             const id = call(OP.CreateBindGroup, state.id, json({...descriptor, entries}));
-            // `views` and `layout` are for checkViews(), in compatibility mode only.
+            // `views` and `layout` are for checkViews(), where it applies.
             const views = [];
-            if (state.compatibility && entries) {
+            if (state.oneViewOfATexture && entries) {
                 for (const entry of entries) if (entry?.resource instanceof GPUTextureView) views.push(S(entry.resource));
             }
             return make(GPUBindGroup, {id, device: this, label: descriptor?.label, views, layout: descriptor.layout});
@@ -951,7 +954,9 @@
             id: made.id, label: descriptor?.label, features: makeFeatures(made.features), limits: makeLimits(made.limits),
             adapterInfo: adapterState.info, scopes: [], lost: false, destroyed: false,
             // Compatibility mode: the device lacks the core features.
-            compatibility: !made.features.includes('core-features-and-limits')
+            compatibility: !made.features.includes('core-features-and-limits'),
+            // The backend has no texture views (OpenGL ES): see checkViews().
+            oneViewOfATexture: !made.textureViews
         };
         state.lostPromise = new Promise((resolve) => { state.resolveLost = resolve; });
         const device = make(GPUDevice, state);
