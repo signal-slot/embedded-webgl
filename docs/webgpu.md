@@ -110,6 +110,8 @@ Two defaults of wgpu do not fit a board, and the runtime does not use them.
 - wgpu asks a Vulkan driver for memory in blocks of 128 to 256 MB. A texture of 1 MB then fails when no such block is left, with 200 MB still free. The runtime asks for blocks of 8 to 64 MB (`MemoryHints::MemoryUsage`).
 - wgpu loses the device when it has no memory for the data of `Queue::write_texture()` or `Queue::write_buffer()`. After that the page draws nothing. The runtime puts the data of `writeTexture()`, of `copyExternalImageToTexture()` and of a `writeBuffer()` of more than 16 KiB into a buffer of its own (`src/staging.rs`) and copies from it. Without memory for that buffer the page gets an out-of-memory error, and the device lives.
 
+- wgpu also loses the device when it has no memory for a buffer that is made with `mappedAtCreation` and without `MAP_WRITE`: it fills such a buffer through a buffer of its own. The runtime makes the buffer unmapped and copies the data at `unmap()` through its own buffer (`src/staging.rs`). Without memory the page gets an out-of-memory error at `createBuffer()` or at `unmap()`, and the device lives. To the page the buffer is as it asked for: it is written only by the usage the page gave, and not while it is mapped.
+
 `EWGL_MEMORY_WATCH=log` prints a line for each ask, for each second call, and for each call in which the GPU had no memory. `EWGL_MEMORY_WATCH=off` stops the watch.
 
 What was measured on a board with 2 GB (Verdin AM62P, Torizon, about 480 MB in use before the page starts), with a three.js page of a train station in its mobile mode:

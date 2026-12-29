@@ -148,6 +148,16 @@ pub struct DeviceState {
 pub struct BufferState {
     pub buffer: wgpu::Buffer,
     pub size: u64,
+    /// The usage that the page gave.  The buffer itself has COPY_DST
+    /// besides when `filled_late` is set.
+    pub usage: wgpu::BufferUsages,
+    /// The page fills the buffer at its creation (mappedAtCreation), and
+    /// the buffer has no MAP_WRITE usage.  wgpu would fill such a buffer
+    /// through a staging buffer of its own, and without memory for that one
+    /// the device is lost.  So wgpu does not know of the mapping: the data
+    /// waits in the script, and unmap() copies it into the buffer through
+    /// a buffer of this layer (staging.rs).
+    pub filled_late: bool,
     /// The contents of a buffer with the MAP_WRITE usage.  Such a buffer is
     /// written through mappings only, and wgpu does not let a write mapping
     /// be read, so the copy is what the page sees when it maps the buffer.

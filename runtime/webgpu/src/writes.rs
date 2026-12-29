@@ -61,7 +61,7 @@ impl Context {
             return false;
         };
         // The rules of copyBufferToBuffer() and of writeBuffer(), which are the same for these.
-        let usable = state.buffer.usage().contains(wgpu::BufferUsages::COPY_DST) && !state.mapped && !state.destroyed;
+        let usable = state.usage.contains(wgpu::BufferUsages::COPY_DST) && !state.mapped && !state.destroyed;
         usable && size > 0 && size.is_multiple_of(4) && offset.is_multiple_of(4) && in_buffer(state.size, offset, size as u64)
     }
 
@@ -70,6 +70,14 @@ impl Context {
     pub(crate) fn write(&mut self, device_id: Id, id: Id, offset: u64, bytes: &[u8]) -> Result<(), crate::Failure> {
         if !self.accepts_write(id, offset, bytes.len()) {
             self.flush_writes();
+            if !self.may_write(device_id, id, "writeBuffer") {
+                return Ok(());
+            }
+            if matches!(self.objects.get(&id), Some(Object::Buffer(state)) if state.filled_late && state.mapped) {
+                // wgpu does not know of this mapping (BufferState::filled_late).
+                self.validation(device_id, "writeBuffer: the buffer is mapped.");
+                return Ok(());
+            }
             let queue = &crate::get!(self, Device, device_id)?.queue;
             queue.write_buffer(&crate::get!(self, Buffer, id)?.buffer, offset, bytes);
             return Ok(());

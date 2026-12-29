@@ -127,6 +127,44 @@ test('mappedAtCreation with two ranges', async () => {
     assertEqual(bytes(await readBuffer(device, buffer)), [...new Array(8).fill(7), ...new Array(8).fill(0), ...new Array(8).fill(9)]);
 });
 
+test('mappedAtCreation: the buffer is written by the usage it was made with, and not while it is mapped', async () => {
+    const device = await newDevice();
+    // No COPY_DST: nothing but the mapping writes the buffer.
+    const fixed = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true});
+    new Uint8Array(fixed.getMappedRange()).fill(5);
+    fixed.unmap();
+    const source = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});
+    const writes = [
+        () => device.queue.writeBuffer(fixed, 0, new Uint8Array(16).fill(1)),
+        () => {
+            const encoder = device.createCommandEncoder();
+            encoder.copyBufferToBuffer(source, 0, fixed, 0, 16);
+            device.queue.submit([encoder.finish()]);
+        },
+        () => {
+            const encoder = device.createCommandEncoder();
+            encoder.clearBuffer(fixed);
+            device.queue.submit([encoder.finish()]);
+        },
+    ];
+    for (const [index, write] of writes.entries()) {
+        const error = await scoped(device, write);
+        assert(error instanceof GPUValidationError, `write ${index} to a buffer without COPY_DST is a validation error, got ${error}`);
+    }
+    assertEqual(bytes(await readBuffer(device, fixed)), new Array(16).fill(5), 'the buffer keeps what the mapping wrote');
+
+    // With COPY_DST: a write while the buffer is mapped is refused, one after unmap() is taken.
+    const open = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST, mappedAtCreation: true});
+    new Uint8Array(open.getMappedRange()).fill(6);
+    const mapped = await scoped(device, () => device.queue.writeBuffer(open, 0, new Uint8Array(16).fill(2)));
+    assert(mapped instanceof GPUValidationError, `writeBuffer() to a mapped buffer is a validation error, got ${mapped}`);
+    open.unmap();
+    await valid(device, async () => {
+        device.queue.writeBuffer(open, 8, new Uint8Array(8).fill(3));
+        assertEqual(bytes(await readBuffer(device, open)), [...new Array(8).fill(6), ...new Array(8).fill(3)]);
+    });
+});
+
 test('mapAsync(READ) reads what the GPU wrote', async () => {
     const device = await newDevice();
     const source = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});

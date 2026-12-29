@@ -248,16 +248,40 @@ impl Context {
             self.validation(device_id, "The usage of the buffer has unknown bits.");
             wgpu::BufferUsages::empty()
         });
+        // See BufferState::filled_late.  A descriptor that wgpu refuses for
+        // its mapping (the size) or that this would make valid (no usage)
+        // goes to wgpu as it is, which refuses it before it takes memory.
+        let filled_late = d.mapped_at_creation && !usage.contains(wgpu::BufferUsages::MAP_WRITE) && !usage.is_empty() && d.size.is_multiple_of(4);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: d.label.as_deref(),
             size: d.size,
-            usage,
-            mapped_at_creation: d.mapped_at_creation,
+            usage: if filled_late { usage | wgpu::BufferUsages::COPY_DST } else { usage },
+            mapped_at_creation: d.mapped_at_creation && !filled_late,
         });
         // A buffer that failed has no memory behind it.
         let shadow = usage.contains(wgpu::BufferUsages::MAP_WRITE) && d.size <= device.limits().max_buffer_size;
         let shadow = shadow.then(|| vec![0; d.size as usize]);
-        self.made(Object::Buffer(BufferState { buffer, size: d.size, shadow, map_serial: 0, mapped: d.mapped_at_creation, destroyed: false }))
+        let state = BufferState { buffer, size: d.size, usage, filled_late, shadow, map_serial: 0, mapped: d.mapped_at_creation, destroyed: false };
+        self.made(Object::Buffer(state))
+    }
+
+    /// Whether the page may write the buffer with `what`, by the rules that
+    /// wgpu cannot check for a buffer that is filled late: it has COPY_DST
+    /// that the page did not ask for, and wgpu does not know that it is
+    /// mapped.  Reports what is wrong.  A command buffer that uses the
+    /// buffer while it is mapped is not refused.
+    pub(crate) fn may_write(&self, device_id: Id, id: Id, what: &str) -> bool {
+        let Some(Object::Buffer(state)) = self.objects.get(&id) else {
+            return true; // the operation says what is wrong
+        };
+        if !state.filled_late {
+            return true;
+        }
+        if !state.usage.contains(wgpu::BufferUsages::COPY_DST) {
+            self.validation(device_id, format!("{what}: the buffer has no COPY_DST usage."));
+            return false;
+        }
+        true
     }
 
     /// n: device, buffer.
@@ -331,6 +355,44 @@ impl Context {
         let Some(Object::Buffer(state)) = self.objects.get_mut(&id) else {
             return get!(self, Buffer, id).map(|_| Reply::Nothing);
         };
+        if state.filled_late {
+            // The first unmap() of the buffer, or one that changes nothing.
+            if !std::mem::replace(&mut state.mapped, false) || state.destroyed {
+                return Ok(Reply::Nothing);
+            }
+            let (buffer, size) = (state.buffer.clone(), state.size);
+            // The page's ranges, which may overlap; each begins at a multiple of 8 and is a multiple of 4 long.
+            let spans = a.spans.iter().enumerate().map(|(index, span)| (a.n.get(2 + index).copied().unwrap_or(0.0) as u64, &**span));
+            let spans: Vec<(u64, &[u8])> = spans.filter(|(offset, span)| !span.is_empty() && span.len().is_multiple_of(4) && offset.is_multiple_of(4) && in_buffer(size, *offset, span.len() as u64)).collect();
+            let total: usize = spans.iter().map(|(_, span)| span.len()).sum();
+            if total == 0 {
+                return Ok(Reply::Nothing);
+            }
+            let device = get!(self, Device, device_id)?;
+            let staging = self.staging(device_id, &device.device, total as u64, |staging| {
+                let mut at = 0;
+                for (_, span) in &spans {
+                    staging.slice(at..at + span.len()).copy_from_slice(span);
+                    at += span.len();
+                }
+            });
+            let Some(staging) = staging else {
+                // No memory for the data: the call is made again, with the buffer as it was.
+                self.took_back = true;
+                if let Some(Object::Buffer(state)) = self.objects.get_mut(&id) {
+                    state.mapped = true;
+                }
+                return Ok(Reply::Nothing);
+            };
+            let mut encoder = device.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ewgl: a buffer mapped at creation") });
+            let mut at = 0;
+            for (offset, span) in &spans {
+                encoder.copy_buffer_to_buffer(&staging, at, &buffer, *offset, span.len() as u64);
+                at += span.len() as u64;
+            }
+            device.queue.submit([encoder.finish()]);
+            return Ok(Reply::Nothing);
+        }
         let mut failed = None;
         for (index, span) in a.spans.iter().enumerate() {
             let offset = a.n.get(2 + index).copied().unwrap_or(0.0) as u64;
@@ -695,7 +757,11 @@ impl Context {
     /// n: device, encoder, source, source offset, destination, destination offset, size.
     fn copy_buffer_to_buffer(&mut self, a: Args) -> Outcome {
         let (source, source_offset, destination, destination_offset, size) = (a.id(2)?, a.u64(3)?, a.id(4)?, a.u64(5)?, a.u64(6)?);
+        let device_id = a.id(0)?;
         self.with_encoder(&a, |context, encoder| {
+            if !context.may_write(device_id, destination, "copyBufferToBuffer") {
+                return Ok(());
+            }
             let source = &get!(context, Buffer, source)?.buffer;
             let destination = &get!(context, Buffer, destination)?.buffer;
             encoder.copy_buffer_to_buffer(source, source_offset, destination, destination_offset, Some(size));
@@ -717,7 +783,11 @@ impl Context {
     fn copy_texture_to_buffer(&mut self, a: Args) -> Outcome {
         let d: desc::CopyTextureToBuffer = parse(a.text)?;
         let size = d.copy_size.to_wgpu().map_err(Failure::Type)?;
+        let device_id = a.id(0)?;
         self.with_encoder(&a, |context, encoder| {
+            if !context.may_write(device_id, d.destination.buffer, "copyTextureToBuffer") {
+                return Ok(());
+            }
             encoder.copy_texture_to_buffer(context.texel_texture(&d.source)?, context.texel_buffer(&d.destination)?, size);
             Ok(())
         })
@@ -736,7 +806,11 @@ impl Context {
     /// n: device, encoder, buffer, offset, size (-1: to the end of the buffer).
     fn clear_buffer(&mut self, a: Args) -> Outcome {
         let (buffer, offset, size) = (a.id(2)?, a.u64(3)?, a.number(4)?);
+        let device_id = a.id(0)?;
         self.with_encoder(&a, |context, encoder| {
+            if !context.may_write(device_id, buffer, "clearBuffer") {
+                return Ok(());
+            }
             let buffer = &get!(context, Buffer, buffer)?.buffer;
             encoder.clear_buffer(buffer, offset, if size < 0.0 { None } else { Some(size as u64) });
             Ok(())
