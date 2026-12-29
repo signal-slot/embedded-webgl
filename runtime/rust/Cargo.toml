@@ -37,4 +37,22 @@ lto = false
 codegen-units = 16
 incremental = true
 
+# wgpu 31.0.1 with one change in its Vulkan layer: the framebuffers of
+# render passes that come again every frame are kept (docs/webgpu.md,
+# "The framebuffers of Vulkan").  All of wgpu's crates come from the same
+# commit, because one crate from another source would not share its types
+# with the rest.
+[patch.crates-io]
+naga = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+naga-types = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-core = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-core-deps-emscripten = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-core-deps-linux-android-bsd = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-core-deps-windows = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-hal = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-naga-bridge = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-sync = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+wgpu-types = { git = "https://github.com/tasuku-suzuki-signalslot/wgpu", rev = "5cea22b4743f3c3091e9e8b5cd6b7518d430d400" }
+
 [workspace]

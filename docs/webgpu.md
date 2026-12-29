@@ -276,6 +276,22 @@ One defect of wgpu 31 on OpenGL ES is repaired outside of wgpu:
 
 So the OpenGL backend is for pages that keep to compatibility mode. A page that needs the core features needs Vulkan.
 
+### The framebuffers of Vulkan
+
+The library is built with wgpu 31.0.1 and one change in its Vulkan layer (`wgpu-hal`).
+The change is a commit in a fork of wgpu, named in `[patch.crates-io]` of `runtime/rust/Cargo.toml`.
+
+wgpu 31.0.1 makes a `VkFramebuffer` for every render pass and destroys it when the command encoder is reset.
+A page that draws the same passes every frame, each in an encoder of its own, pays for that every frame. three.js `WebGPURenderer` does so.
+On the Imagination BXS-4-64 the driver adds and removes a render target in the kernel each time.
+
+With the change the device keeps the framebuffer of a pass that comes a second time.
+A framebuffer that is used once is destroyed as before. A kept one is destroyed with its texture, or after it was not used for some time.
+
+Measured on the Verdin AM62P with a scene of 17 passes a frame into 16 render targets of 1024x1024: 28 ms of operations a frame, against 71 ms without the change. Memory use was the same.
+
+A program that links the library statically, or has a wgpu of its own (Slint), gets the change only with the same `[patch.crates-io]` lines in its own manifest: `examples/slint-shader/Cargo.toml` has them.
+
 ### What was run
 
 | Driver | Backend | What ran |
