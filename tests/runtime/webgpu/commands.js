@@ -194,6 +194,32 @@ test('writeTexture() with an offset, padded rows, a mip level and an origin', as
     assert(tooSmall instanceof GPUValidationError, `data that is too small is a validation error, got ${tooSmall}`);
 });
 
+test('writeTexture() to array layers, with rows that the data skips between the images', async () => {
+    const device = await newDevice();
+    await valid(device, async () => {
+        const texture = device.createTexture({size: [2, 2, 3], format, usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC});
+        // Two images of 2 x 2 pixels for the layers 1 and 2.  A row has 12 bytes, of which 8 are pixels,
+        // and an image has 3 rows in the data, of which 2 are written.
+        const data = new Uint8Array(12 * 3 + 12 + 8);
+        for (let image = 0; image < 2; image++) {
+            for (let row = 0; row < 2; row++) data.set(new Uint8Array(8).fill(10 * (image + 1) + row), (image * 3 + row) * 12);
+        }
+        device.queue.writeTexture({texture, origin: [0, 0, 1]}, data, {bytesPerRow: 12, rowsPerImage: 3}, [2, 2, 2]);
+        const layers = [];
+        for (let layer = 0; layer < 3; layer++) {
+            const pixels = await readPixels(device, texture, {layer});
+            layers.push([pixelAt(pixels, 2, 0, 0)[0], pixelAt(pixels, 2, 1, 1)[0]]);
+        }
+        assertEqual(layers, [[0, 0], [10, 11], [20, 21]]);
+    });
+    // A write that reaches outside the texture is wgpu's to report, and writes nothing.
+    const outside = await scoped(device, () => {
+        const texture = device.createTexture({size: [2, 2], format, usage: GPUTextureUsage.COPY_DST});
+        device.queue.writeTexture({texture, origin: [1, 1]}, new Uint8Array(16), {bytesPerRow: 8}, [2, 2]);
+    });
+    assert(outside instanceof GPUValidationError, `a write outside the texture is a validation error, got ${outside}`);
+});
+
 test('copyBufferToTexture(), copyTextureToTexture() and copyTextureToBuffer() with array layers', async () => {
     const device = await newDevice();
     await valid(device, async () => {

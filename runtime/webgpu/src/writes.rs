@@ -15,11 +15,14 @@
 // ones in `keeps_writes()`, which do nothing on the queue.
 //
 // Errors.  Only a write that wgpu is sure to accept is gathered
-// (`Context::gathers()`); every other write goes to wgpu directly, after the
-// gathered ones, and wgpu reports what is wrong with it.
+// (`Context::accepts_write()`); every other write goes to wgpu directly,
+// after the gathered ones, and wgpu reports what is wrong with it.
+//
+// A write of more bytes is not gathered but goes the same way by itself,
+// and the staging buffer is one that may fail (staging.rs).
 
 use crate::ops::{Op, in_buffer};
-use crate::{Context, ErrorKind, Id, Object};
+use crate::{Context, Id, Object};
 
 /// A write of more bytes than this goes to wgpu directly: copying it twice
 /// would cost more than the staging buffer.
@@ -52,23 +55,36 @@ pub fn keeps_writes(op: Op) -> bool {
 }
 
 impl Context {
-    /// Whether a write of `size` bytes at `offset` can wait and be sent
-    /// with others: wgpu accepts it for sure, and it is small.
-    fn gathers(&self, id: Id, offset: u64, size: usize) -> bool {
+    /// Whether wgpu accepts a write of `size` bytes at `offset` for sure.
+    fn accepts_write(&self, id: Id, offset: u64, size: usize) -> bool {
         let Some(Object::Buffer(state)) = self.objects.get(&id) else {
             return false;
         };
         // The rules of copyBufferToBuffer() and of writeBuffer(), which are the same for these.
         let usable = state.buffer.usage().contains(wgpu::BufferUsages::COPY_DST) && !state.mapped && !state.destroyed;
-        usable && size > 0 && size <= LARGEST_WRITE && size.is_multiple_of(4) && offset.is_multiple_of(4) && in_buffer(state.size, offset, size as u64)
+        usable && size > 0 && size.is_multiple_of(4) && offset.is_multiple_of(4) && in_buffer(state.size, offset, size as u64)
     }
 
-    /// GPUQueue.writeBuffer(): gathers the write, or gives it to wgpu.
+    /// GPUQueue.writeBuffer(): gathers a small write and sends a large one;
+    /// a write that may be wrong goes to wgpu, which reports it.
     pub(crate) fn write(&mut self, device_id: Id, id: Id, offset: u64, bytes: &[u8]) -> Result<(), crate::Failure> {
-        if !self.gathers(id, offset, bytes.len()) {
+        if !self.accepts_write(id, offset, bytes.len()) {
             self.flush_writes();
             let queue = &crate::get!(self, Device, device_id)?.queue;
             queue.write_buffer(&crate::get!(self, Buffer, id)?.buffer, offset, bytes);
+            return Ok(());
+        }
+        if bytes.len() > LARGEST_WRITE {
+            // Through a buffer of this layer, which may fail without the loss of the device (staging.rs).
+            self.flush_writes();
+            let state = crate::get!(self, Device, device_id)?;
+            let Some(staging) = self.staging(device_id, &state.device, bytes.len() as u64, |staging| staging.slice(..bytes.len()).copy_from_slice(bytes)) else {
+                self.took_back = true;
+                return Ok(());
+            };
+            let mut encoder = state.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ewgl: writeBuffer()") });
+            encoder.copy_buffer_to_buffer(&staging, 0, &crate::get!(self, Buffer, id)?.buffer, offset, bytes.len() as u64);
+            state.queue.submit([encoder.finish()]);
             return Ok(());
         }
         if self.writes.as_ref().is_some_and(|writes| writes.device != device_id || writes.data.len() + bytes.len() > LARGEST_BATCH) {
@@ -90,22 +106,10 @@ impl Context {
         let Some(Object::Device(state)) = self.objects.get(&writes.device) else {
             return;
         };
-        let staging = state.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ewgl: gathered writeBuffer() data"),
-            size: writes.data.len() as u64,
-            usage: wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        });
-        match staging.get_mapped_range_mut(..) {
-            Ok(mut view) => view.copy_from_slice(&writes.data),
-            Err(error) => {
-                // Out of memory, or the device is lost: the writes are lost with it.
-                let message = format!("writeBuffer: the data could not be given to the GPU: {error}");
-                self.error(writes.device, ErrorKind::Internal, message);
-                return;
-            }
-        }
-        staging.unmap();
+        // Out of memory, or the device is lost: the writes are lost with it, and the device has the error.
+        let Some(staging) = self.staging(writes.device, &state.device, writes.data.len() as u64, |staging| staging.slice(..writes.data.len()).copy_from_slice(&writes.data)) else {
+            return;
+        };
         let mut encoder = state.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ewgl: gathered writeBuffer() calls") });
         for copy in &writes.copies {
             encoder.copy_buffer_to_buffer(&staging, copy.from, &copy.buffer, copy.offset, copy.size);

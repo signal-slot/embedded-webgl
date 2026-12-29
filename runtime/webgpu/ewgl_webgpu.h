@@ -55,6 +55,9 @@ enum {
  * nothing and reported no error; free memory and call again, without
  * EWGPU_FLAG_MAY_RETRY. */
 #define EWGPU_FLAG_RETRY 4u
+/* Set in `flags` when the GPU had no memory for something in this call and
+ * the call was not taken back: the error is among the device's. */
+#define EWGPU_FLAG_OUT_OF_MEMORY 8u
 
 /* What a call answers.  `text` is UTF-8, not terminated; it belongs to the
  * context and is valid until the next call with that context. */

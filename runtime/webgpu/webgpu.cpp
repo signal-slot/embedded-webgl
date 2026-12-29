@@ -263,6 +263,8 @@ Value Module::call(CallInfo &info)
             std::fprintf(stderr, "ewgl: memory: the GPU had no memory for an object (operation %u): garbage collected (ArrayBuffers %zu to %zu MB), the call made again%s\n", op,
                          before >> 20, Engine::arrayBufferMemory().inUse >> 20, (result.flags & EWGPU_FLAG_ERRORS) ? ", with errors" : "");
     }
+    if ((result.flags & EWGPU_FLAG_OUT_OF_MEMORY) && memoryLog())
+        std::fprintf(stderr, "ewgl: memory: the GPU had no memory in operation %u: the page gets an out-of-memory error\n", op);
 
     // The text of the result is the context's until its next call: copy it first.
     Value value;

@@ -252,7 +252,7 @@ pub fn copy_external_image(context: &mut Context, mut a: Args) -> Outcome {
         && destination.y as usize + height <= (texture.height() >> level).max(1) as usize;
     let band = if fits { (BAND_BYTES / (width * 4)).max(1) } else { height };
     let errors_before = context.errors.lock().unwrap().len();
-    let mut data = Vec::new();
+    let (mut data, mut took_back) = (Vec::new(), false);
     for first in (0..height).step_by(band) {
         if context.errors.lock().unwrap().len() != errors_before {
             break;
@@ -276,19 +276,26 @@ pub fn copy_external_image(context: &mut Context, mut a: Args) -> Outcome {
                 }
             }
         }
-        let bytes_per_row = (data.len() / rows) as u32;
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: level,
-                origin: wgpu::Origin3d { y: destination.y + first as u32, ..destination },
-                aspect: d.destination.aspect.unwrap_or(wgpu::TextureAspect::All),
-            },
-            &data,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(rows as u32) },
-            wgpu::Extent3d { width: width as u32, height: rows as u32, depth_or_array_layers: 1 },
-        );
+        let band_destination = wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d { y: destination.y + first as u32, ..destination },
+            aspect: d.destination.aspect.unwrap_or(wgpu::TextureAspect::All),
+        };
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((data.len() / rows) as u32), rows_per_image: Some(rows as u32) };
+        let band_size = wgpu::Extent3d { width: width as u32, height: rows as u32, depth_or_array_layers: 1 };
+        match crate::staging::rows(&band_destination, &layout, band_size, data.len()) {
+            // Without memory for the first band nothing was written, and the call can be made again.
+            Some(rows) => {
+                if !context.write_texture_rows(device_id, band_destination, &data, &rows, band_size)? {
+                    took_back = first == 0;
+                    break;
+                }
+            }
+            None => queue.write_texture(band_destination, &data, layout, band_size),
+        }
     }
+    context.took_back = took_back;
     Ok(Reply::Nothing)
 }
 

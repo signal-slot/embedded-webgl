@@ -199,6 +199,10 @@ impl Context {
             label: descriptor.label.as_deref(),
             required_features: features,
             required_limits: limits,
+            // Vulkan memory in blocks of 8 to 64 MB.  wgpu's default asks the
+            // driver for blocks of 128 to 256 MB: on a board whose GPU shares
+            // the RAM, a small texture then fails when no such block is left.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         })
         .map_err(Failure::Operation)?;
@@ -802,9 +806,14 @@ impl Context {
     fn write_texture(&mut self, mut a: Args) -> Outcome {
         let d: desc::WriteTexture = parse(a.text)?;
         let size = d.size.to_wgpu().map_err(Failure::Type)?;
-        let queue = &get!(self, Device, a.id(0)?)?.queue;
+        let device_id = a.id(0)?;
         let layout = convert::texel_copy_layout(d.data_layout.offset, d.data_layout.bytes_per_row, d.data_layout.rows_per_image);
-        queue.write_texture(self.texel_texture(&d.destination)?, a.span(0)?, layout, size);
+        let (destination, data) = (self.texel_texture(&d.destination)?, a.span(0)?);
+        match crate::staging::rows(&destination, &layout, size, data.len()) {
+            // Through a buffer of this layer, which may fail without the loss of the device (staging.rs).
+            Some(rows) => self.took_back = !self.write_texture_rows(device_id, destination, data, &rows, size)?,
+            None => get!(self, Device, device_id)?.queue.write_texture(destination, data, layout, size),
+        }
         Ok(Reply::Nothing)
     }
 

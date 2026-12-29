@@ -90,7 +90,7 @@ The error scopes live in JavaScript, so `pushErrorScope` and `popErrorScope` cos
 - `GPUValidationError`, `GPUOutOfMemoryError` and `GPUInternalError` carry the message of wgpu.
 - `create*PipelineAsync` rejects with a `GPUPipelineError`. The pipeline is made at once; only the answer is late.
 - A lost device reports no errors, as the standard says.
-- An out-of-memory error of a call that makes an object is reported only after the call was made again (see Memory).
+- An out-of-memory error of a call that makes an object or writes data is reported only after the call was made again (see Memory).
 - A wrong type in a descriptor (an unknown format, a missing member) is a `TypeError`, thrown by the call.
 
 ## Memory
@@ -101,13 +101,16 @@ Three parts of the runtime work against this.
 
 - The engine is told how much memory the machine has, or the container when its limit is lower. V8 sets its limits by that.
 - A watch reads the memory in use four times a second (`runtime/platform/memorywatch.h`). Above three quarters it asks every engine to collect, also inside a running task. Above seven eighths the collection is done at once.
-- When the GPU has no memory for a new object (a buffer, a texture, a pipeline), the call is taken back, the engine collects once in that task, and the call is made again. The page sees an error only when the second call fails too.
+- When the GPU has no memory for a new object (a buffer, a texture, a pipeline) or for the data of a write, the call is taken back, the engine collects once in that task, and the call is made again. The page sees an error only when the second call fails too.
 
 The pixels of an image go to a texture in bands of 4 MB, and the copy that the runtime made of a canvas is freed as soon as the texture has it.
 
-wgpu loses the device when it has no memory for a write to a texture or a buffer (`Queue::write_texture`). Nothing can take that back, so the watch has to free the memory before.
+Two defaults of wgpu do not fit a board, and the runtime does not use them.
 
-`EWGL_MEMORY_WATCH=log` prints a line for each ask and each second call. `EWGL_MEMORY_WATCH=off` stops the watch.
+- wgpu asks a Vulkan driver for memory in blocks of 128 to 256 MB. A texture of 1 MB then fails when no such block is left, with 200 MB still free. The runtime asks for blocks of 8 to 64 MB (`MemoryHints::MemoryUsage`).
+- wgpu loses the device when it has no memory for the data of `Queue::write_texture()` or `Queue::write_buffer()`. After that the page draws nothing. The runtime puts the data of `writeTexture()`, of `copyExternalImageToTexture()` and of a `writeBuffer()` of more than 16 KiB into a buffer of its own (`src/staging.rs`) and copies from it. Without memory for that buffer the page gets an out-of-memory error, and the device lives.
+
+`EWGL_MEMORY_WATCH=log` prints a line for each ask, for each second call, and for each call in which the GPU had no memory. `EWGL_MEMORY_WATCH=off` stops the watch.
 
 What was measured on a board with 2 GB (Verdin AM62P, Torizon, about 480 MB in use before the page starts), with a three.js page of a train station in its mobile mode:
 
@@ -117,8 +120,11 @@ What was measured on a board with 2 GB (Verdin AM62P, Torizon, about 480 MB in u
 | The process at the peak of the load | about 700 MB, of which 290 MB are the page's canvases and 220 MB its arrays |
 | The process after the load | about 460 MB |
 
-The page draws (16 to 20 frames per second), but at the peak 15 to 20 of its buffers and textures get no memory, and parts of the scene are missing.
-What the page holds itself at the peak does not fit this board. The runtime's own share at the peak was two copies of each image on its way to the GPU: one is gone, the other is freed right after the upload.
+With wgpu's blocks of 128 to 256 MB, 15 to 20 of the page's buffers and textures got no memory at the peak, and parts of the scene were missing.
+With blocks of 8 to 64 MB every buffer and texture is made (three runs under a Slint `ShaderEffect`, no out-of-memory error).
+At the peak the board has 30 to 50 MB left and reads its programs from the disk again and again; some minutes later, when the page has let go of its sources, 230 MB are free.
+The page then draws 12 to 15 frames per second.
+The runtime's own share at the peak was two copies of each image on its way to the GPU: one is gone, the other is freed right after the upload.
 
 ## Mapped buffers
 
@@ -140,6 +146,7 @@ The library gathers such writes. It sends them together: one staging buffer with
   So a write is in the buffer before a `submit()`, a mapping or a copy that comes after it.
 - Only a write that wgpu is sure to accept is gathered: the buffer has `COPY_DST`, is not mapped and not destroyed, and the range is inside it and a multiple of 4.
   Every other write goes to wgpu directly, and wgpu reports the error.
+- A write of more than 16 KiB that wgpu is sure to accept is sent by itself, through a buffer of the runtime (see Memory).
 
 Measured with a scene of 200 objects (403 writes for one frame), time of `render()` of three.js on the NVIDIA driver: 13.7 ms before and 5.4 ms after on Vulkan, 21.6 ms and 5.6 ms on OpenGL ES.
 
@@ -265,6 +272,7 @@ So the OpenGL backend is for pages that keep to compatibility mode. A page that 
 | Mesa lavapipe | Vulkan | The tests of the first version only, with the copy through memory. Not run with the shared image. |
 
 | Imagination BXS-4-64 (Verdin AM62P), OpenGL ES on EGL | OpenGL | No tests. A three.js `WebGPURenderer` scene and a larger three.js page in the Slint views (see Memory). |
+| Imagination BXS-4-64 (Verdin AM62P), Vulkan | Vulkan | No tests. The larger three.js page under a Slint `ShaderEffect` (see Memory). |
 
 On an embedded GPU, look at the first lines of stderr: the library says when it copies frames and why.
 The surfaces: `EglSurface` (`ewgl-run-native`, the C library) and `QtGlSurface` (`ewgl-run`) ran with both backends. `QtQuickSurface` has the same code but was not run with a WebGPU page, and neither were the Slint and Flutter views.
