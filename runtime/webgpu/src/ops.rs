@@ -872,7 +872,17 @@ impl Context {
                 }
             }
         }
-        get!(self, Device, device_id)?.queue.submit(buffers);
+        let state = get!(self, Device, device_id)?;
+        state.queue.submit(buffers);
+        // A measurement: what the GPU takes for the passes of this submission.
+        if self.stats.as_ref().is_some_and(crate::stats::Stats::waits_for_gpu) {
+            let began = std::time::Instant::now();
+            let _ = state.device.poll(wgpu::PollType::wait_indefinitely());
+            let took = began.elapsed();
+            if let Some(stats) = &mut self.stats {
+                stats.submission_finished(took);
+            }
+        }
         Ok(Reply::Nothing)
     }
 

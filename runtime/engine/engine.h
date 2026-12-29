@@ -314,7 +314,11 @@ public:
     // Structured clone, second half: a value in this engine.
     std::expected<Value, JsError> deserialize(SerializedValue &serialized);
 
-    // Ends the profile that EngineOptions::cpuProfile began and returns it in
+    // Begins to sample where the engine's thread spends its time, when
+    // EngineOptions::cpuProfile did not begin it already.
+    void startCpuProfile();
+
+    // Ends the profile that EngineOptions::cpuProfile or startCpuProfile() began and returns it in
     // the .cpuprofile format (JSON) that Chrome DevTools and other tools
     // load.  Empty when no profile is running.
     std::string stopCpuProfile();

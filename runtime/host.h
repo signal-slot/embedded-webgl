@@ -83,6 +83,10 @@ struct HostOptions {
     // thread from start to end and writes <directory>/<name>.cpuprofile when it
     // is destroyed.  The directory must exist.
     std::string profileDirectory;
+    // With profileDirectory: the sampling begins this many seconds after the
+    // Host was made, not at once (a profile of the frames of a page, without
+    // its load, which the sampling slows and which needs more memory with it).
+    double profileAfterSeconds = 0;
 
     // Counts the WebGL calls of the page and the time they take, binding and
     // driver together (Host::webgl).  Reading the clock twice per call adds

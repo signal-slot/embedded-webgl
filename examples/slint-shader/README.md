@@ -93,6 +93,18 @@ page keeps busy.  The board has 1.8 GB; while the page loads, 30 to 50 MB
 are left, and 230 MB some minutes later (docs/webgpu.md, Memory).  With
 `PANEL_SHARE_LINEAR` the board ran out of memory while the page loaded.
 
+What limits the page on that board is the GPU.  `EWGL_WEBGPU_STATS=gpu`
+(docs/webgpu.md) gives about 135 ms of the GPU for a frame of 11 passes:
+84 ms for the scene (61 draws of 2.3 million vertices into 976x512
+Rgba16Float), and 51 ms for the ten passes after it, of one draw each.  At
+627x287 pixels the scene still takes 63 ms, so most of it is the work for
+the vertices; the same count of vertices with the simplest shaders takes
+12 ms.  The page's thread needs about 71 ms for a frame beside that.
+
+`PANEL_SECONDS` ends the program after that many seconds, the way a closed
+window does: for a profile (`EWGL_PROFILE_DIR`) where there is no window
+to close.
+
 In a container the touch screen needs the host's udev data
 (`-v /run/udev:/run/udev:ro` and `--device /dev/input`): without it Slint
 finds no input device.  The fingers were not tried on that board yet.

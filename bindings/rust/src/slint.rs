@@ -379,6 +379,23 @@ impl WebGlView {
         self.state.lock().unwrap().importer = Some(Box::new(importer));
     }
 
+    /// Ends the page now.  For the thread of the Slint event loop, when the
+    /// window is about to go (just before the event loop ends, for example):
+    /// a backend that does not tear its renderer down at the end of the
+    /// program would otherwise never end the page.  The image that the view
+    /// showed last is not to be drawn after this.
+    pub fn close(&self) {
+        let page = {
+            let mut state = self.state.lock().unwrap();
+            state.shown = None;
+            state.failed.get_or_insert_with(|| "the page was closed".into());
+            state.view.take()
+        };
+        drop(page);
+        // The context that had the page's frames, after the page.
+        self.state.lock().unwrap().readback = None;
+    }
+
     /// Why the page could not begin, if it could not.
     pub fn failure(&self) -> Option<String> {
         self.state.lock().unwrap().failed.clone()

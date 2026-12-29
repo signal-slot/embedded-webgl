@@ -186,6 +186,8 @@ MAPBOX_ACCESS_TOKEN=... build/ewgl-quick-demo --drive
 | --- | --- |
 | `EWGL_LOG` | ランタイムのログを出す。起動の各段階の時刻、60 フレームごとの時間と、10 秒ごとのメモリ（ページと Worker ごとのヒープ、WebGL のバッファ、malloc の使用量）。値が `net` なら、通信も 1 行ずつ出す。`stats` に `guiLagMs`、`renderMs`、`swapMs` も入る |
 | `EWGL_PROFILE_DIR` | 終了のときに、ページと Worker ごとの V8 の CPU プロファイル（`.cpuprofile`）を、このディレクトリへ書く |
+| `EWGL_PROFILE_AFTER` | 秒数。ページのプロファイルを、起動からこの秒数のあとで始める。読み込みが重いページで、落ち着いたあとだけを測るために使う（始めから測ると読み込みが遅くなり、メモリも増える） |
+| `EWGL_WEBGPU_STATS` | `1` で、WebGPU の 120 フレームごとの時間と、操作ごとの時間と回数を出す。`gpu` で、パスごとの GPU の時間も出す（`docs/webgpu.md`） |
 | `EWGL_V8_FLAGS` | V8 へ渡すフラグ。`--perf-basic-prof` で、`perf` が JIT のコードに名前を付けられる |
 | `EWGL_MEMORY_WATCH` | `log` で、メモリが足りなくなってエンジンにごみの回収を頼むたびに 1 行出す。`off` で、メモリの監視を止める（計測用）。Linux だけ |
 | `EWGL_CODE_CACHE` | コードキャッシュの場所。`off` で使わない |

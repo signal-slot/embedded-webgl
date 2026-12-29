@@ -28,8 +28,17 @@ Host::Host(const Platform &platform, const HostOptions &options)
     if (!m_options.objectUrls)
         m_options.objectUrls = std::make_shared<ObjectUrls>();
     EngineOptions engineOptions = withLoop(options.engine, platform.loop);
-    engineOptions.cpuProfile = engineOptions.cpuProfile || !options.profileDirectory.empty();
+    const bool profileLater = !options.profileDirectory.empty() && options.profileAfterSeconds > 0;
+    engineOptions.cpuProfile = engineOptions.cpuProfile || (!options.profileDirectory.empty() && !profileLater);
     m_engine = Engine::create(engineOptions);
+    if (profileLater) {
+        auto alive = std::make_shared<bool>(true);
+        addCleanup([alive] { *alive = false; });
+        platform.loop.postDelayed(int(options.profileAfterSeconds * 1000), [this, alive] {
+            if (*alive)
+                m_engine->startCpuProfile();
+        });
+    }
     engineStartMs = platform.loop.now() - start;
     m_internal = m_engine->object();
     onConsole = [](LogLevel level, const std::string &text) {

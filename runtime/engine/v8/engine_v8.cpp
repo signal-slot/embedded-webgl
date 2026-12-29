@@ -950,11 +950,8 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions &options)
     v8::Isolate::Scope isolateScope(d->isolate);
     v8::HandleScope scope(d->isolate);
     d->context.Reset(d->isolate, v8::Context::New(d->isolate));
-    if (options.cpuProfile) {
-        d->profiler = v8::CpuProfiler::New(d->isolate);
-        d->profiler->SetSamplingInterval(500); // microseconds
-        d->profiler->StartProfiling(newString(d->isolate, "ewgl"), true);
-    }
+    if (options.cpuProfile)
+        engine->startCpuProfile();
     return engine;
 }
 
@@ -1626,6 +1623,16 @@ std::expected<Value, JsError> Engine::deserialize(SerializedValue &serialized)
         }
     }
     return m_d->wrap(result);
+}
+
+void Engine::startCpuProfile()
+{
+    if (m_d->profiler)
+        return;
+    Private::Scope scope(m_d.get());
+    m_d->profiler = v8::CpuProfiler::New(m_d->isolate);
+    m_d->profiler->SetSamplingInterval(500); // microseconds
+    m_d->profiler->StartProfiling(newString(m_d->isolate, "ewgl"), true);
 }
 
 std::string Engine::stopCpuProfile()

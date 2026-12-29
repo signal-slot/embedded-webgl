@@ -172,6 +172,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("PANEL_WINDOWED").is_none() {
         app.window().set_fullscreen(true);
     }
+    // For measurements: PANEL_SECONDS ends the program after that many
+    // seconds, the way a closed window does (so that EWGL_PROFILE_DIR gets
+    // its profile where there is no window to close).
+    let _end = std::env::var("PANEL_SECONDS").ok().and_then(|seconds| seconds.parse().ok()).map(|seconds| {
+        let timer = slint::Timer::default();
+        let view = view.clone();
+        timer.start(slint::TimerMode::SingleShot, Duration::from_secs(seconds), move || {
+            // The KMS backend does not tear the renderer down: the page ends here.
+            view.close();
+            let _ = slint::quit_event_loop();
+        });
+        timer
+    });
     app.run()?;
     Ok(())
 }

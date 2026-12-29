@@ -279,6 +279,12 @@ ewgl_view *ewgl_view_create(const ewgl_view_options *options, char **error)
     host.engine.icuDataFile = o.icu_data_file ? std::string(o.icu_data_file) : icuDataBesideLibrary();
     if (const char *flags = getenv("EWGL_V8_FLAGS"))
         host.engine.flags = flags;
+    // For measurements: a directory that gets a V8 CPU profile of the page
+    // and of each worker when the view is destroyed (docs/quick.md).
+    if (const char *directory = getenv("EWGL_PROFILE_DIR"))
+        host.profileDirectory = directory;
+    if (const char *seconds = getenv("EWGL_PROFILE_AFTER"))
+        host.profileAfterSeconds = atof(seconds);
     ewgl::Environment &environment = host.environment;
     ewgl::nativeSystemEnvironment(environment);
     if (o.url)

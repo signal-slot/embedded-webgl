@@ -218,6 +218,18 @@ Limits:
 
     ewgl: webgpu: 120 frames, 20.20 ms per frame, of which 0.30 ms to show it (through an image shared by Vulkan and OpenGL ES; longest 2.09 ms)
 
+With the same variable the runtime prints, every 120 frames, what the page asked of WebGPU in a frame: the time in each operation, how often it was called, and the commands of the passes:
+
+    ewgl: webgpu: operations a frame, of 120 frames in 18.0 s: 71.18 ms in all, and 1.96 ms to show the frame; RenderPass 11.0x 32.47 ms, EncoderFinish 11.0x 19.45 ms, Submit 11.0x 16.83 ms, ...; commands of the passes: SetPipeline 51.0 SetBindGroup 84.0 ... DrawIndexed 60.0
+
+This is the time of the page's thread, not of the GPU.
+`EWGL_WEBGPU_STATS=gpu` measures the GPU: the runtime waits after each submission until the GPU has finished it, and prints for each render pass of a frame the time of the GPU, the draws, what the pass draws into and the vertices of its draws (instances counted):
+
+    ewgl: webgpu: pass 0 of a frame: 84.36 ms of the GPU for 61 draws into 976x512 Rgba16Float + 976x512 Depth32Float, 2334345 vertices
+    ewgl: webgpu: pass 1 of a frame: 1.35 ms of the GPU for 1 draws into 976x512 R32Float, 3 vertices
+
+The page is slower with `gpu`, because nothing runs beside the GPU. Use it to see whether the GPU or the page's thread limits the frame rate, and which pass costs the GPU most. Passes that are submitted together share the time of their submission.
+
 The surface shows one canvas: the one that got its context last.
 The surface has one OpenGL ES context for a page's WebGL. When a WebGPU canvas shows a frame, a WebGL context that had the surface is lost (`webglcontextlost`).
 

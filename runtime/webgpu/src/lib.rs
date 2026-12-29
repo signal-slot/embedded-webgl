@@ -53,6 +53,7 @@ mod pixels;
 mod present;
 mod share;
 mod staging;
+mod stats;
 mod writes;
 
 use std::collections::HashMap;
@@ -255,6 +256,8 @@ pub struct Context {
     /// None when no context can be made.
     gl: Option<Gl>,
     gl_tried: bool,
+    /// With EWGL_WEBGPU_STATS: what the frames ask of this layer (stats.rs).
+    stats: Option<stats::Stats>,
 }
 
 /// Finds an object of one kind: `get!(self, Buffer, id)` is a
@@ -284,6 +287,7 @@ impl Context {
             presenter: None,
             gl: None,
             gl_tried: false,
+            stats: stats::Stats::from_environment(),
             objects: HashMap::new(),
             last_id: 0,
             errors: Arc::new(Mutex::new(Vec::new())),
@@ -456,10 +460,24 @@ pub unsafe extern "C" fn ewgpu_present(
 ) -> bool {
     // SAFETY: the caller's promise.
     let context = unsafe { &mut *context };
+    // A measurement: how long the GPU still works on what the frame submitted.
+    if context.stats.as_ref().is_some_and(stats::Stats::waits_for_gpu) {
+        let began = std::time::Instant::now();
+        if let Some(Object::Device(state)) = context.objects.get(&device) {
+            let _ = state.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        if let Some(stats) = &mut context.stats {
+            stats.gpu_waited(began.elapsed());
+        }
+    }
+    let began = context.stats.is_some().then(std::time::Instant::now);
     let made = catch_unwind(AssertUnwindSafe(|| {
         let _current = context.enter_gl();
         context.present(device, texture, opaque, target, user)
     }));
+    if let (Some(began), Some(stats)) = (began, &mut context.stats) {
+        stats.frame(began.elapsed());
+    }
     match made {
         Ok(Some(made)) => {
             // SAFETY: the caller's promise.
@@ -496,11 +514,15 @@ pub unsafe extern "C" fn ewgpu_call(
         buffers.push(if span.size == 0 { &mut [][..] } else { unsafe { std::slice::from_raw_parts_mut(span.data, span.size) } });
     }
 
+    let began = context.stats.is_some().then(std::time::Instant::now);
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let _current = context.enter_gl();
         let text = std::str::from_utf8(text).map_err(|_| Failure::Type("The text is not UTF-8.".into()))?;
         ops::run(context, op, numbers, text, &mut buffers)
     }));
+    if let (Some(began), Some(stats)) = (began, &mut context.stats) {
+        stats.op(op, began.elapsed());
+    }
     let outcome = outcome.unwrap_or_else(|panic| {
         // A bug here or in wgpu.  The page learns of it as an error of the
         // device, as far as a device can be named; the call answers nothing.

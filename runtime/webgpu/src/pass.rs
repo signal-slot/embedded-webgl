@@ -62,13 +62,19 @@ impl<'a> Stream<'a> {
         Ok(f64::from_ne_bytes(*head))
     }
 
-    fn command(&mut self) -> Result<Option<Command>, Failure> {
+    /// The next command, counted for the statistics of `context`.
+    fn command(&mut self, context: &Context) -> Result<Option<Command>, Failure> {
         if self.bytes.is_empty() {
             return Ok(None);
         }
         let number = self.next()?;
         match Command::ALL.get(number as usize) {
-            Some(&command) => Ok(Some(command)),
+            Some(&command) => {
+                if let Some(stats) = &context.stats {
+                    stats.command(command);
+                }
+                Ok(Some(command))
+            }
             None => Err(Failure::Type(format!("WebGPU: unknown command {number} in a pass."))),
         }
     }
@@ -206,6 +212,9 @@ fn render_command(context: &Context, device: Id, command: Command, stream: &mut 
         // vertexCount, instanceCount, firstVertex, firstInstance
         Command::Draw => {
             let (vertices, instances, first_vertex, first_instance) = (stream.u32()?, stream.u32()?, stream.u32()?, stream.u32()?);
+            if let Some(stats) = &context.stats {
+                stats.draw(vertices, instances);
+            }
             match (range(first_vertex, vertices), range(first_instance, instances)) {
                 (Some(vertices), Some(instances)) => encoder.draw(vertices, instances),
                 _ => context.validation(device, "draw: the vertices or the instances are out of range."),
@@ -214,6 +223,9 @@ fn render_command(context: &Context, device: Id, command: Command, stream: &mut 
         // indexCount, instanceCount, firstIndex, baseVertex, firstInstance
         Command::DrawIndexed => {
             let (indices, instances, first_index, base_vertex, first_instance) = (stream.u32()?, stream.u32()?, stream.u32()?, stream.next()? as i32, stream.u32()?);
+            if let Some(stats) = &context.stats {
+                stats.draw(indices, instances);
+            }
             match (range(first_index, indices), range(first_instance, instances)) {
                 (Some(indices), Some(instances)) => encoder.draw_indexed(indices, base_vertex, instances),
                 _ => context.validation(device, "drawIndexed: the indices or the instances are out of range."),
@@ -255,9 +267,39 @@ pub fn render_pass(context: &mut Context, mut a: Args) -> Outcome {
     let Some(mut encoder) = context.take_encoder(device, encoder_id)? else {
         return Ok(Reply::Nothing);
     };
+    let draws_before = context.stats.as_ref().map(crate::stats::Stats::draws_so_far);
     let result = record_render_pass(context, device, &d, a.span(0)?, &mut encoder);
+    if let (Some(stats), Some(draws_before)) = (&context.stats, draws_before) {
+        stats.pass(describe_targets(context, &d), draws_before);
+    }
     context.put_encoder(encoder_id, encoder);
     result.map(|()| Reply::Nothing)
+}
+
+/// What a pass draws into, for the statistics: the size, format and sample
+/// count of each attachment, and whether it is loaded.
+fn describe_targets(context: &Context, d: &desc::RenderPassDescriptor) -> String {
+    let describe = |id: Id, loaded: bool| {
+        let texture = match context.objects.get(&id) {
+            Some(Object::TextureView(view)) => view.texture().clone(),
+            Some(Object::Texture(texture)) => texture.clone(),
+            _ => return "?".to_string(),
+        };
+        let samples = if texture.sample_count() > 1 { format!(" x{}", texture.sample_count()) } else { String::new() };
+        format!("{}x{} {:?}{samples}{}", texture.width(), texture.height(), texture.format(), if loaded { " loaded" } else { "" })
+    };
+    let mut parts = Vec::new();
+    for attachment in d.color_attachments.iter().flatten() {
+        let mut part = describe(attachment.view, matches!(attachment.load_op, desc::LoadOp::Load));
+        if let Some(target) = attachment.resolve_target {
+            part += &format!(" resolved into {}", describe(target, false));
+        }
+        parts.push(part);
+    }
+    if let Some(attachment) = &d.depth_stencil_attachment {
+        parts.push(describe(attachment.view, matches!(attachment.depth_load_op, Some(desc::LoadOp::Load))));
+    }
+    parts.join(" + ")
 }
 
 fn record_render_pass(context: &Context, device: Id, d: &desc::RenderPassDescriptor, commands: &[u8], encoder: &mut wgpu::CommandEncoder) -> Result<(), Failure> {
@@ -337,7 +379,7 @@ fn record_render_pass(context: &Context, device: Id, d: &desc::RenderPassDescrip
 
     let mut stream = Stream::new(commands, &d.labels);
     let mut offsets = Vec::new();
-    while let Some(command) = stream.command()? {
+    while let Some(command) = stream.command(context)? {
         match command {
             // x, y, width, height, minDepth, maxDepth
             Command::SetViewport => {
@@ -394,7 +436,7 @@ fn record_compute_pass(context: &Context, d: &desc::ComputePassDescriptor, comma
     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: d.label.as_deref(), timestamp_writes });
     let mut stream = Stream::new(commands, &d.labels);
     let mut offsets = Vec::new();
-    while let Some(command) = stream.command()? {
+    while let Some(command) = stream.command(context)? {
         match command {
             Command::SetPipeline => pass.set_pipeline(get!(context, ComputePipeline, stream.id()?)?),
             Command::SetBindGroup => {
@@ -443,7 +485,7 @@ pub fn render_bundle(context: &mut Context, mut a: Args) -> Outcome {
         });
         let mut stream = Stream::new(commands, &d.labels);
         let mut offsets = Vec::new();
-        while let Some(command) = stream.command()? {
+        while let Some(command) = stream.command(context)? {
             render_command(context, device_id, command, &mut stream, &mut encoder, &mut offsets)?;
         }
         encoder.finish(&wgpu::RenderBundleDescriptor { label: d.bundle.label.as_deref() })
