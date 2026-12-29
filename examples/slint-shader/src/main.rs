@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_heading(heading.into());
     }
     app.set_effect_on(std::env::var_os("PANEL_NO_EFFECT").is_none());
+    app.set_walk_pad(std::env::var_os("PANEL_WALK_PAD").is_some());
     let page = std::env::var("PANEL_PAGE").ok();
     let web = match (&page, std::env::var_os("PANEL_WEB")) {
         (Some(_), _) => None,

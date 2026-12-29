@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Slint example of bindings/rust and runs its self test: a
-# three.js scene in a Slint window that takes a drag, a key and a message,
-# and whose framebuffer is written to a PNG file.
+# three.js scene in a Slint window that takes a drag, a key, a finger and a
+# message, and whose framebuffer is written to a PNG file.
 #
 # Usage: test-slint.sh BUILD_DIR THREE_DIR OUTPUT.png
 # BUILD_DIR has libembedded-webgl.so; THREE_DIR is the three.js package.

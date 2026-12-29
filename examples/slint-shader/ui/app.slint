@@ -2,10 +2,26 @@
 import { WebGLView, WebGL } from "@embedded-webgl/webgl.slint";
 export { WebGL }
 
+// A key of the walk pad: the page gets the key for as long as it is pressed.
+component PadKey inherits Rectangle {
+    in property <string> key;
+    in property <string> label;
+    width: 64px; height: 64px;
+    border-radius: 12px;
+    background: area.pressed ? #3d8bfdc0 : #10182080;
+    border-width: 1px; border-color: #ffffff60;
+    Text { text: root.label; color: white; font-size: 24px; }
+    area := TouchArea {
+        changed pressed => { WebGL.key(self.pressed, root.key, false, 0); }
+    }
+}
+
 export component App inherits Window {
     in property <float> frames-per-second;
     in property <string> heading: "three.js under a Slint ShaderEffect";
     in-out property <bool> effect-on: true;
+    // Whether the walk pad is shown (PANEL_WALK_PAD).
+    in property <bool> walk-pad;
     preferred-width: 1024px;
     preferred-height: 600px;
     background: #101820;
@@ -56,7 +72,17 @@ export component App inherits Window {
         property <float> strength: root.effect-on ? 1.0 : 0.0;
         animate strength { duration: 400ms; }
         fragment-shader: @shader-url("wave.wgsl");
-        // The pointer and the keys go to the page.
+        // The pointer, the fingers and the keys go to the page.
         WebGLView { }
+    }
+    // A walk pad for a touch screen, of Slint's own: the keys W, A, S and D
+    // as the page gets them from a keyboard.  Over the effect, not under it.
+    if root.walk-pad: Rectangle {
+        x: 40px; y: parent.height - self.height - 40px;
+        width: 208px; height: 136px;
+        PadKey { x: 72px; y: 0; key: "w"; label: "▲"; }
+        PadKey { x: 0; y: 72px; key: "a"; label: "◀"; }
+        PadKey { x: 72px; y: 72px; key: "s"; label: "▼"; }
+        PadKey { x: 144px; y: 72px; key: "d"; label: "▶"; }
     }
 }

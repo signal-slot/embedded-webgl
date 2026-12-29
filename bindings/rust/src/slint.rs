@@ -42,7 +42,7 @@
 //! slint_build::compile_with_config("ui/app.slint", config).unwrap();
 //! ```
 
-use crate::{Callbacks, Error, Frame, MouseEvent, Options, Pixels, Scene, View};
+use crate::{Callbacks, Error, Frame, MouseEvent, Options, Pixels, Scene, TouchEvent, TouchPoint, View};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -98,6 +98,8 @@ struct State {
     shown: Option<Frame>,
     buttons: u32,
     last_press: Option<(Instant, f64, f64, i32, i32)>, // when, where, button, click count
+    /// The fingers on the view.
+    touches: Vec<TouchPoint>,
     /// The application's own rendering notifier.
     notifier: Option<Notifier>,
     /// Makes an image of a frame's pixels, for a renderer without OpenGL.
@@ -141,6 +143,7 @@ impl WebGlView {
                 shown: None,
                 buttons: 0,
                 last_press: None,
+                touches: Vec::new(),
                 notifier: None,
                 importer: None,
                 readback: None,
@@ -487,6 +490,39 @@ impl WebGlView {
         }
     }
 
+    /// A finger of a touch screen.  `kind` as in [`WebGlView::pointer`];
+    /// `finger` is Slint's id of the finger.
+    #[doc(hidden)]
+    pub fn touch(&self, kind: i32, finger: i32, x: f32, y: f32, modifiers: i32) {
+        let point = TouchPoint { id: finger, x: x as f64, y: y as f64 };
+        let mut state = self.state.lock().unwrap();
+        let known = state.touches.iter().position(|touch| touch.id == finger);
+        let event = match (kind, known) {
+            (1, Some(index)) => {
+                // Slint told no end of the finger's last touch.
+                state.touches[index] = point;
+                TouchEvent::Move
+            }
+            (1, None) => {
+                state.touches.push(point);
+                TouchEvent::Start
+            }
+            (0, Some(index)) => {
+                state.touches[index] = point;
+                TouchEvent::Move
+            }
+            (2 | 3, Some(index)) => {
+                state.touches.remove(index);
+                if kind == 2 { TouchEvent::End } else { TouchEvent::Cancel }
+            }
+            // A finger that is not down has nothing to move or to end.
+            _ => return,
+        };
+        if let Some(page) = &state.view {
+            page.touch(event, &[point], &state.touches, modifiers as u32);
+        }
+    }
+
     #[doc(hidden)]
     pub fn wheel(&self, x: f32, y: f32, delta_x: f32, delta_y: f32, modifiers: i32) {
         let state = self.state.lock().unwrap();
@@ -537,6 +573,8 @@ macro_rules! slint_view {
             let global = app.global::<$global>();
             let page = view.clone();
             global.on_pointer(move |kind, x, y, button, modifiers| page.pointer(kind, x, y, button, modifiers));
+            let page = view.clone();
+            global.on_touch(move |kind, finger, x, y, modifiers| page.touch(kind, finger, x, y, modifiers));
             let page = view.clone();
             global.on_wheel(move |x, y, delta_x, delta_y, modifiers| page.wheel(x, y, delta_x, delta_y, modifiers));
             let page = view.clone();

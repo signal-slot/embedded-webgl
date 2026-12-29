@@ -231,6 +231,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     100 => {
+                        // Next, a finger: down, a move and up, as the WebGLView tells them of a touch screen.
+                        // Slint's public events have no finger, so the test begins at the view's callback.
+                        let page = PAGE.with_borrow(|page| page.clone()).expect("the handler runs on the thread of the view");
+                        page.run_script(
+                            "(() => {
+                                 const seen = [];
+                                 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend']) {
+                                     addEventListener(type, (event) => {
+                                         seen.push(type.startsWith('touch') ? `${type}:${event.touches.length}` : `${type}:${event.pointerType}:${event.clientX},${event.clientY}`);
+                                         if (type === 'touchend') embedder.postMessage({touchTest: seen.join(' ')});
+                                     });
+                                 }
+                             })();",
+                            "touch-test.js",
+                        );
+                        let view = app.global::<WebGL>();
+                        view.invoke_touch(1, 7, 300.0, 200.0, 0);
+                        view.invoke_touch(0, 7, 340.0, 220.0, 0);
+                        view.invoke_touch(2, 7, 340.0, 220.0, 0);
+                        *step = 110;
+                    }
+                    110..=169 => {
+                        if json.contains(r#""touchTest":"#) {
+                            let expected = "pointerdown:touch:300,200 touchstart:1 pointermove:touch:340,220 touchmove:1 pointerup:touch:340,220 touchend:0";
+                            if !json.contains(expected) {
+                                finish(Err(format!("a finger down at (300, 200), moved to (340, 220) and up arrived as {json}")));
+                            }
+                            eprintln!("self test: the page got the finger as a pointer of the type touch, with touch events");
+                            *step = 170;
+                        } else if *step == 169 {
+                            finish(Err("the touch test got no answer from the page".into()));
+                        } else {
+                            *step += 1;
+                        }
+                    }
+                    170 => {
                         // The window's own pixels are read after its next frame (below).
                         SNAPSHOT.set(true);
                         window.request_redraw();

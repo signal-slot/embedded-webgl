@@ -7,6 +7,11 @@ draws thin lines over it.  The switch in the bar turns the effect off and
 on.  With `PANEL_PAGE` set to an address, the page of that address is
 loaded in place of the scene.
 
+The pointer, the keys and the fingers of a touch screen go to the page.
+With `PANEL_WALK_PAD` set, the window has a pad of four keys of Slint's
+own (W, A, S and D for the page), for a page where the keyboard walks and
+the screen has none.
+
 `ShaderEffect` is not in a release of Slint.  `Cargo.toml` takes Slint from
 the branch `simon/fx` of its repository; when the branch is gone, this
 example needs the release that has `ShaderEffect`.
@@ -77,9 +82,17 @@ The shader costs nothing that shows: the numbers are the same without it.
 The Vulkan driver of that board exports only the linear layout, and Slint
 is slow to draw from a linear image, also when OpenGL ES no longer draws
 into it.  Of the copy, 3.7 ms are the reading of the pixels and 1.6 ms the
-writing into the texture.  The program's choice of the copy on that board
-was made after these runs and has not run there.
+writing into the texture.
 
-The page above did not run on that board: it needs more memory than the
-board has (the process had 1.2 GB when the kernel stopped it; the board
-has 1.8 GB).
+The page above in its mobile mode (`?mobile=1`) on that board, on
+2026-12-29, with the copy that the program chooses there: the whole scene
+under the waves, no out-of-memory error in three runs.  The page draws 12
+to 15 frames per second and the window 7 to 8: the importer takes 40 to
+60 ms a frame, because the read of the pixels waits for the GPU, which the
+page keeps busy.  The board has 1.8 GB; while the page loads, 30 to 50 MB
+are left, and 230 MB some minutes later (docs/webgpu.md, Memory).  With
+`PANEL_SHARE_LINEAR` the board ran out of memory while the page loaded.
+
+In a container the touch screen needs the host's udev data
+(`-v /run/udev:/run/udev:ro` and `--device /dev/input`): without it Slint
+finds no input device.  The fingers were not tried on that board yet.

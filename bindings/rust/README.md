@@ -64,7 +64,7 @@ view.on_message(|json| println!("the page says {json}"));
 app.run()?;
 ```
 
-`WebGLView` sends mouse, wheel and key input to the page and tells it its
+`WebGLView` sends mouse, touch, wheel and key input to the page and tells it its
 size. The page and the application talk with messages:
 
 | Direction | Page | Application |
@@ -187,4 +187,7 @@ cargo run --example three
 - Responses over HTTP are not stored on disk: each start of the application
   downloads again.  Canvas 2D, image decoding (PNG, JPEG and others, for
   textures), modules and `data:` and `blob:` addresses work.
-- Touch input arrives as mouse input.
+- A finger on a touch screen is a pointer of the type "touch" for the page,
+  with touch events, where Slint says that a pointer event is a finger's
+  (`PointerEvent.touch-finger-id`). Not in 0.1.0, where touch input arrives
+  as mouse input.

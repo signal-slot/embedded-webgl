@@ -113,6 +113,23 @@ pub enum MouseEvent {
     Leave,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchEvent {
+    Start,
+    Move,
+    End,
+    Cancel,
+}
+
+/// A finger on the view.  `id` tells the fingers apart for as long as each
+/// is down.  `x`, `y`: CSS pixels from the top left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchPoint {
+    pub id: i32,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// Keys held during an input event: a sum of these.
 pub mod modifiers {
     pub const SHIFT: u32 = 1;
@@ -319,6 +336,25 @@ impl View {
     /// of the focus ([`View::set_focus`]), which end it by themselves.
     pub fn pointer_lock_lost(&self) {
         unsafe { sys::ewgl_view_pointer_lock_lost(self.raw) }
+    }
+
+    /// Fingers on a touch screen.  `changed`: the fingers this event is
+    /// about.  `active`: every finger on the view after the event.  The page
+    /// gets pointer events of the type "touch" and touch events.
+    pub fn touch(&self, event: TouchEvent, changed: &[TouchPoint], active: &[TouchPoint], modifiers: u32) {
+        let kind = match event {
+            TouchEvent::Start => 0,
+            TouchEvent::Move => 1,
+            TouchEvent::End => 2,
+            TouchEvent::Cancel => 3,
+        };
+        // A finger that is down presses; the screen tells no more of it.
+        let force = if matches!(event, TouchEvent::Start | TouchEvent::Move) { 1.0 } else { 0.0 };
+        let points = |points: &[TouchPoint]| -> Vec<sys::ewgl_touch_point> {
+            points.iter().map(|point| sys::ewgl_touch_point { id: point.id, x: point.x, y: point.y, force, ..Default::default() }).collect()
+        };
+        let (changed, active) = (points(changed), points(active));
+        unsafe { sys::ewgl_view_touch(self.raw, kind, changed.as_ptr(), changed.len(), active.as_ptr(), active.len(), modifiers) }
     }
 
     /// `delta_x`, `delta_y`: pixels; positive scrolls right and down.

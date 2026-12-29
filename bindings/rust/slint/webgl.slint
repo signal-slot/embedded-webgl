@@ -23,6 +23,9 @@ export global WebGL {
     // kind: 0 move, 1 down, 2 up, 3 leave.  button: 0 left, 1 middle, 2 right.
     // modifiers: 1 shift + 2 control + 4 alt + 8 meta.  Positions in logical pixels.
     callback pointer(kind: int, x: float, y: float, button: int, modifiers: int);
+    // A finger of a touch screen; kind as for pointer(), finger is
+    // PointerEvent.touch-finger-id.
+    callback touch(kind: int, finger: int, x: float, y: float, modifiers: int);
     callback wheel(x: float, y: float, delta-x: float, delta-y: float, modifiers: int);
     callback key(down: bool, text: string, repeat: bool, modifiers: int);
     callback resized(width: float, height: float);
@@ -70,9 +73,12 @@ export component WebGLView inherits Rectangle {
         changed has-focus => { WebGL.focused(self.has-focus); }
 
         area := TouchArea {
+            // The last pointer event was a finger's.
+            property <bool> touched;
             mouse-cursor: WebGL.pointer-locked ? MouseCursor.none : MouseCursor.default;
             changed has-hover => {
-                if !self.has-hover && !self.pressed {
+                // A finger that is lifted is no mouse that leaves.
+                if !self.has-hover && !self.pressed && !self.touched {
                     WebGL.pointer(3, self.mouse-x / 1px, self.mouse-y / 1px, 0, 0);
                 }
             }
@@ -80,11 +86,18 @@ export component WebGLView inherits Rectangle {
                 if event.kind == PointerEventKind.down && root.focus-on-press {
                     scope.focus();
                 }
-                WebGL.pointer(
-                    event.kind == PointerEventKind.down ? 1 : event.kind == PointerEventKind.up ? 2 : event.kind == PointerEventKind.cancel ? 3 : 0,
-                    self.mouse-x / 1px, self.mouse-y / 1px,
-                    event.button == PointerEventButton.middle ? 1 : event.button == PointerEventButton.right ? 2 : 0,
-                    root.modifiers(event.modifiers));
+                self.touched = event.touch-finger-id != 0;
+                if self.touched {
+                    WebGL.touch(
+                        event.kind == PointerEventKind.down ? 1 : event.kind == PointerEventKind.up ? 2 : event.kind == PointerEventKind.cancel ? 3 : 0,
+                        event.touch-finger-id, self.mouse-x / 1px, self.mouse-y / 1px, root.modifiers(event.modifiers));
+                } else {
+                    WebGL.pointer(
+                        event.kind == PointerEventKind.down ? 1 : event.kind == PointerEventKind.up ? 2 : event.kind == PointerEventKind.cancel ? 3 : 0,
+                        self.mouse-x / 1px, self.mouse-y / 1px,
+                        event.button == PointerEventButton.middle ? 1 : event.button == PointerEventButton.right ? 2 : 0,
+                        root.modifiers(event.modifiers));
+                }
             }
             scroll-event(event) => {
                 // Slint: positive scrolls the content down and right, as a
