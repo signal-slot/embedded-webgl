@@ -100,6 +100,8 @@ Rgba16Float), and 51 ms for the ten passes after it, of one draw each.  At
 627x287 pixels the scene still takes 63 ms, so most of it is the work for
 the vertices; the same count of vertices with the simplest shaders takes
 12 ms.  The page's thread needs about 71 ms for a frame beside that.
+A browser gives the GPU the same work: Chrome 158 at 976x512 draws the
+same 11 passes, with the same 61 draws of 2,334,345 vertices in the scene.
 
 `PANEL_SECONDS` ends the program after that many seconds, the way a closed
 window does: for a profile (`EWGL_PROFILE_DIR`) where there is no window
